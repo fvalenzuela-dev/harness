@@ -1,0 +1,22 @@
+{
+  "description": "Hooks de seguridad del harness: bloquean el acceso a archivos con secretos y a bases de datos que no sean locales sin credenciales.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/protect_secrets.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_remote_databases.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

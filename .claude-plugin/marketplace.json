@@ -1,0 +1,16 @@
+{
+  "name": "harness-marketplace",
+  "owner": {
+    "name": "Fernando Valenzuela"
+  },
+  "metadata": {
+    "description": "Marketplace interno del harness de desarrollo."
+  },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./",
+      "description": "Orquestador, sub-agentes, reglas de código y pruebas, y hooks de seguridad."
+    }
+  ]
+}

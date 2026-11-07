@@ -1,0 +1,129 @@
+# AGENTS.md
+
+Catálogo y convenciones de los agentes del harness. Este archivo también sirve como guía para cualquier agente de IA que trabaje sobre este repositorio.
+
+> Estado: **en diseño**. Los agentes listados abajo son una propuesta inicial y se irán ajustando.
+
+## Modelo de orquestación
+
+```
+                 ┌──────────────────────┐
+  Usuario ─────▶ │  Orquestador (main)  │
+                 └──────────┬───────────┘
+                            │ delega
+        ┌───────────────┬───┴───────────┬───────────────┐
+        ▼               ▼               ▼               ▼
+   Sub-agente A    Sub-agente B    Sub-agente C        ...
+   (explorar)      (planificar)    (implementar)
+```
+
+- El **orquestador** recibe la petición, decide el plan y delega.
+- Los **sub-agentes** tienen un propósito único, contexto aislado y devuelven un resultado resumido al orquestador.
+- Las **skills** aportan conocimiento a cualquiera de ellos; los **hooks** imponen reglas que ningún agente puede saltarse.
+
+## Catálogo
+
+| Agente | Rol | Herramientas | Modelo | Estado |
+|---|---|---|---|---|
+| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y explica de forma didáctica en español neutro | Todas | opus | Borrador v1 |
+| [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
+| [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/<TICKET>_<descripcion>.md` | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
+| [`implementer`](./agents/implementer.md) | Implementa una etapa del plan con sus pruebas (o la corrige si vuelve de revisión) aplicando `coding-standards` y `testing-standards` | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
+| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + tests/linter) | opus | Borrador v1 |
+| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
+
+## Skills compartidas
+
+| Skill | Propósito | La usan |
+|---|---|---|
+| [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código obligatorias (`R-01` a `R-08`, ampliable) | `implementer` (aplica), `reviewer` (verifica) |
+| [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-11`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga y mutación | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+
+## Reglas de seguridad (obligatorias, aplicadas por hooks)
+
+Estas reglas no dependen de que el agente "se porte bien": las hace cumplir el harness con hooks `PreToolUse` antes de cada herramienta. Si un agente lo intenta, la llamada se bloquea y recibe una explicación.
+
+| Código | Regla | Hook |
+|---|---|---|
+| **S-01** | Ningún agente puede leer, buscar, editar ni ejecutar comandos sobre archivos que puedan contener secretos: `.env*` (salvo `.env.example`, `.sample`, `.template`, `.dist`), `web.config`, `app.config`, `appsettings*.json`, `local.settings.json`, `application*.properties/yml`, `secrets.*`, `credentials*`, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.git-credentials`, llaves y certificados (`*.pem`, `*.key`, `*.pfx`, `id_rsa`…), `*.tfvars`, `*.tfstate`, y carpetas como `.ssh/`, `.aws/`, `.kube/`, `secrets/` | [`protect_secrets.py`](./hooks/scripts/protect_secrets.py) |
+| **S-02** | Prohibido volcar las variables de entorno (`printenv`, `env` sin argumentos, `export -p`) | [`protect_secrets.py`](./hooks/scripts/protect_secrets.py) |
+| **S-03** | Prohibido acceder a bases de datos con credenciales o remotas: clientes (`psql`, `mysql`, `mongosh`, `sqlcmd`, `redis-cli`, `bq`…), cadenas de conexión (`postgresql://`, `jdbc:`…, `Server=…;Password=`), CLIs de nube (`aws rds`, `gcloud sql`, `az sql`…) y herramientas MCP de bases de datos. **Solo se permite SQLite local.** Excepción: las bases **temporales** que levantan las pruebas de integración con **Testcontainers** (locales, desechables y con credenciales de prueba), siempre a través de la suite de pruebas y nunca con un cliente directo | [`block_remote_databases.py`](./hooks/scripts/block_remote_databases.py) |
+
+Para ampliar la lista, agrega el patrón en el script correspondiente y documéntalo en esta tabla.
+
+**Límites conocidos** (los hooks son una barrera fuerte, no perfecta):
+- Una búsqueda amplia con `Grep` sobre una carpeta podría incluir un `.env` si no está en `.gitignore`. Complemento recomendado en cada proyecto: reglas `deny` en `.claude/settings.json` (por ejemplo `Read(**/.env*)`).
+- Un script del proyecto que se conecte por su cuenta a una base (por ejemplo, ejecutando la aplicación) no se puede detectar desde el comando.
+
+## Contrato de veredicto (revisores)
+
+Todo agente o skill de revisión debe terminar su respuesta con este bloque, para que el orquestador pueda combinar veredictos de varios revisores:
+
+```
+## Veredicto
+- Resultado: APROBADA | RECHAZADA | REVISIÓN MANUAL
+- Confianza: 0.0 – 1.0
+- Revisor: <nombre del agente o skill>
+
+## Observaciones
+- [bloqueante] Algo que impide aprobar — `archivo:línea`
+- [menor] Sugerencia que no impide aprobar — `archivo:línea`
+
+## Dudas (si la confianza es < 0.7)
+- Qué no pudo verificar y qué necesitaría decidir una persona.
+```
+
+Reglas de combinación (las aplica el orquestador):
+
+| Situación | Acción |
+|---|---|
+| Algún revisor con confianza < 0.7 o `REVISIÓN MANUAL` | Pausa y pregunta al usuario |
+| Algún revisor `RECHAZADA` | Vuelve al `implementer` con todas las observaciones bloqueantes |
+| Todos `APROBADA` con confianza ≥ 0.7 | Etapa aprobada, sigue con la siguiente |
+| 3 rechazos en la misma etapa | Se detiene y pide intervención del usuario |
+
+Las observaciones `[menor]` no bloquean: se anotan en la bitácora del plan.
+
+## Formato de un agente
+
+Cada agente vive en `agents/<nombre>.md`, con frontmatter YAML y el prompt de sistema en el cuerpo:
+
+```markdown
+---
+name: explorer
+description: Investiga el código y devuelve hallazgos concisos. Usar cuando haya que buscar en varios archivos antes de decidir.
+tools: Read, Grep, Glob
+model: sonnet
+---
+
+Eres un agente de exploración de solo lectura. Tu objetivo es...
+
+## Entrada esperada
+...
+
+## Salida
+Devuelve un resumen con: hallazgos, archivos relevantes (ruta:línea) y dudas abiertas.
+```
+
+### Campos
+
+- **name**: kebab-case, único.
+- **description**: cuándo usarlo. Es lo que el orquestador lee para decidir si delegar, así que debe ser específica.
+- **tools**: lista mínima necesaria (principio de menor privilegio). Omitir = hereda todas.
+- **model**: opcional (`opus`, `sonnet`, `haiku`, `inherit`).
+
+## Convenciones
+
+1. **Un propósito por agente.** Si la descripción necesita un "y además…", probablemente son dos agentes.
+2. **Contrato explícito.** Cada agente documenta qué recibe y qué devuelve.
+3. **Salida resumida.** Los sub-agentes devuelven conclusiones, no volcados de archivos.
+4. **Menor privilegio.** Agentes de análisis no tienen herramientas de escritura.
+5. **Sin efectos externos sin confirmación.** Nada de push, deploy o envíos a servicios externos sin aprobación del usuario.
+6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado.
+
+## Para agentes de IA trabajando en este repo
+
+- Este repo contiene la **definición** del harness (Markdown, JSON, scripts), no una aplicación.
+- Al crear un componente, respeta la estructura de carpetas descrita en [README.md](./README.md).
+- Al añadir o modificar un agente, actualiza el catálogo de este archivo.
+- Idioma de la documentación y los prompts: **español**.

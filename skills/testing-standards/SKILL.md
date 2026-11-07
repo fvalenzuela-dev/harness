@@ -1,0 +1,170 @@
+---
+name: testing-standards
+description: Reglas de pruebas obligatorias del harness: cobertura mínima del 80 % sobre el código nuevo o modificado, tipo de prueba según el cambio (unitarias, integración, funcionales, end-to-end, carga, mutación) y calidad de las pruebas (aserciones reales, determinismo, regresión). Cargar SIEMPRE antes de escribir, planificar o revisar pruebas. La usan el planner, el implementer y el test-reviewer.
+---
+
+# Reglas de pruebas
+
+El objetivo no es llegar a un número, sino tener **pruebas que fallen cuando el código está mal**. La cobertura es el piso; la calidad es lo que importa.
+
+- El **planner** define qué tipos de prueba necesita cada etapa.
+- El **implementer** escribe las pruebas **en la misma etapa** que el código, nunca en una etapa aparte "de tests".
+- El **test-reviewer** las verifica y cita el identificador (`T-XX`) en cada observación.
+
+Para agregar reglas nuevas, ver [Cómo agregar una regla](#cómo-agregar-una-regla).
+
+## Alcance
+
+- Las reglas aplican al **código nuevo o modificado** en la etapa en curso.
+- El código existente sin pruebas no se exige cubrir, salvo que la etapa lo modifique.
+
+---
+
+## T-01 · Cobertura mínima del 80 % sobre lo cambiado
+
+- El código **nuevo o modificado** en la etapa debe tener al menos **80 % de cobertura de líneas y 80 % de ramas**.
+- Se mide sobre el **diff**, no sobre todo el proyecto: así un proyecto antiguo con poca cobertura no bloquea cada cambio, pero todo lo nuevo nace cubierto.
+- La cobertura **global** del proyecto no puede bajar respecto a la que tenía antes de la etapa.
+
+| Stack | Cobertura | Cobertura sobre el diff |
+|---|---|---|
+| Python | `pytest --cov --cov-branch --cov-report=xml` | `diff-cover coverage.xml --fail-under=80` |
+| JavaScript / TypeScript | `jest --coverage` / `vitest run --coverage` | `diff-cover` sobre el reporte `lcov` / `cobertura` |
+| Java / Kotlin | JaCoCo | `diff-cover` sobre el XML de JaCoCo |
+| C# / .NET | `coverlet` | `diff-cover` sobre el reporte `cobertura` |
+| Go | `go test -coverprofile=cover.out -covermode=atomic` | convertir con `gocover-cobertura` y usar `diff-cover` |
+
+Si el proyecto ya tiene su propia herramienta o umbral configurado, se usa esa, siempre que el umbral no sea menor a 80 %.
+
+## T-02 · Toda prueba tiene aserciones reales
+
+Una prueba debe **fallar si el comportamiento cambia**. Están prohibidas:
+- Pruebas sin aserciones o que solo verifican que "no lanza error" cuando hay un resultado que comprobar.
+- Aserciones triviales (`assert True`, `expect(x).toBeDefined()` como única verificación).
+- Snapshots como única aserción de lógica de negocio.
+
+Pregunta de control: **"si rompo esta línea del código, ¿alguna prueba falla?"** Si la respuesta es no, la prueba no sirve aunque sume cobertura.
+
+```python
+# Mal: cubre la función, pero no verifica nada
+def test_calculate_total():
+    calculate_total([10, 20])
+
+# Bien
+def test_calculate_total_returns_sum_of_prices():
+    prices = [10, 20]
+
+    total = calculate_total(prices)
+
+    assert total == 30
+```
+
+> En las pruebas se permiten literales en comparaciones y aserciones (excepción de `R-05` y `R-06` en `coding-standards`): el valor esperado a la vista hace la prueba más legible.
+
+## T-03 · El tipo de prueba depende del cambio
+
+| Si la etapa… | Pruebas obligatorias | Herramientas sugeridas |
+|---|---|---|
+| Agrega o cambia lógica (cálculos, reglas, validaciones) | Unitarias | La del proyecto (pytest, Jest, Vitest, JUnit, xUnit, `go test`) |
+| Agrega o cambia un endpoint de API | **Funcionales/integración**: request → response real, códigos de estado, validación de entrada, errores, autenticación | Supertest, `httpx`/`TestClient`, MockMvc/RestAssured, `WebApplicationFactory` |
+| Persiste o consulta datos | Integración contra una base **del mismo motor** que producción | Testcontainers o el contenedor del proyecto |
+| Cambia la interfaz | Pruebas de componente; **end-to-end** si toca un flujo crítico (login, pago, registro) | Testing Library, Playwright |
+| Corrige un bug | Prueba de **regresión** (ver T-05) | La del proyecto |
+| Afecta un endpoint crítico o de alto tráfico (el plan lo indica) | **Carga** (ver T-10) | k6 |
+| Toca lógica crítica (el plan la marca como crítica) | **Mutación** (ver T-11) | mutmut, Stryker, PIT, Stryker.NET |
+
+Una etapa puede requerir varios tipos a la vez.
+
+## T-04 · Camino feliz, errores y bordes
+
+Cada comportamiento nuevo se prueba en al menos tres situaciones, cuando aplique:
+- **Camino feliz:** la entrada esperada produce el resultado esperado.
+- **Errores:** entradas inválidas, recursos inexistentes, fallas de dependencias.
+- **Bordes:** vacío, nulo, límites numéricos, máximos de longitud, duplicados.
+
+## T-05 · Todo bug corregido trae su prueba de regresión
+
+La prueba debe **fallar sin la corrección y pasar con ella**. Es la única forma de demostrar que el bug no vuelve.
+
+## T-06 · Pruebas deterministas e independientes
+
+- Sin `sleep` ni esperas fijas: se usan esperas por condición o relojes simulados.
+- Fechas, horas y valores aleatorios controlados (relojes falsos, semillas fijas).
+- Sin llamadas a servicios externos reales (APIs de terceros, correo, pagos).
+- Cada prueba prepara y limpia sus propios datos; el orden de ejecución no importa.
+
+## T-07 · Mocks solo en las fronteras
+
+- Se simulan las dependencias **externas** (APIs de terceros, colas, correo, reloj).
+- **No** se simula la unidad que se está probando ni la lógica propia del proyecto.
+- La persistencia se prueba contra una base real del mismo motor (T-03), no con mocks del repositorio.
+- Esa base debe ser **local y temporal**: SQLite o un contenedor de **Testcontainers** creado y destruido por la propia prueba. Nunca una base compartida, de desarrollo, de QA o de producción (regla de seguridad `S-03`). Las credenciales del contenedor se generan en la prueba; no se leen de archivos `.env`.
+
+## T-08 · Nombres y estructura
+
+- Nombres de pruebas **en inglés** (coherente con `R-01`) que describan el comportamiento: `test_returns_404_when_user_does_not_exist`, `it('rejects an expired token')`.
+- Estructura **Arrange – Act – Assert**, con las tres partes separadas visualmente.
+- Una prueba verifica un solo comportamiento.
+
+## T-09 · Prohibido hacer trampa con la cobertura
+
+- No se desactivan ni se saltan pruebas (`skip`, `xit`, `@Disabled`, `t.Skip`) para que la etapa pase.
+- No se excluyen archivos del reporte de cobertura para llegar al umbral.
+- No se escriben pruebas cuyo único fin es ejecutar líneas sin verificar nada (ver T-02).
+
+Si una exclusión es legítima (código generado, configuración), se justifica en el plan.
+
+## T-10 · Pruebas de carga
+
+Se exigen cuando el plan marca un endpoint como **crítico o de alto tráfico**.
+
+- Herramienta por defecto: **k6** (o la que ya use el proyecto).
+- El script se guarda en el repositorio (por ejemplo `tests/load/<endpoint>.js`) y define **umbrales** que hacen fallar la prueba:
+
+```js
+export const options = {
+  vus: 50,
+  duration: '1m',
+  thresholds: {
+    http_req_duration: ['p(95)<300'],
+    http_req_failed: ['rate<0.01'],
+  },
+};
+```
+
+- Los umbrales (latencia p95, tasa de error, usuarios concurrentes, duración) se definen **en el plan**, no se inventan al implementar.
+- Se ejecutan **solo contra el entorno local**. Nunca contra producción ni contra entornos compartidos (staging, QA, desarrollo compartido), aunque se tenga acceso.
+
+## T-11 · Pruebas de mutación en lógica crítica
+
+Se exigen cuando el plan marca la etapa como **crítica** (cálculos de dinero, reglas de negocio centrales, autorización).
+
+- La herramienta introduce pequeños errores en el código ("mutantes") y verifica que alguna prueba falle. Es la mejor forma de medir si las pruebas realmente protegen.
+- Puntaje mínimo de mutación: **70 %** sobre los archivos de la etapa.
+- Se ejecuta solo sobre los archivos modificados, para que sea rápido.
+
+---
+
+## Cómo agregar una regla
+
+1. Asigna el siguiente identificador libre (`T-12`, `T-13`, …). **Nunca** reutilices ni renumeres identificadores existentes.
+2. Usa esta estructura:
+
+````markdown
+## T-XX · Título corto
+
+Explicación de la regla en una o dos frases.
+
+```<lenguaje>
+// Mal
+...
+
+// Bien
+...
+```
+
+**Excepciones permitidas** (si las hay):
+- ...
+````
+
+3. Si una regla queda obsoleta, no la borres: márcala como `~~T-XX · Título~~ (obsoleta desde AAAA-MM-DD, reemplazada por T-YY)`.

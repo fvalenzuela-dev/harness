@@ -1,0 +1,9 @@
+{
+  "name": "harness",
+  "version": "0.1.0",
+  "description": "Harness de desarrollo: orquestador, sub-agentes (explorer, planner, implementer, reviewer, test-reviewer), reglas de código y pruebas, y hooks de seguridad que bloquean el acceso a secretos y a bases de datos remotas.",
+  "author": {
+    "name": "Fernando Valenzuela"
+  },
+  "keywords": ["harness", "agents", "code-review", "testing", "security"]
+}
