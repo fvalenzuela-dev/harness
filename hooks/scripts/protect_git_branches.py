@@ -171,17 +171,29 @@ MERGE_UPSTREAM_MESSAGE = (
     " {upstream}, not the remote copy of '{branch}'."
 )
 
-HISTORY_COMMANDS = frozenset({"rebase", "cherry-pick", "reset", "commit", "revert", "am"})
-SEQUENCE_CONTROL_OPTIONS = frozenset({"--abort", "--quit", "--skip", "--continue"})
-HISTORY_CONTROL_OPTIONS = {
-    "rebase": SEQUENCE_CONTROL_OPTIONS | {"--edit-todo", "--show-current-patch"},
-    "cherry-pick": SEQUENCE_CONTROL_OPTIONS,
-    "revert": SEQUENCE_CONTROL_OPTIONS,
-    "am": SEQUENCE_CONTROL_OPTIONS | {"--resolved", "--show-current-patch", "--retry"},
-}
 REBASE_COMMAND = "rebase"
+CHERRY_PICK_COMMAND = "cherry-pick"
 RESET_COMMAND = "reset"
 COMMIT_COMMAND = "commit"
+REVERT_COMMAND = "revert"
+AM_COMMAND = "am"
+HISTORY_COMMANDS = frozenset(
+    {
+        REBASE_COMMAND,
+        CHERRY_PICK_COMMAND,
+        RESET_COMMAND,
+        COMMIT_COMMAND,
+        REVERT_COMMAND,
+        AM_COMMAND,
+    }
+)
+SEQUENCE_CONTROL_OPTIONS = frozenset({"--abort", "--quit", "--skip", "--continue"})
+HISTORY_CONTROL_OPTIONS = {
+    REBASE_COMMAND: SEQUENCE_CONTROL_OPTIONS | {"--edit-todo", "--show-current-patch"},
+    CHERRY_PICK_COMMAND: SEQUENCE_CONTROL_OPTIONS,
+    REVERT_COMMAND: SEQUENCE_CONTROL_OPTIONS,
+    AM_COMMAND: SEQUENCE_CONTROL_OPTIONS | {"--resolved", "--show-current-patch", "--retry"},
+}
 REBASE_VALUE_OPTIONS = frozenset(
     {"-s", "--strategy", "-X", "--strategy-option", "-x", "--exec", "-C"}
 )
