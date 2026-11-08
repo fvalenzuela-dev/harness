@@ -1067,3 +1067,7 @@ def test_background_inside_a_compound_command_only_backgrounds_its_own_list(comm
 )
 def test_eval_in_a_pipeline_runs_in_a_subshell_and_keeps_the_directory(command):
     assert summarize(command)[-1] == ("merge", ["y"], "/w", False)
+
+
+def test_background_after_an_eval_backgrounds_the_whole_outer_list():
+    assert summarize("cd /a && eval 'true' & git n") == [("n", [], "/w", False)]
