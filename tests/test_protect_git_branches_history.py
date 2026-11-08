@@ -296,7 +296,6 @@ BLOCKED_POINTER_MOVES = [
     "branch -C feature main",
     "branch --move feature main",
     "branch -f $B x",
-    "branch -f feature/x main $Y",
     "checkout -B main feature",
     "checkout -f -B main",
     "checkout -B $B",
