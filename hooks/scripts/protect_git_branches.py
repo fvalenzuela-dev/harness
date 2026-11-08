@@ -148,7 +148,9 @@ QUOTE_REMOVAL_TABLE = str.maketrans("", "", "'\"\\")
 ASSIGNMENT_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 GIT_WORD_PATTERN = re.compile(r"(?<![\w.\-])git(?:-(\w[\w\-]*))?(?!\w)", re.IGNORECASE)
 HEREDOC_OPENER_PATTERN = re.compile(r"\"\$\(cat <<(['\"])(\w+)\1\n")
+SPLIT_STRING_SPACED = "-S "
 HEREDOC_CLOSER = ')"'
+SPLIT_STRING_PATTERN = re.compile(r"(?<!\S)-S(?=\S)")
 NEXT_WORD_PATTERN = re.compile(r"[ \t]*([^\s;&|()<>`]+)")
 
 GitInvocation = collections.namedtuple(
@@ -467,7 +469,7 @@ def _wide_sweep(command):
     joined = command.replace(LINE_CONTINUATION, EMPTY)
     unique = {}
     for text in (joined, joined.translate(QUOTE_REMOVAL_TABLE)):
-        for invocation in _sweep_text(text):
+        for invocation in _sweep_text(SPLIT_STRING_PATTERN.sub(SPLIT_STRING_SPACED, text)):
             key = (invocation.subcommand, tuple(invocation.args))
             unique.setdefault(key, invocation)
     return list(unique.values())
