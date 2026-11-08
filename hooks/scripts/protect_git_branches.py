@@ -20,16 +20,26 @@ The module also holds the list of protected branches and the queries that ask
 git for the current branch, the remotes and the upstream. Those queries never
 raise: every failure is reported as a state.
 
-Finally it holds the pure decisions (``check_push``, ``check_merge``,
-``check_pull``, ``check_history_change`` and ``check_pointer_move``): they never
-call git, they only read an invocation and a ``GitContext``.
+It also holds the pure decisions (``check_push``, ``check_merge``,
+``check_pull``, ``check_history_change``, ``check_pointer_move`` and
+``check_pull_request_merge``): they never call git, they only read an
+invocation and a ``GitContext``.
+
+Finally ``main`` joins everything. It reads the hook payload from stdin, decides
+which rule applies to each git call, asks git only for the state that rule needs
+(inside one time budget) and exits with code 2 and a message on stderr when the
+call must be blocked, or with code 0 otherwise.
 """
 
 import collections
 import fnmatch
+import functools
+import json
 import os
 import re
 import subprocess
+import sys
+import time
 
 DEFAULT_PROTECTED_BRANCHES = ("main", "master", "develop", "qa")
 PROTECTED_BRANCHES_ENV = "HARNESS_PROTECTED_BRANCHES"
@@ -179,6 +189,12 @@ MERGE_UNRESOLVED_MESSAGE = (
 MERGE_UPSTREAM_MESSAGE = (
     "S-04: this git {command} names no branch and the upstream of '{branch}' is"
     " {upstream}, not the remote copy of '{branch}'."
+)
+
+PULL_NO_REMOTES_MESSAGE = (
+    "S-04: the remotes of this repository could not be listed (git failed or"
+    " there are none), so this git pull from '{remote}' cannot be checked while"
+    " the protected branch '{branch}' is checked out."
 )
 
 REBASE_COMMAND = "rebase"
@@ -1045,6 +1061,12 @@ def _protected_reason(command, context):
     return reason + MERGE_GUIDANCE
 
 
+def _no_remotes_reason(remote, context):
+    """Return the block reason for a pull when the list of remotes came back empty."""
+    reason = PULL_NO_REMOTES_MESSAGE.format(remote=remote, branch=context.current_branch)
+    return reason + MERGE_GUIDANCE
+
+
 def _check_early(command, invocation, context):
     """Return ``(decided, reason)`` for the cases that need no argument reading."""
     if invocation.unresolved:
@@ -1101,6 +1123,8 @@ def check_pull(invocation, context):
         return _upstream_reason(PULL_COMMAND, context)
     remote, branches = positionals[0], positionals[1:]
     if remote not in context.remotes:
+        if not context.remotes:
+            return _no_remotes_reason(remote, context)
         return _protected_reason(PULL_COMMAND, context)
     if not branches:
         return _upstream_reason(PULL_COMMAND, context)
@@ -1436,3 +1460,211 @@ def is_merge_tool(tool_name):
         and tool_name.startswith(MCP_TOOL_PREFIX)
         and MERGE_WORD in tool_name.lower()
     )
+
+
+PUSH_COMMAND = "push"
+PAYLOAD_TOOL_NAME = "tool_name"
+PAYLOAD_TOOL_INPUT = "tool_input"
+PAYLOAD_COMMAND = "command"
+PAYLOAD_CWD = "cwd"
+ALLOW_EXIT_CODE = 0
+BLOCK_EXIT_CODE = 2
+GIT_BUDGET_SECONDS = 6
+TIMEOUT_KEYWORD = "timeout"
+BLOCKED_PREFIX = "Bloqueado por el harness: "
+MCP_MERGE_MESSAGE = (
+    "S-04: the tool '{tool}' merges a pull request or a merge request and is"
+    " blocked. You can still create and view them; the merge is done by a person."
+)
+UNEXPECTED_ERROR_MESSAGE = (
+    "S-04: this command mentions git, a pull request tool or a merge and could"
+    " not be analysed, so it is blocked. Split it into simple commands (one git"
+    " call per command) and try again."
+)
+UNRESOLVED_SUBCOMMAND_MESSAGE = (
+    "S-04: this git call cannot be read from the command: the subcommand is"
+    " missing or has a variable, or the command is too complex to analyse."
+)
+UNRESOLVED_ADVICE = (
+    " To make the command readable: run one git call per command; use '&&'"
+    " instead of a line break; write '@{u}' between quotes ('@{u}'); open a"
+    " heredoc with a quoted delimiter (<<'EOF'); and put no variable assignments"
+    " before git (for example GIT_EDITOR=true git rebase --continue)."
+)
+SENSITIVE_MENTION_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:git|gh|glab|az|curl|wget)(?![A-Za-z0-9_])|merge", re.IGNORECASE
+)
+
+
+class _BudgetedRunner:
+    """Runner wrapper that keeps every git call inside one shared time budget.
+
+    The timeout of each call is cut to what is left of the budget. Once the
+    budget is spent the call is not made and a ``TimeoutExpired`` is raised,
+    which the state queries report as a failure (the rules then fail closed).
+    """
+
+    def __init__(self, runner, clock, budget=GIT_BUDGET_SECONDS):
+        self._runner = runner
+        self._clock = clock
+        self._deadline = clock() + budget
+
+    def __call__(self, command, **kwargs):
+        remaining = self._deadline - self._clock()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(command, 0)
+        kwargs[TIMEOUT_KEYWORD] = min(kwargs.get(TIMEOUT_KEYWORD, remaining), remaining)
+        return self._runner(command, **kwargs)
+
+
+
+class _LazyContext:
+    """Git state of one folder that is queried only when a rule reads it.
+
+    It has the same attributes as ``GitContext``. Each query runs at most once.
+    """
+
+    def __init__(self, directory, protected, runner):
+        self._directory = directory
+        self._runner = runner
+        self.protected = protected
+
+    @functools.cached_property
+    def current_branch(self):
+        """Return the current branch or a state constant."""
+        return resolve_current_branch(self._directory, self._runner)
+
+    @functools.cached_property
+    def remotes(self):
+        """Return the remote names, empty when git failed."""
+        return list_remotes(self._directory, self._runner)
+
+    @functools.cached_property
+    def upstream(self):
+        """Return the upstream of the current branch or None."""
+        return resolve_upstream(self._directory, self._runner)
+
+
+def _is_sensitive_subcommand(subcommand):
+    """Return True when the subcommand is missing or has a ``$`` or a backtick."""
+    return subcommand is None or any(char in subcommand for char in SHELL_EXPANSION_CHARS)
+
+
+def _check_named_rule(invocation, context):
+    """Return the reason given by the rule of the invocation's own subcommand, or None."""
+    command = invocation.subcommand
+    if command == PUSH_COMMAND:
+        return check_push(invocation, context)
+    if command == MERGE_COMMAND:
+        return check_merge(invocation, context)
+    if command == PULL_COMMAND:
+        return check_pull(invocation, context)
+    if command in HISTORY_COMMANDS:
+        return check_history_change(invocation, context)
+    if command in POINTER_COMMANDS:
+        return check_pointer_move(invocation, context)
+    return None
+
+
+def _check_every_rule(invocation, context):
+    """Return the first reason from any rule, as if every sensitive subcommand were meant."""
+    for command in (PUSH_COMMAND, MERGE_COMMAND, PULL_COMMAND) + tuple(
+        sorted(HISTORY_COMMANDS | POINTER_COMMANDS)
+    ):
+        reason = _check_named_rule(invocation._replace(subcommand=command), context)
+        if reason is not None:
+            return reason
+    return None
+
+
+def _check_unresolved(invocation, protected):
+    """Return the reason for a call whose folder is unknown, without asking git."""
+    if _is_sensitive_subcommand(invocation.subcommand):
+        reason = UNRESOLVED_SUBCOMMAND_MESSAGE
+    else:
+        reason = _check_named_rule(invocation, GitContext(UNKNOWN, protected, [], None))
+    return None if reason is None else reason + UNRESOLVED_ADVICE
+
+
+def _check_invocation(invocation, contexts, protected, runner):
+    """Return the reason to block one git call, or None.
+
+    ``contexts`` caches the lazy git state of each folder for the whole command.
+    """
+    if invocation.unresolved:
+        return _check_unresolved(invocation, protected)
+    if invocation.subcommand is None:
+        return None
+    if invocation.directory not in contexts:
+        contexts[invocation.directory] = _LazyContext(invocation.directory, protected, runner)
+    context = contexts[invocation.directory]
+    if _is_sensitive_subcommand(invocation.subcommand):
+        return _check_every_rule(invocation, context)
+    return _check_named_rule(invocation, context)
+
+
+def _decide(payload, environ, runner):
+    """Return the reason to block the tool call described by ``payload``, or None."""
+    tool_name = payload.get(PAYLOAD_TOOL_NAME)
+    if is_merge_tool(tool_name):
+        return MCP_MERGE_MESSAGE.format(tool=tool_name)
+    command = _payload_command(payload)
+    if command is None:
+        return None
+    reason = check_pull_request_merge(command)
+    if reason is not None:
+        return reason
+    cwd = payload.get(PAYLOAD_CWD)
+    folder = cwd if isinstance(cwd, str) and cwd else os.getcwd()
+    protected = load_protected_branches(environ)
+    contexts = {}
+    for invocation in find_git_invocations(command, folder):
+        reason = _check_invocation(invocation, contexts, protected, runner)
+        if reason is not None:
+            return reason
+    return None
+
+
+def _payload_command(payload):
+    """Return the shell command of the payload, or None when it has none."""
+    tool_input = payload.get(PAYLOAD_TOOL_INPUT)
+    command = tool_input.get(PAYLOAD_COMMAND) if isinstance(tool_input, dict) else None
+    return command if isinstance(command, str) else None
+
+
+def _read_payload(stdin):
+    """Return the payload read from ``stdin`` as a dict, or None when it is not one."""
+    try:
+        payload = json.load(stdin)
+    except (ValueError, OSError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def main(stdin=None, environ=None, runner=subprocess.run, clock=time.monotonic):
+    """Decide on one PreToolUse call and return the exit code of the hook.
+
+    The payload comes from ``stdin``: anything that is not a JSON object is
+    allowed. Code 2 plus a message on stderr blocks the call; code 0 allows it.
+    An unexpected error blocks only a command that mentions git, a pull request
+    tool or a merge; any other call is allowed.
+    """
+    stdin = sys.stdin if stdin is None else stdin
+    environ = os.environ if environ is None else environ
+    payload = _read_payload(stdin)
+    if payload is None:
+        return ALLOW_EXIT_CODE
+    try:
+        reason = _decide(payload, environ, _BudgetedRunner(runner, clock))
+    except Exception:
+        command = _payload_command(payload)
+        sensitive = command is not None and SENSITIVE_MENTION_PATTERN.search(command)
+        reason = UNEXPECTED_ERROR_MESSAGE if sensitive else None
+    if reason is None:
+        return ALLOW_EXIT_CODE
+    print(BLOCKED_PREFIX + reason, file=sys.stderr)
+    return BLOCK_EXIT_CODE
+
+
+if __name__ == "__main__":
+    sys.exit(main())
