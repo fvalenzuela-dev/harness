@@ -281,3 +281,35 @@ def test_blocks_at_sign_destination_when_current_branch_is_unknown():
     reason = hook.check_push(push("origin @"), context(current=hook.UNKNOWN))
 
     assert reason
+
+
+def test_blocks_forced_refspec_prefix_to_protected_branch():
+    reason = hook.check_push(push("origin +main"), context())
+
+    assert reason
+
+
+def test_allows_tags_push_while_on_protected_branch():
+    reason = hook.check_push(push("--tags"), context(current=PROTECTED_BRANCH))
+
+    assert reason is None
+
+
+def test_repo_option_consumes_origin_so_following_word_is_the_repository():
+    reason = hook.check_push(push("--repo origin main"), context())
+
+    assert reason is None
+
+
+def test_repo_option_value_is_never_checked_as_a_branch():
+    reason = hook.check_push(push("--repo main"), context())
+
+    assert reason is None
+
+
+def test_push_option_name_ignores_case():
+    reason = hook.check_push(
+        push("-o Merge_Request.Auto_Merge origin feature"), context()
+    )
+
+    assert reason
