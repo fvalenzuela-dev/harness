@@ -275,6 +275,7 @@ POINTER_GUIDANCE = (
     " branch is done by a person."
 )
 
+EVAL_COMMAND = "eval"
 INERT_COMMANDS = frozenset(
     {
         "echo",
@@ -314,7 +315,7 @@ SHELL_STATE_COMMANDS = frozenset(
         "!",
         "pushd",
         "popd",
-        "eval",
+        EVAL_COMMAND,
         "source",
         ".",
         "builtin",
@@ -383,9 +384,9 @@ GH_PROGRAM = "gh"
 GLAB_PROGRAM = "glab"
 AZ_PROGRAM = "az"
 HTTP_PROGRAMS = frozenset({"curl", "wget", "http", "xh"})
-SHELL_PROGRAMS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "eval"})
+SHELL_PROGRAMS = frozenset({"bash", "sh", "zsh", "dash", "ksh", EVAL_COMMAND})
 WRAPPER_COMMANDS = frozenset({"env", "sudo", "command", "nohup", "exec", "nice", "xargs"})
-PREFIX_COMMANDS = WRAPPER_COMMANDS | (SHELL_STATE_COMMANDS - {"eval"})
+PREFIX_COMMANDS = WRAPPER_COMMANDS | (SHELL_STATE_COMMANDS - {EVAL_COMMAND})
 GH_VALUE_OPTIONS = frozenset({"-R", "--repo", "--hostname"})
 GLAB_VALUE_OPTIONS = frozenset({"-R", "--repo", "-g", "--group"})
 AZ_VALUE_OPTIONS = frozenset({"-o", "--output", "--subscription", "--query"})
