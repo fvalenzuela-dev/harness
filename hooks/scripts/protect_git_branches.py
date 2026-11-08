@@ -19,6 +19,9 @@ functions never raise on malformed input.
 The module also holds the list of protected branches and the queries that ask
 git for the current branch, the remotes and the upstream. Those queries never
 raise: every failure is reported as a state.
+
+Finally it holds the pure decision for ``git push`` (``check_push``): it never
+calls git, it only reads an invocation and a ``GitContext``.
 """
 
 import collections
@@ -73,6 +76,48 @@ LINE_CONTINUATION = "\\\n"
 EMPTY = ""
 NOT_FOUND = -1
 CD_WORD_COUNT = 2
+
+PUSH_VALUE_OPTIONS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+PUSH_OPTION_SHORT = "-o"
+PUSH_OPTION_LONG = "--push-option"
+PUSH_OPTION_ASSIGNMENT = "="
+PUSH_ALL_OPTIONS = frozenset({"--all", "--mirror"})
+PUSH_TAGS_OPTION = "--tags"
+OPTIONS_END = "--"
+AUTO_MERGE_PUSH_OPTIONS = frozenset(
+    {"merge_request.merge_when_pipeline_succeeds", "merge_request.auto_merge"}
+)
+REFSPEC_FORCE_PREFIX = "+"
+REFSPEC_SEPARATOR = ":"
+HEAD_REFERENCE = "HEAD"
+UPSTREAM_SEPARATOR = "/"
+SHELL_EXPANSION_CHARS = ("$", "`")
+NO_BRANCH_STATES = frozenset({DETACHED, NOT_A_REPOSITORY, GIT_UNAVAILABLE})
+PUSH_GUIDANCE = (
+    " Pushing to work branches and opening a pull request (or merge request) are"
+    " allowed; the merge into a protected branch is done by a person."
+)
+PUSH_PROTECTED_MESSAGE = "S-04: this push would update the protected branch '{branch}'."
+PUSH_ALL_MESSAGE = (
+    "S-04: 'git push --all' and 'git push --mirror' are blocked because they update"
+    " every branch, protected ones included."
+)
+PUSH_AUTO_MERGE_MESSAGE = (
+    "S-04: the push option '{option}' asks the server to auto-merge the merge request."
+)
+PUSH_UNKNOWN_BRANCH_MESSAGE = (
+    "S-04: this push does not name a branch and the current branch could not be"
+    " determined. Name an explicit work branch, for example"
+    " 'git push origin <work-branch>'."
+)
+PUSH_UNRESOLVED_MESSAGE = (
+    "S-04: the folder or the branch of this push cannot be determined from the"
+    " command. Use a literal path and a literal branch name."
+)
+PUSH_UPSTREAM_MESSAGE = (
+    "S-04: this push has no branch name and the upstream of the current branch is"
+    " the protected branch '{branch}'."
+)
 
 INERT_COMMANDS = frozenset(
     {
@@ -191,6 +236,18 @@ GitInvocation.__doc__ = """One git call found in a shell command.
 
     A subcommand that is unknown or contains ``$`` or a backtick is not the
     real subcommand: callers must treat it as sensitive.
+    """
+
+GitContext = collections.namedtuple(
+    "GitContext", ["current_branch", "protected", "remotes", "upstream"]
+)
+GitContext.__doc__ = """Git state needed to decide on a command, already queried.
+
+    ``current_branch`` is a branch name or one of the state constants,
+    ``protected`` the list of protected patterns, ``remotes`` the remote names
+    and ``upstream`` the upstream of the current branch (``origin/main``) or
+    None. An empty ``remotes`` or a None ``upstream`` can also mean that git
+    failed, so neither is ever a reason to allow a sensitive operation.
     """
 
 
@@ -605,3 +662,112 @@ def resolve_upstream(directory, runner=subprocess.run):
     if state is not None or result.returncode != 0:
         return None
     return result.stdout.strip() or None
+
+
+def _push_with_guidance(reason):
+    """Return ``reason`` followed by what is allowed and who merges."""
+    return reason + PUSH_GUIDANCE
+
+
+def _read_push_arguments(args):
+    """Split push arguments into ``(positionals, push_options, flags)``.
+
+    ``flags`` holds every option word that does not take a separate value.
+    """
+    positionals = []
+    push_options = []
+    flags = set()
+    index = 0
+    options_ended = False
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if options_ended or not word.startswith(OPTION_PREFIX):
+            positionals.append(word)
+        elif word == OPTIONS_END:
+            options_ended = True
+        elif word in PUSH_VALUE_OPTIONS:
+            value = args[index] if index < len(args) else EMPTY
+            index += 1
+            if word in (PUSH_OPTION_SHORT, PUSH_OPTION_LONG):
+                push_options.append(value)
+        elif word.startswith(PUSH_OPTION_LONG + PUSH_OPTION_ASSIGNMENT):
+            push_options.append(word.split(PUSH_OPTION_ASSIGNMENT, 1)[1])
+        else:
+            flags.add(word)
+    return positionals, push_options, flags
+
+
+def _find_auto_merge_option(push_options):
+    """Return the first push option that requests an auto-merge, or None."""
+    for option in push_options:
+        name = option.split(PUSH_OPTION_ASSIGNMENT, 1)[0].lower()
+        if name in AUTO_MERGE_PUSH_OPTIONS:
+            return option
+    return None
+
+
+def _check_current_branch(current, protected):
+    """Return a block reason when pushing the current branch is not safe."""
+    if current == UNKNOWN:
+        return _push_with_guidance(PUSH_UNKNOWN_BRANCH_MESSAGE)
+    if current in NO_BRANCH_STATES:
+        return None
+    if is_protected(current, protected):
+        return _push_with_guidance(PUSH_PROTECTED_MESSAGE.format(branch=current))
+    return None
+
+
+def _check_implicit_upstream(context):
+    """Return a block reason when the upstream of the current branch is protected."""
+    upstream = context.upstream
+    if not upstream or UPSTREAM_SEPARATOR not in upstream:
+        return None
+    branch = upstream.split(UPSTREAM_SEPARATOR, 1)[1]
+    if is_protected(branch, context.protected):
+        return _push_with_guidance(PUSH_UPSTREAM_MESSAGE.format(branch=branch))
+    return None
+
+
+def _refspec_destination(refspec):
+    """Return the destination branch of a push refspec (``+src:dst`` -> ``dst``)."""
+    refspec = refspec.lstrip(REFSPEC_FORCE_PREFIX)
+    return refspec.rsplit(REFSPEC_SEPARATOR, 1)[-1]
+
+
+def check_push(invocation, context):
+    """Return the reason to block a ``git push``, or None to allow it.
+
+    It is a pure decision: it never calls git. A push is blocked when it names
+    a protected branch as destination (also as ``HEAD`` or by omission while the
+    current branch is protected), updates every branch (``--all``, ``--mirror``),
+    asks for an auto-merge through a push option, or cannot be understood
+    (variables in the arguments, unknown folder or unknown current branch).
+    """
+    if invocation.unresolved:
+        return _push_with_guidance(PUSH_UNRESOLVED_MESSAGE)
+    positionals, push_options, flags = _read_push_arguments(invocation.args)
+    auto_merge = _find_auto_merge_option(push_options)
+    if auto_merge is not None:
+        return _push_with_guidance(PUSH_AUTO_MERGE_MESSAGE.format(option=auto_merge))
+    if flags & PUSH_ALL_OPTIONS:
+        return _push_with_guidance(PUSH_ALL_MESSAGE)
+    words = positionals + push_options
+    if any(char in word for word in words for char in SHELL_EXPANSION_CHARS):
+        return _push_with_guidance(PUSH_UNRESOLVED_MESSAGE)
+    refspecs = positionals[1:]
+    for refspec in refspecs:
+        destination = _refspec_destination(refspec)
+        if destination == HEAD_REFERENCE:
+            reason = _check_current_branch(context.current_branch, context.protected)
+        elif is_protected(destination, context.protected):
+            reason = _push_with_guidance(PUSH_PROTECTED_MESSAGE.format(branch=destination))
+        else:
+            reason = None
+        if reason is not None:
+            return reason
+    if refspecs or PUSH_TAGS_OPTION in flags:
+        return None
+    return _check_current_branch(
+        context.current_branch, context.protected
+    ) or _check_implicit_upstream(context)
