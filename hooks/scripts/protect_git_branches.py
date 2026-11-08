@@ -71,6 +71,16 @@ BLANKS = " \t"
 REDIRECT = ">"
 FD_DUPLICATE = "&"
 MESSAGE_OPTIONS = ("-m", "--message")
+MIN_MESSAGE_WORDS = 2
+GH_BODY_OPTIONS = ("-b", "--body")
+GH_BODY_PREFIXES = (("pr", "create"), ("pr", "comment"), ("pr", "edit"))
+GLAB_MESSAGE_OPTIONS = ("-m", "--message", "-d", "--description")
+GLAB_MESSAGE_PREFIXES = (
+    ("mr", "create"),
+    ("mr", "note"),
+    ("merge-request", "create"),
+    ("merge-request", "note"),
+)
 CHANGE_DIRECTORY_OPTION = "-C"
 CONFIG_OPTION = "-c"
 LINE_CONTINUATION = "\\\n"
@@ -512,9 +522,31 @@ def _read_redirection(command, start):
     return end if end > index and _is_word_end(command, end) else None
 
 
+def _takes_message_heredoc(words):
+    """Return True when the last word of ``words`` is a text option that takes a message.
+
+    That is ``git -m``, the body of ``gh pr create/comment/edit`` and the
+    message or description of ``glab mr create/note``: text that the program
+    stores and never runs.
+    """
+    if len(words) < MIN_MESSAGE_WORDS:
+        return False
+    program, option = words[0], words[-1]
+    pairs = list(zip(words, words[1:]))
+    if program == GIT_COMMAND:
+        return option in MESSAGE_OPTIONS
+    if program == GH_PROGRAM:
+        return option in GH_BODY_OPTIONS and any(pair in GH_BODY_PREFIXES for pair in pairs)
+    return (
+        program == GLAB_PROGRAM
+        and option in GLAB_MESSAGE_OPTIONS
+        and any(pair in GLAB_MESSAGE_PREFIXES for pair in pairs)
+    )
+
+
 def _read_message_heredoc(words, command, start):
-    """Return the heredoc read at ``start`` when it is the value of ``git -m``, or None."""
-    if len(words) > 1 and words[0] == GIT_COMMAND and words[-1] in MESSAGE_OPTIONS:
+    """Return the heredoc read at ``start`` when it is the text of a message option, or None."""
+    if _takes_message_heredoc(words):
         return _read_commit_heredoc(command, start)
     return None
 
