@@ -655,9 +655,12 @@ def test_wrapper_change_directory_options_set_the_directory(command, expected_di
     assert summarize(command) == [("merge", ["y"], expected_directory, False)]
 
 
-@pytest.mark.parametrize("command", ["env -C $D git merge y", "env -C git merge y"])
-def test_wrapper_change_directory_option_with_unknown_target_is_unresolved(command):
-    assert [item[3] for item in summarize(command)] == [True]
+def test_wrapper_change_directory_option_with_unknown_target_is_unresolved():
+    assert summarize("env -C $D git merge y") == [("merge", ["y"], None, True)]
+
+
+def test_wrapper_change_directory_option_takes_the_next_word_as_its_value():
+    assert find_git_invocations("env -C git merge y", WORKDIR) == []
 
 
 @pytest.mark.parametrize(
