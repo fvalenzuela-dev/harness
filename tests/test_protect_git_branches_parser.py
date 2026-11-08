@@ -1025,3 +1025,16 @@ def test_more_git_variables_make_the_invocation_unresolved(command):
 )
 def test_dashed_git_commands_are_invocations(command, expected):
     assert summarize(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "{ cd /a | git merge y; }",
+        "if cd /a | git merge y; then :; fi",
+        "echo x | { cd /a | git merge y; }",
+        "! cd /a | git merge y",
+    ],
+)
+def test_cd_that_feeds_a_pipe_never_applies_even_inside_a_group(command):
+    assert summarize(command) == [("merge", ["y"], "/w", False)]
