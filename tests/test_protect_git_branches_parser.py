@@ -960,15 +960,16 @@ def test_cd_that_only_runs_when_the_previous_command_failed_is_unresolved(comman
     assert summarize(command) == expected
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "echo x | { cd /a && git merge y; }",
-        "echo x | ! { cd /a && git merge y; }",
-    ],
-)
-def test_cd_inside_a_brace_group_in_a_pipeline_is_unresolved(command):
-    assert summarize(command) == [("merge", ["y"], None, True)]
+def test_cd_inside_a_brace_group_in_a_pipeline_applies_inside_the_group():
+    result = summarize("echo x | { cd /a && git merge y; }")
+
+    assert result == [("merge", ["y"], "/a", False)]
+
+
+def test_negated_cd_inside_a_brace_group_in_a_pipeline_is_unresolved():
+    result = summarize("echo x | ! { cd /a && git merge y; }")
+
+    assert result == [("merge", ["y"], None, True)]
 
 
 @pytest.mark.parametrize(
