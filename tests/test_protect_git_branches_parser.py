@@ -1190,3 +1190,20 @@ def test_an_unbalanced_backtick_inside_double_quotes_does_not_raise():
 
 def test_a_word_glued_to_a_redirection_is_kept_as_an_argument():
     assert summarize("git merge x>out") == [("merge", ["x"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command", ["GIT_DIR=/x git-merge a", "export GIT_DIR=/x; git-merge a", "GIT_DIR=/x git-push"]
+)
+def test_dashed_git_commands_honour_the_git_environment(command):
+    assert summarize(command)[-1][3] is True
+
+
+def test_the_condition_of_a_loop_that_changes_directory_is_unresolved():
+    assert summarize("while git m; do cd ..; done") == [("m", [], "/w", True)]
+
+
+def test_a_nested_list_after_a_confirmed_cd_keeps_the_directory():
+    result = summarize("cd /a && if git m; then git n; fi")
+
+    assert result == [("m", [], "/a", False), ("n", [], "/a", False)]
