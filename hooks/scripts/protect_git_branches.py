@@ -20,8 +20,9 @@ The module also holds the list of protected branches and the queries that ask
 git for the current branch, the remotes and the upstream. Those queries never
 raise: every failure is reported as a state.
 
-Finally it holds the pure decision for ``git push`` (``check_push``): it never
-calls git, it only reads an invocation and a ``GitContext``.
+Finally it holds the pure decisions (``check_push``, ``check_merge``,
+``check_pull``, ``check_history_change`` and ``check_pointer_move``): they never
+call git, they only read an invocation and a ``GitContext``.
 """
 
 import collections
@@ -168,6 +169,88 @@ MERGE_UNRESOLVED_MESSAGE = (
 MERGE_UPSTREAM_MESSAGE = (
     "S-04: this git {command} names no branch and the upstream of '{branch}' is"
     " {upstream}, not the remote copy of '{branch}'."
+)
+
+HISTORY_COMMANDS = frozenset({"rebase", "cherry-pick", "reset", "commit", "revert", "am"})
+SEQUENCE_CONTROL_OPTIONS = frozenset({"--abort", "--quit", "--skip", "--continue"})
+HISTORY_CONTROL_OPTIONS = {
+    "rebase": SEQUENCE_CONTROL_OPTIONS | {"--edit-todo", "--show-current-patch"},
+    "cherry-pick": SEQUENCE_CONTROL_OPTIONS,
+    "revert": SEQUENCE_CONTROL_OPTIONS,
+    "am": SEQUENCE_CONTROL_OPTIONS | {"--resolved", "--show-current-patch", "--retry"},
+}
+REBASE_COMMAND = "rebase"
+RESET_COMMAND = "reset"
+COMMIT_COMMAND = "commit"
+REBASE_VALUE_OPTIONS = frozenset(
+    {"-s", "--strategy", "-X", "--strategy-option", "-x", "--exec", "-C"}
+)
+REBASE_ONTO_OPTION = "--onto"
+OPTION_ASSIGNMENT = "="
+RESET_MODE_OPTIONS = frozenset({"--hard", "--soft", "--mixed", "--keep", "--merge"})
+OWN_HISTORY_PATTERN = re.compile(r"^(HEAD|@)([~^][0-9]*)*$")
+HISTORY_GUIDANCE = (
+    " Work on a work branch (for example 'git switch -c <work-branch>') and open a"
+    " pull request; the merge into a protected branch is done by a person."
+)
+HISTORY_PROTECTED_MESSAGE = (
+    "S-04: this git {command} would change the history of the protected branch"
+    " '{branch}' with commits that are not its own."
+)
+COMMIT_PROTECTED_MESSAGE = (
+    "S-04: committing directly on the protected branch '{branch}' is blocked."
+)
+HISTORY_UNKNOWN_BRANCH_MESSAGE = (
+    "S-04: the current branch could not be determined, so this git {command}"
+    " cannot be checked. Switch to a work branch first."
+)
+HISTORY_UNRESOLVED_MESSAGE = (
+    "S-04: the folder of this git {command} cannot be determined from the"
+    " command. Use a literal path."
+)
+
+BRANCH_COMMAND = "branch"
+CHECKOUT_COMMAND = "checkout"
+SWITCH_COMMAND = "switch"
+UPDATE_REF_COMMAND = "update-ref"
+FETCH_COMMAND = "fetch"
+BRANCH_FORCE_OPTIONS = frozenset({"-f", "--force"})
+BRANCH_MOVE_OPTIONS = frozenset({"-m", "-M", "--move"})
+BRANCH_COPY_OPTIONS = frozenset({"-c", "-C", "--copy"})
+BRANCH_VALUE_OPTIONS = frozenset({"-u", "--set-upstream-to"})
+FORCE_CREATE_OPTIONS = {
+    CHECKOUT_COMMAND: frozenset({"-B"}),
+    SWITCH_COMMAND: frozenset({"-C", "--force-create"}),
+}
+UPDATE_REF_VALUE_OPTIONS = frozenset({"-m"})
+FETCH_VALUE_OPTIONS = frozenset(
+    {
+        "--depth",
+        "--deepen",
+        "--shallow-since",
+        "--shallow-exclude",
+        "-j",
+        "--jobs",
+        "--upload-pack",
+        "--negotiation-tip",
+        "-o",
+        "--server-option",
+    }
+)
+POINTER_COMMANDS = frozenset(
+    {BRANCH_COMMAND, CHECKOUT_COMMAND, SWITCH_COMMAND, UPDATE_REF_COMMAND, FETCH_COMMAND}
+)
+POINTER_MOVE_MESSAGE = (
+    "S-04: this git {command} would move the protected branch '{branch}' to"
+    " another commit without a merge."
+)
+POINTER_UNRESOLVED_MESSAGE = (
+    "S-04: the target of this git {command} cannot be determined from the"
+    " command. Use a literal path and literal branch names."
+)
+POINTER_GUIDANCE = (
+    " Work on a work branch and open a pull request; the merge into a protected"
+    " branch is done by a person."
 )
 
 INERT_COMMANDS = frozenset(
@@ -943,3 +1026,186 @@ def check_pull(invocation, context):
     if all(branch == context.current_branch for branch in branches):
         return None
     return _protected_reason(PULL_COMMAND, context)
+
+
+def _own_history_reason(command, reference, context):
+    """Return a block reason unless ``reference`` stays on the history of the current branch.
+
+    Own history is ``HEAD`` (with ``~N`` / ``^``), ``@``, the current branch
+    itself, its remote copy and the upstream when that is the remote copy.
+    """
+    if OWN_HISTORY_PATTERN.match(reference) or reference == context.current_branch:
+        return None
+    if reference in UPSTREAM_ALIASES:
+        return None if _upstream_is_remote_copy(context) else _history_reason(command, context)
+    return None if _is_remote_copy(reference, context) else _history_reason(command, context)
+
+
+def _upstream_is_remote_copy(context):
+    """Return True when the upstream is the remote copy of the current branch."""
+    return bool(context.upstream) and _is_remote_copy(context.upstream, context)
+
+
+def _history_reason(command, context):
+    """Return the block reason for changing the history of the protected branch."""
+    if command == COMMIT_COMMAND:
+        message = COMMIT_PROTECTED_MESSAGE.format(branch=context.current_branch)
+    else:
+        message = HISTORY_PROTECTED_MESSAGE.format(
+            command=command, branch=context.current_branch
+        )
+    return message + HISTORY_GUIDANCE
+
+
+def _names_other_history(command, args, context):
+    """Return a block reason when a rebase or reset reads history that is not its own."""
+    positionals, flags = _split_words(args, REBASE_VALUE_OPTIONS)
+    if command == REBASE_COMMAND and any(
+        word.split(OPTION_ASSIGNMENT, 1)[0] == REBASE_ONTO_OPTION for word in args
+    ):
+        return _history_reason(command, context)
+    if command == RESET_COMMAND and not flags & RESET_MODE_OPTIONS:
+        return None
+    for reference in positionals:
+        reason = _own_history_reason(command, reference, context)
+        if reason is not None:
+            return reason
+    return None
+
+
+def _check_history_arguments(command, args, context):
+    """Return the block reason for a history command on a protected branch."""
+    if command == COMMIT_COMMAND:
+        return _history_reason(command, context)
+    if set(args) & HISTORY_CONTROL_OPTIONS.get(command, frozenset()):
+        return None
+    if command in (REBASE_COMMAND, RESET_COMMAND):
+        return _names_other_history(command, args, context)
+    return _history_reason(command, context)
+
+
+def check_history_change(invocation, context):
+    """Return the reason to block a command that rewrites history, or None.
+
+    It is a pure decision: it never calls git. It covers ``rebase``,
+    ``cherry-pick``, ``reset``, ``commit``, ``revert`` and ``am`` while the
+    current branch is protected. Safe forms stay allowed: sequence controls
+    (``--abort``, ``--continue``...), a rebase or a reset with a mode that only
+    uses the history of the branch itself, and a ``reset`` with no explicit mode
+    (a known limit: it is ambiguous between a commit and a path). An unresolved
+    invocation or an unknown current branch is blocked; with no branch to
+    change it is allowed.
+    """
+    command = invocation.subcommand
+    if command not in HISTORY_COMMANDS:
+        return None
+    if invocation.unresolved:
+        return HISTORY_UNRESOLVED_MESSAGE.format(command=command) + HISTORY_GUIDANCE
+    status = _classify_current_branch(context)
+    if status == BRANCH_UNKNOWN:
+        return HISTORY_UNKNOWN_BRANCH_MESSAGE.format(command=command) + HISTORY_GUIDANCE
+    if status == BRANCH_UNPROTECTED:
+        return None
+    return _check_history_arguments(command, invocation.args, context)
+
+
+def _short_branch(name):
+    """Return ``name`` without the force prefix and the ``refs/heads/`` prefix."""
+    name = name.lstrip(REFSPEC_FORCE_PREFIX)
+    return name[len(BRANCH_REF_PREFIX) :] if name.startswith(BRANCH_REF_PREFIX) else name
+
+
+def _option_value(args, options):
+    """Return the word that follows the first of ``options`` in ``args``, or None."""
+    for index, word in enumerate(args[:-1]):
+        if word in options:
+            return args[index + 1]
+    return None
+
+
+def _branch_targets(args):
+    """Return the branch names a ``git branch`` call overwrites, or None if it moves none."""
+    positionals, flags = _split_words(args, BRANCH_VALUE_OPTIONS)
+    if flags & BRANCH_MOVE_OPTIONS:
+        return positionals
+    if flags & BRANCH_COPY_OPTIONS:
+        return positionals[-1:]
+    if flags & BRANCH_FORCE_OPTIONS:
+        return positionals[:1]
+    return None
+
+
+def _force_create_targets(command, args):
+    """Return the branch a forced ``checkout -B`` / ``switch -C`` resets, or None."""
+    value = _option_value(args, FORCE_CREATE_OPTIONS[command])
+    return None if value is None else [value]
+
+
+def _fetch_targets(args):
+    """Return the local branches a fetch overwrites with another source, or None."""
+    positionals, _ = _split_words(args, FETCH_VALUE_OPTIONS)
+    targets = []
+    for refspec in positionals[1:]:
+        if REFSPEC_SEPARATOR not in refspec:
+            continue
+        source, destination = refspec.rsplit(REFSPEC_SEPARATOR, 1)
+        if _short_branch(source) != _short_branch(destination):
+            targets.append(destination)
+    return targets or None
+
+
+def _pointer_targets(command, args):
+    """Return the refs a command points somewhere else, or None if it moves none."""
+    if command == BRANCH_COMMAND:
+        return _branch_targets(args)
+    if command == UPDATE_REF_COMMAND:
+        positionals, _ = _split_words(args, UPDATE_REF_VALUE_OPTIONS)
+        return positionals[:1]
+    if command == FETCH_COMMAND:
+        return _fetch_targets(args)
+    return _force_create_targets(command, args)
+
+
+def _pointer_reason(command, branch):
+    """Return the block reason for moving the protected ``branch``."""
+    return POINTER_MOVE_MESSAGE.format(command=command, branch=branch) + POINTER_GUIDANCE
+
+
+def _check_pointer_target(command, target, context):
+    """Return a block reason when moving ``target`` would move a protected branch."""
+    if any(char in target for char in SHELL_EXPANSION_CHARS):
+        return POINTER_UNRESOLVED_MESSAGE.format(command=command) + POINTER_GUIDANCE
+    if target in HEAD_REFERENCES:
+        status = _classify_current_branch(context)
+        if status == BRANCH_UNKNOWN:
+            return HISTORY_UNKNOWN_BRANCH_MESSAGE.format(command=command) + POINTER_GUIDANCE
+        if status == BRANCH_PROTECTED:
+            return _pointer_reason(command, context.current_branch)
+        return None
+    if is_protected(target, context.protected):
+        return _pointer_reason(command, _short_branch(target))
+    return None
+
+
+def check_pointer_move(invocation, context):
+    """Return the reason to block a shortcut that moves a protected branch, or None.
+
+    It is a pure decision: it never calls git and it applies from any branch.
+    It covers ``branch -f/-m/-c``, ``checkout -B``, ``switch -C``,
+    ``update-ref`` and a ``fetch`` whose refspec writes another source into a
+    protected branch. A call of those shapes that is unresolved, or whose
+    target has a shell expansion, is blocked.
+    """
+    command = invocation.subcommand
+    if command not in POINTER_COMMANDS:
+        return None
+    targets = _pointer_targets(command, invocation.args)
+    if targets is None:
+        return None
+    if invocation.unresolved:
+        return POINTER_UNRESOLVED_MESSAGE.format(command=command) + POINTER_GUIDANCE
+    for target in targets:
+        reason = _check_pointer_target(command, target, context)
+        if reason is not None:
+            return reason
+    return None
