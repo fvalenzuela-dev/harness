@@ -47,6 +47,7 @@ CASE_WORD = "case"
 ESAC_WORD = "esac"
 FUNCTION_WORD = "function"
 COPROC_WORD = "coproc"
+LIST_OPENERS = frozenset({OPEN_BRACE, "if", "then", "elif", "else", "do", "while", "until"})
 RESERVED_WORDS = frozenset(
     {
         OPEN_BRACE,
@@ -604,8 +605,14 @@ def _skip_wrapper(spec, words, index, directory):
 
 
 def _skip_reserved(words, index, state):
-    """Skip a reserved word in command position and return the next index."""
+    """Skip a reserved word in command position and return the next index.
+
+    A word that opens a command list starts a new list for ``&``, which then only
+    sends to the background what follows it.
+    """
     word = words[index]
+    if word in LIST_OPENERS:
+        state.list_start = state.directory
     if word == CASE_WORD:
         state.case_depth += 1
     elif word == ESAC_WORD:
@@ -819,14 +826,16 @@ def _loop_spans(events):
 def _position_of(words, previous, following):
     """Describe how the neighbouring operators affect a segment.
 
-    ``piped`` is True for a pipeline member, except when the segment opens a
-    group (``{``) whose later commands share the same subshell. ``conditional``
-    is True when the segment only runs if the previous command failed.
+    ``piped`` is True for a pipeline member: the segment feeds a pipe, or it
+    receives one without opening a group (``{``) whose later commands share the
+    same subshell. ``conditional`` is True when the segment only runs if the
+    previous command failed.
     """
-    neighbours = (previous, following)
-    in_pipe = any(item is not None and item.operator in PIPE_OPERATORS for item in neighbours)
+    feeds_pipe = following is not None and following.operator in PIPE_OPERATORS
+    reads_pipe = previous is not None and previous.operator in PIPE_OPERATORS
     after_or = previous is not None and previous.operator == OR_OPERATOR
-    return _Position(in_pipe and not _leading_reserved(words), after_or)
+    piped = feeds_pipe or (reads_pipe and not _leading_reserved(words))
+    return _Position(piped, after_or)
 
 
 def _scan(command, state):
