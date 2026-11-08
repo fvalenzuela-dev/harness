@@ -867,3 +867,47 @@ def test_process_substitution_output_form_is_scanned():
 
 def test_split_segments_keeps_the_command_inside_a_process_substitution():
     assert split_segments("a <(b) c") == [["a"], ["b"], ["c"]]
+
+
+
+# --- revision 1: loops and wrappers, behavior that already holds ---------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "for d in a b; do cd $d && git merge x; done",
+        "while cd /x; do git merge x; done",
+        "for a in 1; do for b in 2; do cd /x; done; git merge x; done",
+    ],
+)
+def test_invocations_after_a_cd_inside_a_loop_have_no_directory(command):
+    assert summarize(command) == [("merge", ["x"], None, True)]
+
+
+def test_directory_after_a_loop_that_changes_directory_is_unresolved():
+    result = summarize("for d in a; do cd /x; done; git merge z")
+
+    assert result == [("merge", ["z"], None, True)]
+
+
+def test_a_loop_without_cd_keeps_the_directory_resolved():
+    result = summarize("for d in a b; do git merge x; done; git push origin main")
+
+    assert result == [("merge", ["x"], "/w", False), ("push", ["origin", "main"], "/w", False)]
+
+
+def test_a_loop_closes_before_the_next_one_starts():
+    command = "for a in 1; do cd /x; done; for b in 2; do git merge y; done"
+
+    assert summarize(command) == [("merge", ["y"], None, True)]
+
+
+def test_a_command_line_word_does_not_hide_a_git_that_comes_first():
+    result = summarize("sudo -X 'a b' git merge x")
+
+    assert result == [("merge", ["x"], "/w", True)]
+
+
+def test_a_word_with_spaces_is_not_a_script_when_every_option_is_understood():
+    assert find_git_invocations("sudo 'git merge x'", WORKDIR) == []
