@@ -1092,3 +1092,23 @@ def test_background_inside_a_case_clause_only_backgrounds_its_own_list():
     command = "cd /a || case x in x) cd . & git m;; esac && git n"
 
     assert summarize(command) == [("m", [], None, True), ("n", [], None, True)]
+
+
+def test_background_inside_an_eval_does_not_confirm_the_outer_cd():
+    result = summarize("cd /a && eval 'true & true'; git z")
+
+    assert result == [("z", [], None, True)]
+
+
+def test_background_inside_a_case_does_not_confirm_the_outer_cd():
+    command = "cd /a && case x in x) git m & git n;; esac; git z"
+
+    expected = [("m", [], "/a", False), ("n", [], "/a", False), ("z", [], None, True)]
+    assert summarize(command) == expected
+
+
+def test_background_inside_a_compound_command_does_not_confirm_the_outer_cd():
+    command = "cd /a && if true; then git m & git n; fi; git z"
+
+    expected = [("m", [], "/a", False), ("n", [], "/a", False), ("z", [], None, True)]
+    assert summarize(command) == expected
