@@ -70,6 +70,7 @@ ALLOWED_HISTORY_ON_PROTECTED = [
     "rebase --edit-todo",
     "rebase --show-current-patch",
     "rebase --exec make",
+    "rebase -x make",
     "rebase -s recursive -X theirs",
     "rebase origin/main main",
     "rebase HEAD",
@@ -100,6 +101,9 @@ ALLOWED_HISTORY_ON_PROTECTED = [
     "am --quit",
     "am --continue",
     "am --skip",
+    "am --resolved",
+    "am --retry",
+    "am --show-current-patch",
     "status",
     "stash",
     "log --oneline",
@@ -256,6 +260,8 @@ def test_commit_reason_suggests_creating_a_work_branch():
 
     assert "git switch -c <work-branch>" in reason
     assert "'main'" in reason
+    assert "committing directly on the protected branch" in reason
+    assert "would change the history" not in reason
 
 
 @pytest.mark.parametrize(
