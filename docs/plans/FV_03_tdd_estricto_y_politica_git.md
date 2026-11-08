@@ -243,49 +243,53 @@ Las etapas 1 a 4 son solo documentación (excepción de TDD): dejan escritas las
 - `agents/orchestrator.md:111` y `AGENTS.md:129` **no** cambiaron todavía.
 - Hay un único commit `docs(FV_03-E4): …`.
 
-### Etapa 5 — Hook `S-04`: lectura de comandos de shell
-**Estado:** ⬜ Pendiente
-**Depende de:** etapa 4 (primera etapa con TDD).
+### Etapa 5 — Hook `S-04`: lectura de comandos de shell (rediseño en dos niveles)
+**Estado:** 🔨 En implementación (rediseño; contador de rechazos reiniciado por decisión del usuario)
+**Depende de:** etapa 4.
 
-**Qué vamos a hacer:** creamos `protect_git_branches.py` solo con la parte pura que entiende un comando de shell: separa segmentos respetando comillas, quita envoltorios y encuentra cada invocación de git con su carpeta efectiva (`cwd` del payload, `cd` previos y `-C`). Todavía no decide nada ni se registra en `hooks.json`.
+**Por qué se rediseña:** el primer diseño intentó entender bash completo. En dos revisiones aparecieron 9 vías de evasión distintas (comentarios con apóstrofo, `$( )` con paréntesis entre comillas, `env -S` pegado, `eval "$X"`…). Cada corrección abría otra puerta. Decisión del usuario (opción 1): **precisión solo para lo simple; desconfianza para todo lo demás**. Un fallo del parser debe producir un falso positivo (bloqueo de más), nunca una evasión.
+
+**Contrato que no cambia** (lo usan las etapas 6 a 11): `find_git_invocations(command, cwd)` devuelve una lista de `GitInvocation(subcommand, args, directory, unresolved)`. Un subcomando desconocido o con `$`/backtick se trata como sensible en las etapas siguientes.
+
+**Diseño:**
+1. **Barrido amplio (siempre se ejecuta, sobre el texto crudo):** encuentra toda aparición de una palabra `git`, una ruta que termina en `/git`, o `git-<sub>` (por ejemplo `git-merge`), en cualquier lugar del texto, incluidas comillas, comentarios y sustituciones. Para cada una toma, si puede, la siguiente palabra que no sea opción global como subcomando (si no puede, `subcommand=None`). Todas salen con `directory=None`, `unresolved=True`. No depende de entender comillas ni de la sintaxis del shell.
+2. **Pase preciso (solo si el comando es "simple"):** un comando es simple si cumple **todo** lo siguiente; si falla cualquier condición, se usa solo el barrido amplio:
+   - Se tokeniza sin error con `shlex` (`posix=True`, `punctuation_chars`, `commenters=""`) y sin comillas desbalanceadas.
+   - Fuera de comillas no aparece ninguno de: `(`, `)`, `{`, `}`, `` ` ``, `$`, `<`, `>`, `#` al inicio de palabra, salto de línea, ni `&` suelto (solo se admiten los separadores `&&`, `||`, `;` y `|`).
+   - Dentro de comillas dobles no aparece `$` ni `` ` ``.
+   - Cada segmento es de una de estas formas:
+     - `cd <ruta-literal>`;
+     - `git <opciones-globales-conocidas> <subcomando> <args>`, donde las opciones globales conocidas son `-C <literal>` y `-c <clave>=<valor>` con clave que **no** empiece por `alias.`, `include.` ni `includeif.`; cualquier otra opción global (`--git-dir`, `--work-tree`, `--exec-path`…) hace que el comando no sea simple;
+     - un **comando inerte** cuyos argumentos son datos y nunca se ejecutan: `echo`, `printf`, `grep`, `egrep`, `fgrep`, `rg`, `cat`, `head`, `tail`, `wc`, `ls`, `pwd`, `true`, `false` (lista cerrada, como constante);
+     - cualquier otro comando **que no contenga ninguna palabra git** en ninguno de sus tokens.
+   - No hay asignaciones de variables al inicio de un segmento (`A=1 git …`).
+3. **Resultado en un comando simple:** las invocaciones `git` en posición de comando se devuelven con su carpeta resuelta (`cwd`, `-C` acumulativo y relativo, y `cd` **solo** si todos los separadores desde el `cd` hasta el `git` son `&&`; con `;`, `||` o `|` de por medio, la carpeta queda `unresolved` — decisión 7). Las palabras git dentro de argumentos de `git` (por ejemplo `git commit -m "fix git merge"`) o de comandos inertes (`grep "git push" .`) son datos y no generan invocación.
+4. **Coherencia:** si el comando es simple, el resultado es el del pase preciso. Si no lo es, el resultado es el del barrido amplio. Nunca se mezclan.
 
 **Archivos que se tocan:**
-- `hooks/scripts/protect_git_branches.py` (nuevo) — docstring, constantes y funciones `split_segments(command)` (con `shlex.shlex(posix=True, punctuation_chars=True)`, tolerante a comillas desbalanceadas) y `find_git_invocations(command, cwd)`, que devuelve una lista de `GitInvocation(subcommand, args, directory, unresolved)` (`namedtuple`). `unresolved` es verdadero si la carpeta o algún argumento no se puede conocer.
-- `tests/test_protect_git_branches_parser.py` (nuevo).
+- `hooks/scripts/protect_git_branches.py` — se reemplaza el parser anterior por este diseño. Objetivo de tamaño orientativo: bastante menor que las ~540 sentencias del diseño anterior.
+- `tests/test_protect_git_branches_parser.py` — se reaprovechan los casos útiles del diseño anterior, reescribiendo la expectativa cuando el comando pasa a ser "no simple" (ahora esperan barrido amplio: `unresolved=True`).
 
 **Pruebas:**
-- TDD: sí.
-- Tipos exigidos: unitarias.
-- Crítica: sí (un error del parser es una vía para saltarse el hook). Mutación según la decisión pendiente 5.
-- Casos de prueba (se escriben primero):
-  - `git merge feature` con `cwd=/w` → una invocación: `merge`, `["feature"]`, `/w`.
-  - `git -C /repo merge x` → carpeta `/repo`; `git -C a -C b merge x` con `cwd=/w` → `/w/a/b`; `-C ../x` se resuelve relativo.
-  - `git -c user.name=x merge y` → subcomando `merge` (salta el valor de `-c`).
-  - `cd /repo && git merge x` → `/repo`; `cd sub; git merge x` → `/w/sub`; `cd $DIR && git merge x` → `unresolved`; `cd - && git merge x` → `unresolved`.
-  - Separadores `&&`, `||`, `;`, `|`, `&`, salto de línea, `$( … )` y backticks → detecta git en cada segmento.
-  - `git commit -m "texto; git merge x"` → **una** invocación (`commit`); el `;` entre comillas no corta.
-  - `echo "git merge x"` y `grep -r "git push origin main" .` → ninguna invocación.
-  - Envoltorios: `sudo git merge x`, `env A=1 git merge x`, `command git …`, `time git …`, `nohup git …`, `/usr/bin/git merge x` → detectadas.
-  - `bash -c "git merge x"`, `sh -c '…'`, `zsh -c '…'` → invocación anidada detectada.
-  - `GIT_DIR=/x git merge y`, `git --git-dir=/x merge y`, `git --work-tree=/x merge y` → `unresolved`.
-  - `git push origin $BRANCH` → `unresolved`.
-  - `git merge-base main feature` → subcomando `merge-base` (no `merge`).
-  - `git`, `git --version` → subcomando `None`.
-  - Comando vacío, `ls -la`, comillas desbalanceadas (`git merge "x`) → sin excepción.
+- TDD: sí. Las pruebas que cambian de expectativa o son nuevas van en el commit 🔴 y deben fallar por aserción contra el parser actual.
+- Tipos exigidos: unitarias + prueba diferencial contra bash (ver abajo).
+- Crítica: sí. Mutación ≥ 70 % (decisión 5).
+- Casos de prueba (se escriben primero), además de los reaprovechados:
+  - **Simples, resueltos:** `git merge feature` (`cwd`); `git -C /repo merge x`; `git -C a -C b merge x` (`/w/a/b`); `cd /repo && git merge x` (`/repo`); `git -c user.name=x merge y`; `git push origin main | cat`.
+  - **Simples, `unresolved` por decisión 7:** `cd sub; git merge x`; `cd a || git merge x`.
+  - **Datos, sin invocación:** `git commit -m "texto; git merge x"` (solo `commit`); `echo "git merge x"`; `grep -r "git push origin main" .`; `git log --grep="git merge"`.
+  - **No simples → barrido amplio** (cada uno debe devolver al menos una invocación con `unresolved=True` y el subcomando correcto cuando se pueda leer): las 9 vías de evasión de las revisiones anteriores (`git status # don't push yet` + salto de línea + `git push origin main`; `echo "$(echo '(' ; git merge x)"`; `git commit -m "$(printf 'a (b')" && git push origin main`; `env -S'git merge x'`; `X='cd /a'; eval "$X"; git push origin main`; `(cd /tmp); git merge x`; `cd /x | git merge y`; `{ git merge x; }`; `timeout 60 git push origin main`), más `sudo git merge x`, `bash -c "git merge x"`, `A=1 git merge x`, `git --git-dir=/x merge y`, `git -c alias.m=merge m x`, `$'git' push origin main` (barrido amplio por el `$`), `git-merge x`, `/usr/bin/git merge x`, `git push origin main 2>&1` (no simple por `>`).
+  - **Sin git:** comando vacío, `ls -la`, comillas desbalanceadas sin git → `[]` sin excepción. Comillas desbalanceadas **con** git → barrido amplio.
+- **Prueba diferencial contra bash** (herramienta de desarrollo versionada en `tests/`, ejecutable bajo demanda; puede quedar marcada para no correr en la suite normal si tarda): genera comandos aleatorios con construcciones de shell, los ejecuta en bash con una función `git` falsa que imprime `$PWD`, y verifica que **toda invocación real** aparezca en el resultado con la carpeta real o `unresolved=True`. Con semilla fija y documentada.
 - Cobertura mínima sobre lo cambiado: 80 % de líneas y ramas.
 
-**Cómo lo comprobamos:**
-- `.venv/bin/python -m pytest --cov=hooks/scripts --cov-branch --cov-report=xml`
-- `.venv/bin/diff-cover coverage.xml --compare-branch=main --fail-under=80`
-- El `test-reviewer` verifica el rojo con `git archive` (etapa 3).
-
 **Lista para aprobar cuando:**
-- Existe el par de commits `test(FV_03-E5): 🔴 …` (solo `tests/…`) y `feat(FV_03-E5): 🟢 …`, y en el rojo todas las pruebas nuevas fallan por `ImportError`/`AttributeError` del módulo o función nuevos, o por aserción.
-- `git commit -m "a; git merge x"` produce una sola invocación `commit` (prueba que lo demuestra).
-- `cd`, `-C` y variables se resuelven como en los casos; nada lanza excepción con entradas raras.
-- El script solo importa librería estándar y cumple `R-01` a `R-08`.
-- `hooks/hooks.json` no cambió.
-- Cobertura sobre el diff ≥ 80 % de líneas y ramas.
+- Existen los commits 🔴 / 🟢 de la etapa según T-12 (el rojo del rediseño falla por aserción contra el parser anterior).
+- Las 9 vías de evasión de las revisiones anteriores devuelven una invocación `unresolved=True` (prueba que lo demuestra).
+- Los comandos simples de los casos se resuelven con la carpeta correcta y los "datos" no generan invocación.
+- La prueba diferencial contra bash corre sin discrepancias con la semilla documentada.
+- El script solo importa librería estándar y cumple `R-01` a `R-08`. `hooks/hooks.json` no cambió.
+- Cobertura sobre el diff ≥ 80 % y mutación ≥ 70 %.
 
 ### Etapa 6 — Hook `S-04`: rama actual y lista configurable
 **Estado:** ⬜ Pendiente
@@ -605,6 +609,10 @@ Nota: la línea `sys.exit(main())` del bloque `__main__` se ejecuta en las prueb
 - ✅ **5. Mutación en las etapas 5 a 11** (orquestador, opción recomendada): agregar `mutmut` compatible con Python 3.9 en la etapa 5 y exigir ≥ 70 %; si no hay versión compatible, ≥ 10 mutantes manuales por etapa.
 - ✅ **6. Transición en esta sesión** (orquestador, opción recomendada): desde la etapa 5, cada encargo indica explícitamente seguir T-12 y el procedimiento de verificación del árbol de trabajo.
 
+- ✅ **7. `cd` no encadenado con `&&`** (orquestador, tras la revisión 1 de la etapa 5): si un `cd` va seguido de `;`, `||` o salto de línea, su carpeta queda `unresolved` (si el `cd` falla, el shell sigue en la carpeta original). Reemplaza el caso del plan `cd sub; git merge x` → `/w/sub`. `cd x && git …` se sigue resolviendo. Coherente con la decisión 4 (fallar cerrado).
+- ✅ **9. Rediseño de la etapa 5 en dos niveles** (usuario, opción 1, tras 2 rechazos): precisión solo para comandos simples, barrido amplio con `unresolved=True` para todo lo demás. Contador de rechazos de la etapa 5 reiniciado.
+- ✅ **8. Ejecución indirecta** (`eval`, here-strings, `python -c`, `find -exec`, `watch`…): queda cubierta por el barrido amplio de la decisión 9 cuando el texto contiene una palabra git. Una invocación imposible de ver en el texto (por ejemplo, `$GIT merge` con `GIT=git`) queda como límite conocido, a cubrir con la protección de ramas en el servidor.
+
 ## Fuera de alcance
 - Un hook que bloquee editar código sin haber tocado antes una prueba: se descartó por frágil y por generar falsos positivos. Queda como trabajo futuro en el Roadmap.
 - Pruebas o refactor de los hooks existentes (`protect_secrets.py`, `block_remote_databases.py`), incluido extraer un parser común.
@@ -620,3 +628,4 @@ Nota: la línea `sys.exit(main())` del bloque `__main__` se ejecuta en las prueb
 - **2026-11-08 · Etapa 2 ✅ Aprobada** (1.ª vuelta) — reviewer 0.87. Commits: `8ed1271` (revisión 2 de E1: 4 precisiones de T-12), `cd01336`. Menores: (a) `implementer.md:34` "si pasa, es de caracterización" → solo se acepta si el comportamiento ya existe; (b) `implementer.md:36` "un solo commit docs" → "por iteración"; (c) falta indicar `git add` solo con rutas de la etapa, nunca `-A` ni `docs/plans/`; (d) listas de ramas protegidas ignoran `HARNESS_PROTECTED_BRANCHES` → alinear en etapa 13; (e) plan:43 "(ver Casos especiales)" → "(ver T-12, Casos especiales)". (a), (b), (c) y (e) se corrigen al inicio de la etapa 3.
 - **2026-11-08 · Etapa 3 ✅ Aprobada** (2.ª vuelta) — reviewer 0.90. Commits: `6abb249` (revisión 1 de E2: menores a, b, c, e), `3ba85cb`, `0b98fc7` (revisión 1). Rechazo v1: con layout `src/` o instalación editable, el procedimiento importaba el árbol del usuario en vez de la carpeta extraída (falsos "pasa en el rojo"); corregido con `PYTHONPATH` y comprobación de `__file__`, validado por ensayo con y sin `src/`. Menores: (a) dejar escrita la convención "criterio de commit único = un commit por iteración; los de revisión cuentan aparte" (en la etapa 4, ciclo del orquestador); (b) los rangos `<base>..HEAD` pueden incluir commits de revisión de la etapa anterior hechos por encargo del orquestador; (c) instalación editable con finder de `meta_path` no probada en real (la comprobación de `__file__` la cubre).
 - **2026-11-08 · Etapa 4 ✅ Aprobada** (1.ª vuelta) — reviewer 0.88. Commit: `fa9343a`. Simulación de ciclo completo sin contradicciones entre orchestrator, implementer, reviewers, T-12 y AGENTS.md. Menores (se agrupan en la etapa 13): (a) el plan citaba `AGENTS.md:129` para la convención 5 (era `:131`); (b) la convención de menores de etapa anterior solo está en `orchestrator.md:93` → repetirla en el encargo a revisores o en sus prompts; (c) quién fija `<k>` en `revisión <k>:` (el orquestador); (d) tras una pausa aprobada por el usuario igual se hace el commit del plan; (e) desde qué rama se crea la de trabajo (main actualizada); (f) el `test-reviewer` debe verificar también cada rojo de `revisión <k>:` — el orquestador lo indica explícitamente en cada encargo hasta corregirlo; (g) ambigüedad de sujeto en `orchestrator.md:82`.
+- **2026-11-08 · Etapa 5 — rediseño** — 1.ª versión (parser completo de bash, commits `ad21c4d`…`d273354`) rechazada 2 veces por el reviewer (5 vías de evasión en v1; 4 nuevas en v2: comentario con apóstrofo, `$( )` con paréntesis entre comillas, `env -S` pegado, carpeta equivocada tras `eval "$X"`/`$X`). El test-reviewer aprobó v2 (0.85; TDD verificado en los 8 rojos). **Decisión del usuario:** opción 1, rediseño en dos niveles (decisión 9); contador de rechazos reiniciado. Propuesta del usuario de usar una cuenta o token del agente sin permiso de merge en el servidor → se evalúa como ticket aparte (defensa en profundidad).
