@@ -210,8 +210,11 @@ def test_cd_absolute_sets_directory_for_following_git():
     assert summarize("cd /repo && git merge x") == [("merge", ["x"], "/repo", False)]
 
 
-def test_cd_relative_is_resolved_against_cwd():
-    assert summarize("cd sub; git merge x") == [("merge", ["x"], "/w/sub", False)]
+@pytest.mark.parametrize("separator", [";", "||", "\n"])
+def test_cd_not_chained_with_and_leaves_the_directory_unresolved(separator):
+    result = summarize("cd sub " + separator + " git merge x")
+
+    assert result == [("merge", ["x"], None, True)]
 
 
 def test_cd_accepts_option_before_the_target():
@@ -463,59 +466,401 @@ def test_shell_flag_cluster_with_c_is_recognised():
     assert summarize("bash -ec 'git merge x'") == [("merge", ["x"], "/w", False)]
 
 
-# --- revision 1: more behavior that already works (guards for the fixes) -----
+# --- revision 1: '#' is only a plain character -------------------------------
 
 
-def test_an_empty_command_substitution_is_not_a_function_definition():
-    assert summarize("echo $(); git merge x") == [("merge", ["x"], "/w", False)]
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("echo issue#12 && git push origin main", [("push", ["origin", "main"], "/w", False)]),
+        ("echo a#b; git merge x", [("merge", ["x"], "/w", False)]),
+        ("cd /a#b && git merge x", [("merge", ["x"], "/a#b", False)]),
+        ("cd /a#b; git merge x", [("merge", ["x"], None, True)]),
+        ("git push origin main #x", [("push", ["origin", "main", "#x"], "/w", False)]),
+        ("ls # ; git merge x", [("merge", ["x"], "/w", False)]),
+    ],
+)
+def test_hash_never_starts_a_comment(command, expected):
+    assert summarize(command) == expected
 
 
-def test_declare_of_other_variables_stays_resolved():
-    assert summarize("declare -x A=1; git merge y") == [("merge", ["y"], "/w", False)]
+def test_split_segments_keeps_a_hash_inside_a_word():
+    assert split_segments("a#b c") == [["a#b", "c"]]
 
 
-def test_escaped_dollar_inside_double_quotes_is_not_a_substitution():
-    assert find_git_invocations('echo "\\$(git merge x)"', WORKDIR) == []
-
-
-def test_git_config_options_that_are_not_aliases_stay_resolved():
-    assert summarize("git --config-env=user.name=VAR merge x") == [("merge", ["x"], "/w", False)]
-
-
-def test_shell_option_with_a_value_does_not_hide_a_script_file():
-    assert find_git_invocations("bash -o pipefail script.sh", WORKDIR) == []
-
-
-def test_subshell_keeps_its_own_directory_for_its_commands():
-    result = summarize("(cd /o && git status); git merge x")
-
-    assert result[0] == ("status", [], "/o", False)
-
-
-def test_unbalanced_substitution_in_double_quotes_does_not_raise():
-    assert find_git_invocations('echo "$(git merge x', WORKDIR) == []
-
-
-def test_wrapper_option_missing_its_value_does_not_raise():
-    assert find_git_invocations("sudo -u", WORKDIR) == []
-
-
-def test_wrapper_with_an_unknown_option_and_no_git_yields_nothing():
-    assert find_git_invocations("sudo -X val ls", WORKDIR) == []
+# --- revision 1: numeric file descriptors in redirections --------------------
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        "nice -5 git merge x",
-        "nice --adjustment=5 git merge x",
-        "sudo -- git merge x",
-        "time -p git merge x",
+        "git push origin main 2>&1",
+        "git push origin main 2> /dev/null",
+        "git push origin main 1>out",
+        "git push origin main 2>>err",
+        "git push origin main 0<in",
+        "git push origin main 10>out",
+        "git push 2>&1 origin main",
+        "git push origin main 2>&1 | tee log",
     ],
 )
-def test_numeric_terminator_and_flag_options_of_wrappers_are_skipped(command):
+def test_file_descriptor_before_a_redirection_is_not_an_argument(command):
+    assert summarize(command)[:1] == [("push", ["origin", "main"], "/w", False)]
+
+
+def test_file_descriptor_redirection_without_arguments_leaves_no_arguments():
+    assert summarize("git push 2>&1") == [("push", [], "/w", False)]
+
+
+def test_split_segments_drops_the_file_descriptor_of_a_redirection():
+    assert split_segments("git push 2>&1") == [["git", "push"]]
+
+
+# --- revision 1: where a cd really applies -----------------------------------
+
+
+@pytest.mark.parametrize(
+    "command, expected_last",
+    [
+        ("(cd /tmp); git merge x", ("merge", ["x"], "/w", False)),
+        ("(cd /tmp) && git merge x", ("merge", ["x"], "/w", False)),
+        ("cd /x | git merge y", ("merge", ["y"], "/w", False)),
+        ("echo a | cd /x && git merge y", ("merge", ["y"], "/w", False)),
+        ("cd /x & git merge y", ("merge", ["y"], "/w", False)),
+        ("cd /x && git status & git merge y", ("merge", ["y"], "/w", False)),
+        ("echo $(cd /tmp && true) && git merge x", ("merge", ["x"], "/w", False)),
+        ("echo `cd /tmp && true`; git merge x", ("merge", ["x"], "/w", False)),
+        ("(cd /o && git status); git merge x", ("merge", ["x"], "/w", False)),
+    ],
+)
+def test_cd_inside_a_subshell_or_pipeline_does_not_reach_later_commands(command, expected_last):
+    assert summarize(command)[-1:] == [expected_last]
+
+
+def test_cd_followed_by_a_closing_parenthesis_in_a_case_pattern_is_kept():
+    command = "(cd /x && case a in b) git m;; esac); git n"
+
+    assert summarize(command) == [("m", [], "/x", False), ("n", [], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "{ cd /x; }; git merge y",
+        "cd /x && git a || git merge y",
+        "cd /x && git a; git merge y",
+        "if cd /x; then git merge y; fi",
+        "! cd /x && git merge y",
+        "popd && git merge y",
+        "pushd && git merge y",
+        "pushd +1 && git merge y",
+        "cd /tm* && git merge y",
+        "cd /tm? && git merge y",
+        "cd /tm[a] && git merge y",
+        "cd {a,b} && git merge y",
+        "sudo cd /x && git merge y",
+        "env cd /x && git merge y",
+    ],
+)
+def test_cd_that_may_not_apply_leaves_the_directory_unresolved(command):
+    assert summarize(command)[-1:] == [("merge", ["y"], None, True)]
+
+
+def test_cd_chain_with_or_keeps_the_directory_for_the_commands_after_and():
+    result = summarize("cd /x && git a || git b")
+
+    assert result == [("a", [], "/x", False), ("b", [], None, True)]
+
+
+def test_pushd_is_treated_as_cd():
+    assert summarize("pushd /x && git merge y") == [("merge", ["y"], "/x", False)]
+
+
+def test_builtin_cd_changes_directory():
+    assert summarize("builtin cd /x && git merge y") == [("merge", ["y"], "/x", False)]
+
+
+def test_subshell_cd_does_not_reach_the_commands_after_it_in_the_pipeline():
+    result = summarize("(cd /x && git a) | git b")
+
+    assert result == [("a", [], "/x", False), ("b", [], "/w", False)]
+
+
+# --- revision 1: reserved words and braces do not hide an invocation ---------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "{ git merge x; }",
+        "if true; then git merge x; fi",
+        "if false; then true; elif true; then git merge x; fi",
+        "if false; then true; else git merge x; fi",
+        "for i in 1; do git merge x; done",
+        "while true; do git merge x; done",
+        "until false; do git merge x; done",
+        "! git merge x",
+        "coproc git merge x",
+        "coproc NAME { git merge x; }",
+        "select i in a; do git merge x; done",
+        "time ! git merge x",
+    ],
+)
+def test_reserved_words_do_not_hide_the_invocation(command):
     assert summarize(command) == [("merge", ["x"], "/w", False)]
 
 
-def test_shell_long_flag_before_dash_c_is_skipped():
-    assert summarize("bash --norc -c 'git merge x'") == [("merge", ["x"], "/w", False)]
+def test_reserved_words_do_not_hide_a_push():
+    result = summarize("for i in 1; do git push origin main; done")
+
+    assert result == [("push", ["origin", "main"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "f(){ git merge x; }; f",
+        "f() { git merge x; }",
+        "f () { git merge x; }",
+        "function f { git merge x; }",
+        "function f() { git merge x; }",
+    ],
+)
+def test_function_bodies_are_scanned_and_unresolved(command):
+    assert summarize(command) == [("merge", ["x"], "/w", True)]
+
+
+def test_a_function_definition_makes_later_invocations_unresolved():
+    assert summarize("f(){ :; }; git merge x") == [("merge", ["x"], "/w", True)]
+
+
+# --- revision 1: wrapper options ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command, expected_directory",
+    [
+        ("env -C /x git merge y", "/x"),
+        ("env --chdir=/x git merge y", "/x"),
+        ("env --chdir /x git merge y", "/x"),
+        ("env -C sub git merge y", "/w/sub"),
+        ("sudo -D /x git merge y", "/x"),
+        ("sudo --chdir=/x git merge y", "/x"),
+        ("sudo -u root -D /x git merge y", "/x"),
+        ("sudo -D/x git merge y", "/x"),
+        ("sudo env -C /x git merge y", "/x"),
+    ],
+)
+def test_wrapper_change_directory_options_set_the_directory(command, expected_directory):
+    assert summarize(command) == [("merge", ["y"], expected_directory, False)]
+
+
+@pytest.mark.parametrize("command", ["env -C $D git merge y", "env -C git merge y"])
+def test_wrapper_change_directory_option_with_unknown_target_is_unresolved(command):
+    assert [item[3] for item in summarize(command)] == [True]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 60 git push origin main",
+        "timeout -s KILL 5 git push origin main",
+        "timeout -k 3 5 git push origin main",
+        "timeout --signal=KILL 5 git push origin main",
+        "timeout --kill-after=3 5 git push origin main",
+        "timeout --foreground 5 git push origin main",
+        "timeout -- 5 git push origin main",
+    ],
+)
+def test_timeout_options_and_duration_are_skipped(command):
+    assert summarize(command) == [("push", ["origin", "main"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo x | xargs git merge",
+        "echo x | xargs -I {} git merge",
+        "echo x | xargs -I{} git merge",
+        "echo x | xargs -n 1 -P 4 git merge",
+        "echo x | xargs -n1 git merge",
+        "echo x | xargs -d , git merge",
+        "echo x | xargs -a f git merge",
+        "echo x | xargs -L 1 git merge",
+        "echo x | xargs -s 100 git merge",
+        "echo x | xargs -0 -r git merge",
+        "echo x | xargs --max-args=1 git merge",
+    ],
+)
+def test_xargs_runs_the_command_with_arguments_that_are_unknown(command):
+    assert summarize(command)[-1:] == [("merge", [], "/w", True)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "stdbuf -oL git merge x",
+        "stdbuf -o L git merge x",
+        "stdbuf --output=L git merge x",
+        "doas git merge x",
+        "doas -u root git merge x",
+        "sudo -iu root git merge x",
+        "sudo --user root git merge x",
+        "setsid git merge x",
+        "setsid -w git merge x",
+        "ionice -c 3 git merge x",
+        "builtin command git merge x",
+    ],
+)
+def test_more_wrappers_are_stripped(command):
+    assert summarize(command) == [("merge", ["x"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sudo --weird git merge x",
+        "sudo -X val git merge x",
+        "sudo -Xu root git merge x",
+        "timeout --weird 5 git merge x",
+        "env --weird git merge x",
+        "doas -X git merge x",
+    ],
+)
+def test_wrapper_with_an_unknown_option_still_finds_git_and_is_unresolved(command):
+    assert summarize(command) == [("merge", ["x"], "/w", True)]
+
+
+def test_wrapper_with_an_unknown_option_still_finds_a_nested_shell():
+    assert summarize("sudo -X val bash -c 'git merge x'") == [("merge", ["x"], "/w", True)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -o pipefail -c 'git merge x'",
+        "bash -O extglob -c 'git merge x'",
+        "bash +O extglob -c 'git merge x'",
+        "bash +o noglob -c 'git merge x'",
+        "bash -co pipefail 'git merge x'",
+        "bash --rcfile f -c 'git merge x'",
+        "bash -o pipefail -O extglob -c 'git merge x'",
+    ],
+)
+def test_shell_options_with_a_value_are_skipped_before_dash_c(command):
+    assert summarize(command) == [("merge", ["x"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "GIT_DIR=/x bash -c 'git merge y'",
+        "env GIT_DIR=/x sh -c 'git merge y'",
+        "GIT_WORK_TREE=/x eval git merge y",
+    ],
+)
+def test_git_location_variables_reach_a_nested_script(command):
+    assert summarize(command) == [("merge", ["y"], "/w", True)]
+
+
+# --- revision 1: indirect forms that fit in the parser -----------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    ['eval "git merge x"', "eval git merge x", "eval 'git merge x'"],
+)
+def test_eval_arguments_are_parsed_as_a_script(command):
+    assert summarize(command) == [("merge", ["x"], "/w", False)]
+
+
+def test_eval_cd_changes_the_directory_of_the_current_shell():
+    assert summarize('eval "cd /x" && git merge y') == [("merge", ["y"], "/x", False)]
+
+
+def test_eval_cd_not_chained_leaves_the_directory_unresolved():
+    assert summarize('eval "cd /x"; git merge y') == [("merge", ["y"], None, True)]
+
+
+def test_eval_inherits_the_current_directory():
+    assert summarize('cd /x && eval "git merge y"') == [("merge", ["y"], "/x", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c alias.m=merge m x",
+        "git -c ALIAS.m=merge m x",
+        "git --config-env alias.m=VAR m x",
+        "git --config-env=alias.m=VAR m x",
+        "git -c include.path=f m x",
+        "git -c includeIf.gitdir:/a.path=f m x",
+    ],
+)
+def test_git_alias_definitions_on_the_command_line_are_unresolved(command):
+    assert [item[3] for item in summarize(command)] == [True]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "declare -x GIT_DIR=/x; git merge y",
+        "typeset -x GIT_DIR=/x; git merge y",
+        "declare GIT_WORK_TREE=/x; git merge y",
+        "readonly GIT_DIR=/x; git merge y",
+        "export GIT_CONFIG_COUNT=1; git merge y",
+        "GIT_CONFIG_PARAMETERS=x git merge y",
+        "env GIT_CONFIG_COUNT=1 git merge y",
+    ],
+)
+def test_more_environment_setters_and_variables_are_unresolved(command):
+    assert summarize(command)[-1:] == [("merge", ["y"], "/w", True)]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git merge \\\nx", [("merge", ["x"], "/w", False)]),
+        ("git \\\nmerge x", [("merge", ["x"], "/w", False)]),
+        ("cd /x && \\\ngit merge y", [("merge", ["y"], "/x", False)]),
+    ],
+)
+def test_line_continuation_joins_the_lines(command, expected):
+    assert summarize(command) == expected
+
+
+def test_split_segments_joins_a_continued_line():
+    assert split_segments("git merge \\\nx") == [["git", "merge", "x"]]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ['echo "$(git merge x)"', 'echo "a `git merge x` b"', 'echo "$(echo "b") $(git merge x)"'],
+)
+def test_substitutions_inside_double_quotes_are_scanned(command):
+    assert summarize(command) == [("merge", ["x"], "/w", False)]
+
+
+def test_substitution_inside_double_quotes_runs_before_its_command():
+    result = summarize('git commit -m "$(git merge x)"')
+
+    assert [item[0] for item in result] == ["merge", "commit"]
+    assert result[1][3] is True
+
+
+def test_cd_inside_a_double_quoted_substitution_does_not_leak():
+    result = summarize('echo "$(cd /x && git a)"; git b')
+
+    assert result == [("a", [], "/x", False), ("b", [], "/w", False)]
+
+
+def test_process_substitution_does_not_swallow_the_command_inside():
+    assert summarize("diff <(git merge x) f") == [("merge", ["x"], "/w", False)]
+
+
+def test_process_substitution_output_form_is_scanned():
+    assert summarize("tee >(git merge x)") == [("merge", ["x"], "/w", False)]
+
+
+def test_split_segments_keeps_the_command_inside_a_process_substitution():
+    assert split_segments("a <(b) c") == [["a"], ["b"], ["c"]]
