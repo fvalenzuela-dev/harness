@@ -4,8 +4,11 @@
 The reader works on two levels and prefers a false positive to a miss:
 
 * A precise pass understands only *simple* commands: plain words, quotes with
-  no expansion, ``cd``, ``git`` with ``-C`` / ``-c`` and the separators ``&&``,
-  ``||``, ``;`` and ``|``. It reports each git call with its real folder.
+  no expansion, literal redirections, ``cd``, ``git`` with ``-C`` / harmless
+  ``-c`` and the separators ``&&``, ``||``, ``;`` and ``|``. It reports each git
+  call with its real folder. When an argument mentions git, every segment must
+  be ``cd``, ``git`` or an inert command, so that the text cannot reach a
+  command that runs it.
 * A wide sweep reads the raw text, ignoring quotes and shell syntax, and
   reports every place where the word ``git`` shows up. Those calls always come
   with ``unresolved`` set to True and no folder.
@@ -36,6 +39,9 @@ SINGLE_QUOTE = "'"
 DOUBLE_QUOTE = '"'
 DOUBLE_QUOTE_ESCAPABLE = '"\\'
 BLANKS = " \t"
+REDIRECT = ">"
+FD_DUPLICATE = "&"
+MESSAGE_OPTIONS = ("-m", "--message")
 CHANGE_DIRECTORY_OPTION = "-C"
 CONFIG_OPTION = "-c"
 LINE_CONTINUATION = "\\\n"
@@ -94,14 +100,46 @@ SHELL_STATE_COMMANDS = frozenset(
         "enable",
     }
 )
-COMMAND_RUNNING_SUBCOMMANDS = frozenset(
-    {"rebase", "bisect", "submodule", "filter-branch", "difftool", "mergetool"}
-)
 RIPGREP_EXECUTING_OPTIONS = ("--pre", "--hostname-bin")
+DATA_SUBCOMMANDS = frozenset(
+    {
+        "commit",
+        "tag",
+        "log",
+        "show",
+        "notes",
+        "status",
+        "diff",
+        "add",
+        "rm",
+        "mv",
+        "branch",
+        "switch",
+        "checkout",
+        "restore",
+        "reset",
+        "stash",
+        "blame",
+        "shortlog",
+        "describe",
+        "rev-parse",
+        "rev-list",
+        "show-ref",
+        "ls-files",
+        "ls-tree",
+        "cat-file",
+    }
+)
+HARMLESS_CONFIG_KEYS = frozenset({"user.name", "user.email"})
+HARMLESS_CONFIG_PREFIXES = ("color.",)
+TEST_COMMANDS = ("[", "[[")
+HEAD_EXPANSION_CHARS = frozenset("*?[$`")
+REDIRECT_PATH_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-+@,:=%"
+)
 FORBIDDEN_OUTSIDE_QUOTES = frozenset("(){}<>$`\n\r")
 FORBIDDEN_INSIDE_DOUBLE_QUOTES = frozenset("$`")
 GLOB_CHARS = frozenset("*?[")
-HIDDEN_COMMAND_CONFIG_PREFIXES = ("alias.", "include.", "includeif.")
 GLOBAL_VALUE_OPTIONS = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
 )
@@ -109,6 +147,8 @@ QUOTE_REMOVAL_TABLE = str.maketrans("", "", "'\"\\")
 
 ASSIGNMENT_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 GIT_WORD_PATTERN = re.compile(r"(?<![\w.\-])git(?:-(\w[\w\-]*))?(?!\w)", re.IGNORECASE)
+HEREDOC_OPENER_PATTERN = re.compile(r"\"\$\(cat <<(['\"])(\w+)\1\n")
+HEREDOC_CLOSER = ')"'
 NEXT_WORD_PATTERN = re.compile(r"[ \t]*([^\s;&|()<>`]+)")
 
 GitInvocation = collections.namedtuple(
@@ -153,6 +193,66 @@ def _read_double_quoted(command, start):
     return None
 
 
+def _read_commit_heredoc(command, start):
+    """Return (body, next_index) for ``"$(cat <<'EOF' ... EOF\\n)"`` at ``start``.
+
+    Only the exact form is accepted: the delimiter is quoted (so the body is
+    literal, with no expansion), the first line equal to it ends the body and it
+    is followed by ``)`` and the closing quote. Anything else returns None.
+    """
+    opener = HEREDOC_OPENER_PATTERN.match(command, start)
+    if opener is None:
+        return None
+    lines = []
+    position = opener.end()
+    while True:
+        line_end = command.find(NEWLINE, position)
+        if line_end == NOT_FOUND:
+            return None
+        line = command[position:line_end]
+        position = line_end + 1
+        if line == opener.group(2):
+            break
+        lines.append(line)
+    if not command.startswith(HEREDOC_CLOSER, position):
+        return None
+    return NEWLINE.join(lines).rstrip(NEWLINE), position + len(HEREDOC_CLOSER)
+
+
+def _is_word_end(command, index):
+    """Return True when ``index`` is the end of the text, a blank or a separator."""
+    return index >= len(command) or command[index] in BLANKS or command[index] in SEPARATOR_CHARS
+
+
+def _read_redirection(command, start):
+    """Return the index after the literal redirection whose ``>`` is at ``start``.
+
+    Accepted forms are ``>path``, ``>>path`` and ``>&N`` where the path is made
+    of plain characters only. Returns None for anything else.
+    """
+    index = start + 1
+    if command[index : index + 1] == REDIRECT:
+        index += 1
+    if command[index : index + 1] == FD_DUPLICATE:
+        end = index + 1
+        while command[end : end + 1].isdigit():
+            end += 1
+        return end if end > index + 1 and _is_word_end(command, end) else None
+    while index < len(command) and command[index] in BLANKS:
+        index += 1
+    end = index
+    while end < len(command) and command[end] in REDIRECT_PATH_CHARS:
+        end += 1
+    return end if end > index and _is_word_end(command, end) else None
+
+
+def _read_message_heredoc(words, command, start):
+    """Return the heredoc read at ``start`` when it is the value of ``git -m``, or None."""
+    if len(words) > 1 and words[0] == GIT_COMMAND and words[-1] in MESSAGE_OPTIONS:
+        return _read_commit_heredoc(command, start)
+    return None
+
+
 def _split_simple(command):
     """Split ``command`` into ``(separator, words)`` pairs, or None.
 
@@ -164,13 +264,14 @@ def _split_simple(command):
     words = []
     word = []
     in_word = False
+    quoted = False
     separator = None
     index = 0
     while index < len(command):
         char = command[index]
         if (char in BLANKS or char in SEPARATOR_CHARS) and in_word:
             words.append(EMPTY.join(word))
-            word, in_word = [], False
+            word, in_word, quoted = [], False, False
         if char in BLANKS:
             index += 1
         elif char in SEPARATOR_CHARS:
@@ -182,6 +283,13 @@ def _split_simple(command):
             segments.append((separator, words))
             words, separator = [], operator
             index += len(operator)
+        elif char == REDIRECT:
+            if in_word and (quoted or not EMPTY.join(word).isdigit()):
+                words.append(EMPTY.join(word))
+            word, in_word, quoted = [], False, False
+            index = _read_redirection(command, index)
+            if index is None:
+                return None
         elif char in FORBIDDEN_OUTSIDE_QUOTES or (char == HASH and not in_word):
             return None
         elif char == SINGLE_QUOTE:
@@ -189,19 +297,19 @@ def _split_simple(command):
             if end == NOT_FOUND:
                 return None
             word.append(command[index + 1 : end])
-            in_word, index = True, end + 1
+            in_word, quoted, index = True, True, end + 1
         elif char == DOUBLE_QUOTE:
-            quoted = _read_double_quoted(command, index)
-            if quoted is None:
+            text = _read_message_heredoc(words, command, index) or _read_double_quoted(command, index)
+            if text is None:
                 return None
-            word.append(quoted[0])
-            in_word, index = True, quoted[1]
+            word.append(text[0])
+            in_word, quoted, index = True, True, text[1]
         elif char == BACKSLASH:
             following = command[index + 1 : index + 2]
             if following in (NEWLINE, EMPTY):
                 return None
             word.append(following)
-            in_word, index = True, index + 2
+            in_word, quoted, index = True, True, index + 2
         else:
             word.append(char)
             in_word = True
@@ -234,6 +342,19 @@ def _mentions_git(word):
     return GIT_COMMAND in word.translate(QUOTE_REMOVAL_TABLE).lower()
 
 
+def _is_harmless_config(setting):
+    """Return True for a ``-c key=value`` setting that cannot run a command."""
+    key, _, value = setting.partition("=")
+    key = key.lower()
+    known = key in HARMLESS_CONFIG_KEYS or key.startswith(HARMLESS_CONFIG_PREFIXES)
+    return known and not _mentions_git(value)
+
+
+def _may_expand_to_git(head):
+    """Return True when a command name has a glob or a literal ``$`` or backtick."""
+    return head not in TEST_COMMANDS and bool(HEAD_EXPANSION_CHARS & set(head))
+
+
 def _read_git(words, directory):
     """Read the words after ``git``; return a ``GitInvocation`` or None."""
     index = 0
@@ -244,12 +365,12 @@ def _read_git(words, directory):
         value = words[index + 1]
         if option == CHANGE_DIRECTORY_OPTION:
             directory = _resolve(directory, value)
-        elif value.lower().startswith(HIDDEN_COMMAND_CONFIG_PREFIXES) or _mentions_git(value):
+        elif not _is_harmless_config(value):
             return None
         index += 2
     subcommand = words[index] if index < len(words) else None
     args = words[index + 1 :]
-    if subcommand in COMMAND_RUNNING_SUBCOMMANDS and any(_mentions_git(arg) for arg in args):
+    if subcommand not in DATA_SUBCOMMANDS and any(_mentions_git(arg) for arg in args):
         return None
     return GitInvocation(subcommand, args, directory, directory is None)
 
@@ -273,6 +394,8 @@ def _precise_pass(command, cwd):
         return None
     directory = os.path.normpath(cwd) if isinstance(cwd, str) and os.path.isabs(cwd) else None
     changed_directory = False
+    tainted = False
+    has_other = False
     found = []
     for separator, words in segments:
         if changed_directory and separator != AND_SEPARATOR:
@@ -291,9 +414,17 @@ def _precise_pass(command, cwd):
             if invocation is None:
                 return None
             found.append(invocation)
+            tainted = tainted or any(_mentions_git(arg) for arg in invocation.args)
+        elif _may_expand_to_git(head):
+            found.append(GitInvocation(None, words, None, True))
+            has_other = True
         elif not _is_harmless(words):
             return None
-    return found
+        elif head in INERT_COMMANDS:
+            tainted = tainted or any(_mentions_git(arg) for arg in words[1:])
+        else:
+            has_other = True
+    return None if tainted and has_other else found
 
 
 def _read_words(text, start):
