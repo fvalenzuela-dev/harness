@@ -380,3 +380,22 @@ def test_wide_sweep_mixes_nothing_with_the_precise_pass():
 
     assert all(item[2] is None and item[3] for item in result)
     assert [item[0] for item in result] == ["status", "merge"]
+
+
+def test_a_relative_git_option_stays_unresolved_when_the_folder_is_unresolved():
+    assert summarize("cd ~ && git -C sub merge y") == [("merge", ["y"], None, True)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c 'g'\"'\"''\"'\"'it push origin main'",
+        "sh -c \"g\\\\it push origin main\"",
+        "env 'g\"\"it' push origin main",
+    ],
+)
+def test_a_word_git_split_by_quotes_in_another_command_is_not_harmless(command):
+    result = summarize(command)
+
+    assert [item[0] for item in result] == ["push"]
+    assert all(item[2] is None and item[3] for item in result)
