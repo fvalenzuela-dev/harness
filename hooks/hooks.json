@@ -1,6 +1,18 @@
 {
-  "description": "Hooks de seguridad del harness: bloquean el acceso a archivos con secretos y a bases de datos que no sean locales sin credenciales.",
+  "description": "Hooks del harness: seguridad (bloquean el acceso a archivos con secretos y a bases de datos que no sean locales sin credenciales) y aviso de actualización del plugin al iniciar sesión.",
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check_plugin_update.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "*",

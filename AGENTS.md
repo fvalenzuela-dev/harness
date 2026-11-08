@@ -55,6 +55,14 @@ Para ampliar la lista, agrega el patrón en el script correspondiente y documén
 - Una búsqueda amplia con `Grep` sobre una carpeta podría incluir un `.env` si no está en `.gitignore`. Complemento recomendado en cada proyecto: reglas `deny` en `.claude/settings.json` (por ejemplo `Read(**/.env*)`).
 - Un script del proyecto que se conecte por su cuenta a una base (por ejemplo, ejecutando la aplicación) no se puede detectar desde el comando.
 
+## Hooks informativos
+
+Hooks que ayudan a la persona usuaria pero **no son reglas de seguridad** (por eso no llevan código `S-XX`). Nunca bloquean la sesión: ante cualquier falla terminan con código 0 y sin salida.
+
+| Hook | Evento | Qué hace |
+|---|---|---|
+| [`check_plugin_update.py`](./hooks/scripts/check_plugin_update.py) | `SessionStart` (matcher `startup`) | Una vez al día como máximo consulta en GitHub la versión publicada del plugin y, si es mayor que la instalada, muestra un aviso (`systemMessage`) con los comandos para actualizar. Nunca actualiza por sí solo. Caché en `${CLAUDE_PLUGIN_DATA}/update-check.json` |
+
 ## Contrato de veredicto (revisores)
 
 Todo agente o skill de revisión debe terminar su respuesta con este bloque, para que el orquestador pueda combinar veredictos de varios revisores:
