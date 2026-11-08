@@ -264,7 +264,7 @@ def test_words_after_double_dash_are_positional_not_options():
     assert reason is None
 
 
-@pytest.mark.parametrize("arguments", ["origin @", "origin @:feature", "-u origin @"])
+@pytest.mark.parametrize("arguments", ["origin @", "origin HEAD:@", "origin @:@", "-u origin @"])
 def test_blocks_at_sign_alias_of_head_while_on_protected_branch(arguments):
     reason = hook.check_push(push(arguments), context(current=PROTECTED_BRANCH))
 
