@@ -607,6 +607,20 @@ def _skip_wrapper(spec, words, index, directory):
     return min(index + spec.positionals, len(words)), directory, True
 
 
+def _enter_list(state):
+    """Start a nested command list that has its own ``&`` and pending ``cd``."""
+    state.lists.append((state.list_start, state.pending_cd))
+    state.list_start = state.directory
+    state.pending_cd = False
+
+
+def _leave_list(state):
+    """Go back to the enclosing list, keeping a ``cd`` still pending in the nested one."""
+    if state.lists:
+        state.list_start, outer_pending = state.lists.pop()
+        state.pending_cd = state.pending_cd or outer_pending
+
+
 def _skip_reserved(words, index, state):
     """Skip a reserved word in command position and return the next index.
 
@@ -615,11 +629,11 @@ def _skip_reserved(words, index, state):
     """
     word = words[index]
     if word in LIST_NESTING_WORDS:
-        state.lists.append(state.list_start)
-    if word in LIST_NESTING_WORDS or word in LIST_RESTARTING_WORDS:
+        _enter_list(state)
+    elif word in LIST_RESTARTING_WORDS:
         state.list_start = state.directory
-    elif word in LIST_CLOSING_WORDS and state.lists:
-        state.list_start = state.lists.pop()
+    elif word in LIST_CLOSING_WORDS:
+        _leave_list(state)
     if word == CASE_WORD:
         state.case_depth += 1
     elif word == ESAC_WORD:
@@ -851,8 +865,7 @@ def _scan(command, state):
     results = []
     events = _split_events(command)
     spans = _loop_spans(events)
-    outer_list_start = state.list_start
-    state.list_start = state.directory
+    _enter_list(state)
     for position, event in enumerate(events):
         previous = events[position - 1] if position else None
         following = events[position + 1] if position + 1 < len(events) else None
@@ -869,7 +882,7 @@ def _scan(command, state):
         if any(position == end for _, end in spans):
             state.directory = None
             state.pending_cd = False
-    state.list_start = outer_list_start
+    _leave_list(state)
     return results
 
 
