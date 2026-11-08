@@ -700,6 +700,22 @@ class TestMainUnresolvedInvocations:
         assert code == BLOCK_CODE
 
 
+class TestMainSensitiveSubcommandRules:
+    def test_a_subcommand_with_a_variable_gets_the_push_rules_on_a_work_branch(
+        self, feature_repo
+    ):
+        code = run_main(bash_payload("git '$X' --all", feature_repo))
+
+        assert code == BLOCK_CODE
+
+    def test_a_subcommand_with_a_variable_gets_the_pointer_rules_on_a_work_branch(
+        self, feature_repo
+    ):
+        code = run_main(bash_payload("git '$X' -f main", feature_repo))
+
+        assert code == BLOCK_CODE
+
+
 class RaisingRunner:
     """Runner that fails with an unexpected error."""
 
@@ -741,7 +757,9 @@ class TestMainUnexpectedErrors:
         assert code == BLOCK_CODE
         assert "could not be analysed" in err
 
-    @pytest.mark.parametrize("command", ["ls", "echo lazy", "cat adz.txt", "python3 x.py"])
+    @pytest.mark.parametrize(
+        "command", ["ls", "echo lazy", "cat adz.txt", "python3 x.py", "echo mygit", "echo pigh"]
+    )
     def test_allows_a_command_that_mentions_nothing_sensitive_when_the_analysis_breaks(
         self, command, main_repo, monkeypatch, capsys
     ):
@@ -832,3 +850,45 @@ class TestHooksJson:
 
         assert "rama" in description
         assert "protegid" in description
+
+
+class BrokenInput:
+    """Stdin whose read fails the way a closed pipe does."""
+
+    def read(self, *arguments):
+        raise OSError("closed")
+
+
+class TestMainInputAndDefaults:
+    @pytest.mark.parametrize("text", ["", "not json", "[]", "null", "42"])
+    def test_in_process_input_that_is_not_a_payload_is_allowed(self, text, capsys):
+        code = run_main(text)
+
+        assert code == ALLOW_CODE
+        assert capsys.readouterr().err == ""
+
+    def test_an_unreadable_stdin_is_allowed(self, capsys):
+        code = hook.main(stdin=BrokenInput(), environ={})
+
+        assert code == ALLOW_CODE
+        assert capsys.readouterr().err == ""
+
+    def test_without_arguments_it_reads_the_process_stdin_and_environment(
+        self, main_repo, monkeypatch, capsys
+    ):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(bash_payload("git merge x", main_repo))))
+        monkeypatch.setenv(ENV_NAME, "release/*")
+
+        code = hook.main()
+
+        assert code == ALLOW_CODE
+        assert capsys.readouterr().err == ""
+
+    def test_without_arguments_the_process_environment_can_protect_main(
+        self, main_repo, monkeypatch
+    ):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(bash_payload("git merge x", main_repo))))
+
+        code = hook.main()
+
+        assert code == BLOCK_CODE
