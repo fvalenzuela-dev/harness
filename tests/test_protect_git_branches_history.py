@@ -493,3 +493,63 @@ def test_pointer_move_blocks_only_the_protected_target_of_several():
     reason = hook.check_pointer_move(git("fetch origin a:b c:main"), context())
 
     assert "'main'" in reason
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--depth",
+        "--deepen",
+        "--shallow-since",
+        "--shallow-exclude",
+        "-j",
+        "--jobs",
+        "--upload-pack",
+        "--negotiation-tip",
+        "-o",
+        "--server-option",
+    ],
+)
+def test_fetch_option_value_is_not_read_as_a_refspec(option):
+    reason = hook.check_pointer_move(git("fetch origin " + option + " x:main main"), context())
+
+    assert reason is None
+
+
+@pytest.mark.parametrize("option", ["-u", "--set-upstream-to"])
+def test_branch_upstream_value_is_not_read_as_the_forced_branch(option):
+    reason = hook.check_pointer_move(git("branch " + option + " main -f feature"), context())
+
+    assert reason is None
+
+
+def test_fetch_from_a_remote_url_with_a_colon_is_not_read_as_a_refspec():
+    reason = hook.check_pointer_move(git("fetch git@example.com:main"), context())
+
+    assert reason is None
+
+
+@pytest.mark.parametrize("command_line", ["branch -f", "branch -m", "update-ref"])
+def test_unresolved_pointer_move_without_target_is_blocked(command_line):
+    reason = hook.check_pointer_move(git(command_line, unresolved=True), context())
+
+    assert reason
+
+
+def test_pointer_reason_names_the_short_branch_for_a_full_reference():
+    reason = hook.check_pointer_move(git("update-ref refs/heads/main abc123"), context())
+
+    assert "'main'" in reason
+
+
+def test_rebase_option_value_is_not_read_as_a_reference():
+    reason = hook.check_history_change(git("rebase -C 2 origin/main"), context())
+
+    assert reason is None
+
+
+@pytest.mark.parametrize("command_line", ["rebase --onto origin/main HEAD~2", "rebase --onto=origin/main HEAD~2"])
+def test_rebase_onto_is_blocked_even_when_every_reference_is_own_history(command_line):
+    reason = hook.check_history_change(git(command_line), context())
+
+    assert reason
