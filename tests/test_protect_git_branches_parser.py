@@ -943,3 +943,84 @@ def test_wrapper_that_receives_a_whole_command_line_is_scanned(command):
 
 def test_env_lone_dash_is_an_option():
     assert summarize("env - git merge x") == [("merge", ["x"], "/w", False)]
+
+
+# --- revision 1: conditional cd, brace groups in pipelines, shells, git-<sub> ---
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("cd /a || cd /b && git d", [("d", [], None, True)]),
+        ("git a || cd /b && git d", [("a", [], "/w", False), ("d", [], None, True)]),
+        ("cd /a && cd /b || cd /c && git d", [("d", [], None, True)]),
+    ],
+)
+def test_cd_that_only_runs_when_the_previous_command_failed_is_unresolved(command, expected):
+    assert summarize(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo x | { cd /a && git merge y; }",
+        "echo x | ! { cd /a && git merge y; }",
+    ],
+)
+def test_cd_inside_a_brace_group_in_a_pipeline_is_unresolved(command):
+    assert summarize(command) == [("merge", ["y"], None, True)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sh -c -x 'git merge a'",
+        "sh -c -- 'git merge a'",
+        "bash -c -o pipefail 'git merge a'",
+        "bash -c +O extglob 'git merge a'",
+        "bash -x -c -e 'git merge a'",
+    ],
+)
+def test_shell_options_after_dash_c_come_before_the_script(command):
+    assert summarize(command) == [("merge", ["a"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "fish -c 'git merge a'",
+        "ash -c 'git merge a'",
+        "csh -c 'git merge a'",
+        "tcsh -c 'git merge a'",
+        "busybox sh -c 'git merge a'",
+    ],
+)
+def test_more_shells_are_parsed(command):
+    assert summarize(command) == [("merge", ["a"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "GIT_COMMON_DIR=/x git merge y",
+        "GIT_CONFIG_GLOBAL=/x git merge y",
+        "GIT_CONFIG_SYSTEM=/x git merge y",
+        "GIT_EXEC_PATH=/x git merge y",
+    ],
+)
+def test_more_git_variables_make_the_invocation_unresolved(command):
+    assert summarize(command) == [("merge", ["y"], "/w", True)]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git-merge a", [("merge", ["a"], "/w", False)]),
+        ("/usr/lib/git-core/git-merge a", [("merge", ["a"], "/w", False)]),
+        ("git-push origin main", [("push", ["origin", "main"], "/w", False)]),
+        ("sudo git-merge a", [("merge", ["a"], "/w", False)]),
+        ("git-merge $B", [("merge", ["$B"], "/w", True)]),
+    ],
+)
+def test_dashed_git_commands_are_invocations(command, expected):
+    assert summarize(command) == expected
