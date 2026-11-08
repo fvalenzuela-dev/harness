@@ -93,6 +93,8 @@ GLAB_MESSAGE_PREFIXES = (
 )
 CHANGE_DIRECTORY_OPTION = "-C"
 CONFIG_OPTION = "-c"
+INFO_GLOBAL_OPTIONS = frozenset({"--version", "--help", "-h"})
+TITLE_OPTIONS = ("-t", "--title")
 LINE_CONTINUATION = "\\\n"
 EMPTY = ""
 NOT_FOUND = -1
@@ -675,6 +677,8 @@ def _read_git(words, directory):
     index = 0
     while index < len(words) and words[index].startswith(OPTION_PREFIX):
         option = words[index]
+        if option in INFO_GLOBAL_OPTIONS:
+            return GitInvocation(None, [], directory, False)
         if option not in (CHANGE_DIRECTORY_OPTION, CONFIG_OPTION) or index + 1 >= len(words):
             return None
         value = words[index + 1]
@@ -690,6 +694,42 @@ def _read_git(words, directory):
     return GitInvocation(subcommand, args, directory, directory is None)
 
 
+def _message_options(words):
+    """Return the options of ``words`` whose value is stored text, or an empty tuple.
+
+    Only ``gh pr create/comment/edit`` and ``glab mr|merge-request create/note``
+    qualify: their body, message, description and title are text that the
+    program stores and never runs.
+    """
+    program = words[0]
+    pairs = set(zip(words, words[1:]))
+    if program == GH_PROGRAM and pairs & set(GH_BODY_PREFIXES):
+        return GH_BODY_OPTIONS + TITLE_OPTIONS
+    if program == GLAB_PROGRAM and pairs & set(GLAB_MESSAGE_PREFIXES):
+        return GLAB_MESSAGE_OPTIONS + TITLE_OPTIONS
+    return ()
+
+
+def _without_message_values(words):
+    """Return ``words`` without the text values of the body and title options.
+
+    The segmentation already rejected every expansion outside literal quotes,
+    so the value that follows such an option (or is joined to it with ``=``) is
+    plain data even when it mentions git.
+    """
+    options = _message_options(words)
+    kept = []
+    skip_next = False
+    for word in words:
+        if skip_next:
+            skip_next = False
+        elif word in options:
+            skip_next = True
+        elif word.partition(OPTION_ASSIGNMENT)[0] not in options:
+            kept.append(word)
+    return kept
+
+
 def _is_harmless(words):
     """Return True when a segment that is neither ``cd`` nor ``git`` hides no git."""
     head = words[0]
@@ -699,7 +739,7 @@ def _is_harmless(words):
         )
     if head in SHELL_STATE_COMMANDS or ASSIGNMENT_PATTERN.match(head):
         return False
-    return not any(_mentions_git(word) for word in words)
+    return not any(_mentions_git(word) for word in _without_message_values(words))
 
 
 def _precise_pass(command, cwd):
@@ -1488,8 +1528,9 @@ UNRESOLVED_SUBCOMMAND_MESSAGE = (
 UNRESOLVED_ADVICE = (
     " To make the command readable: run one git call per command; use '&&'"
     " instead of a line break; write '@{u}' between quotes ('@{u}'); open a"
-    " heredoc with a quoted delimiter (<<'EOF'); and put no variable assignments"
-    " before git (for example GIT_EDITOR=true git rebase --continue)."
+    " heredoc with a quoted delimiter (<<'EOF'); put no variable assignments"
+    " before git (for example GIT_EDITOR=true git rebase --continue); and in a"
+    " 'gh pr' call put the text in a file and use '--body-file <file>'."
 )
 SENSITIVE_MENTION_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_])(?:git|gh|glab|az|curl|wget)(?![A-Za-z0-9_])|merge", re.IGNORECASE
@@ -1515,7 +1556,6 @@ class _BudgetedRunner:
             raise subprocess.TimeoutExpired(command, 0)
         kwargs[TIMEOUT_KEYWORD] = min(kwargs.get(TIMEOUT_KEYWORD, remaining), remaining)
         return self._runner(command, **kwargs)
-
 
 
 class _LazyContext:
