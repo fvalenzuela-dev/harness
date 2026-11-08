@@ -488,3 +488,18 @@ def test_pull_option_value_is_not_read_as_a_branch_while_on_protected_branch(arg
     reason = hook.check_pull(pull(arguments), context())
 
     assert reason is None
+
+
+def test_pull_says_that_the_remote_list_is_unavailable_when_it_is_empty():
+    reason = hook.check_pull(pull("origin main"), context(remotes=[]))
+
+    assert "remotes" in reason
+    assert "could not be listed" in reason
+    assert "other than" not in reason
+
+
+def test_pull_from_an_unknown_remote_keeps_the_protected_message_when_remotes_exist():
+    reason = hook.check_pull(pull("fork main"), context())
+
+    assert "other than" in reason
+    assert "could not be listed" not in reason
