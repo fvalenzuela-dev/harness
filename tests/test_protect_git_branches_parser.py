@@ -388,3 +388,76 @@ def test_invocations_are_returned_in_command_order():
     result = summarize("git a && bash -c 'git b' && git c")
 
     assert [item[0] for item in result] == ["a", "b", "c"]
+
+
+# --- revision 1: characterization of behavior that already works -------------
+
+
+def test_uppercase_letters_in_arguments_are_preserved():
+    assert summarize("git merge FIX/X") == [("merge", ["FIX/X"], "/w", False)]
+
+
+def test_uppercase_assignment_names_are_not_git_location_variables():
+    assert summarize("X=1 git merge FIX/X") == [("merge", ["FIX/X"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git $(echo merge) x", ("$", [])),
+        ("git `echo merge` x", ("`", [])),
+        ("git $SUB x", ("$SUB", ["x"])),
+    ],
+)
+def test_subcommand_with_an_expansion_is_unresolved(command, expected):
+    result = summarize(command)
+
+    assert result == [(expected[0], expected[1], "/w", True)]
+
+
+def test_case_clauses_hide_nothing():
+    result = summarize("case x in a) git merge x;; esac")
+
+    assert result == [("merge", ["x"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command", ["git merge x &> out", "git merge x >> out", "git merge x >&2", "git merge x > out"]
+)
+def test_redirection_operators_are_dropped_with_their_target(command):
+    assert summarize(command) == [("merge", ["x"], "/w", False)]
+
+
+def test_a_number_separated_from_the_redirection_is_an_argument():
+    assert summarize("git merge 2 > out") == [("merge", ["2"], "/w", False)]
+
+
+def test_a_quoted_number_before_a_redirection_is_an_argument():
+    assert summarize('git merge "2">out') == [("merge", ["2"], "/w", False)]
+
+
+def test_cd_relative_chained_with_and_is_resolved():
+    assert summarize("cd sub && git merge x") == [("merge", ["x"], "/w/sub", False)]
+
+
+def test_consecutive_cd_chained_with_and_accumulate():
+    assert summarize("cd /x && cd y && git merge z")[0][2] == "/x/y"
+
+
+def test_cd_chained_with_and_reaches_a_following_subshell_and_command():
+    result = summarize("cd /x && (git a) && git b")
+
+    assert result == [("a", [], "/x", False), ("b", [], "/x", False)]
+
+
+def test_cd_through_command_builtin_wrapper_changes_directory():
+    assert summarize("command cd /x && git merge y") == [("merge", ["y"], "/x", False)]
+
+
+@pytest.mark.parametrize("command", ["echo '$(git merge x)'", "echo 'a `git merge x` b'"])
+def test_substitution_text_inside_single_quotes_is_not_an_invocation(command):
+    assert find_git_invocations(command, WORKDIR) == []
+
+
+def test_shell_flag_cluster_with_c_is_recognised():
+    assert summarize("bash -ec 'git merge x'") == [("merge", ["x"], "/w", False)]
