@@ -335,3 +335,57 @@ def test_still_blocks_heredocs_that_are_not_a_literal_body(command):
     reason = hook.check_pull_request_merge(command)
 
     assert reason == hook.PULL_REQUEST_MERGE_MESSAGE
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "nice gh pr merge 1",
+        "xargs gh pr merge",
+        "xargs -n1 gh pr merge",
+        "zsh -c 'gh pr merge 1'",
+        "dash -c 'gh pr merge 1'",
+        "ksh -c 'gh pr merge 1'",
+        "az --subscription x repos pr update --status completed",
+        "az --subscription x repos pr update --id 1 --auto-complete true",
+        "gh --hostname h pr merge 1",
+        "glab --repo o/r mr merge 5",
+        "gh api graphql -f query='mutation { mergePullRequest(input: {}) { x } }'",
+    ],
+)
+def test_blocks_wrapped_shell_and_globally_optioned_merges(command):
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason == hook.PULL_REQUEST_MERGE_MESSAGE
+
+
+@pytest.mark.parametrize("value", ["false", "f", "no", "n", "0", "FALSE", "No"])
+def test_allows_az_auto_complete_with_a_false_value(value):
+    command = "az repos pr update --id 1 --auto-complete " + value
+
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason is None
+
+
+@pytest.mark.parametrize("value", ["f", "no", "n", "0"])
+def test_allows_az_auto_complete_assigned_a_false_value(value):
+    command = "az repos pr update --id 1 --auto-complete=" + value
+
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh api graphql -f query='xmergePullRequestx'",
+        "gh api graphql -f query='mergePullRequests'",
+        "gh api graphql -f query='premergePullRequest'",
+    ],
+)
+def test_allows_text_that_only_contains_the_mutation_name_inside_a_word(command):
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason is None
