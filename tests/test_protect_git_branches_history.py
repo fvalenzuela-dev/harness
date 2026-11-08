@@ -427,10 +427,16 @@ def test_blocks_update_ref_of_head_when_current_branch_is_unknown():
     assert "could not be determined" in reason
 
 
+def test_allows_update_ref_of_head_while_on_work_branch():
+    reason = hook.check_pointer_move(git("update-ref HEAD abc123"), context(current=WORK_BRANCH))
+
+    assert reason is None
+
+
 @pytest.mark.parametrize(
-    "current", [WORK_BRANCH, hook.DETACHED, hook.NOT_A_REPOSITORY, hook.GIT_UNAVAILABLE]
+    "current", [hook.DETACHED, hook.NOT_A_REPOSITORY, hook.GIT_UNAVAILABLE]
 )
-def test_allows_update_ref_of_head_when_current_branch_is_not_protected(current):
+def test_allows_update_ref_of_head_when_there_is_no_branch_to_move(current):
     reason = hook.check_pointer_move(
         git("update-ref HEAD abc123"), context(current=current, protected=["*"])
     )
