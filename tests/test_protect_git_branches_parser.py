@@ -66,6 +66,12 @@ def test_split_segments_returns_empty_list_for_empty_or_invalid_input(command):
     assert split_segments(command) == []
 
 
+def test_split_segments_keeps_words_that_follow_a_redirection_target():
+    segments = split_segments("git merge > out.txt x")
+
+    assert segments == [["git", "merge", "x"]]
+
+
 def test_split_segments_closes_an_unbalanced_double_quote():
     assert split_segments('git merge "x') == [["git", "merge", "x"]]
 
@@ -178,6 +184,14 @@ def test_dash_c_relative_parent_is_resolved():
     assert summarize("git -C ../x merge y")[0][2] == "/x"
 
 
+def test_dash_c_without_subcommand_keeps_the_directory():
+    assert summarize("git -C /repo") == [(None, [], "/repo", False)]
+
+
+def test_dash_c_with_previous_directory_marker_is_unresolved():
+    assert summarize("git -C - merge x")[0][3] is True
+
+
 def test_dash_c_with_variable_is_unresolved():
     assert summarize("git -C $REPO merge y")[0][3] is True
 
@@ -255,6 +269,9 @@ def test_invalid_cwd_makes_invocation_unresolved(cwd):
         "exec git merge x",
         "/usr/bin/git merge x",
         "sudo env A=1 nohup /usr/bin/git merge x",
+        "sudo -g wheel git merge x",
+        "nice -n 5 git merge x",
+        "nice git merge x",
     ],
 )
 def test_wrappers_are_stripped(command):
@@ -274,6 +291,10 @@ def test_wrapper_without_command_yields_nothing():
         "bash -lc 'git merge x'",
         "sudo bash -c 'git merge x'",
         "/bin/bash -c 'cd /w && git merge x'",
+        "dash -c 'git merge x'",
+        "ksh -c 'git merge x'",
+        "bash -x -c 'git merge x'",
+        "bash -c 'git merge x' arg0",
     ],
 )
 def test_nested_shell_commands_are_parsed(command):
@@ -329,6 +350,13 @@ def test_git_directory_overrides_are_unresolved(command):
 
 def test_other_environment_assignments_do_not_make_it_unresolved():
     assert summarize("export A=1; git merge y")[0][3] is False
+
+
+@pytest.mark.parametrize("option", ["--namespace", "--super-prefix", "--config-env"])
+def test_global_options_with_value_are_skipped(option):
+    result = summarize("git " + option + " v merge y")
+
+    assert result == [("merge", ["y"], "/w", False)]
 
 
 def test_global_options_without_value_are_skipped():
