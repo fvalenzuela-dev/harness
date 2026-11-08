@@ -1059,3 +1059,11 @@ def test_cd_that_feeds_a_pipe_never_applies_even_inside_a_group(command):
 )
 def test_background_inside_a_compound_command_only_backgrounds_its_own_list(command, expected):
     assert summarize(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["eval 'cd /a' | git merge y", "git merge y | eval 'cd /a'; git merge y"],
+)
+def test_eval_in_a_pipeline_runs_in_a_subshell_and_keeps_the_directory(command):
+    assert summarize(command)[-1] == ("merge", ["y"], "/w", False)
