@@ -119,6 +119,57 @@ PUSH_UPSTREAM_MESSAGE = (
     " the protected branch '{branch}'."
 )
 
+MERGE_VALUE_OPTIONS = frozenset(
+    {"-m", "--message", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--into-name"}
+)
+PULL_VALUE_OPTIONS = frozenset(
+    {
+        "-s",
+        "--strategy",
+        "-X",
+        "--strategy-option",
+        "--upload-pack",
+        "--depth",
+        "--deepen",
+        "--shallow-since",
+        "--shallow-exclude",
+        "-j",
+        "--jobs",
+        "--negotiation-tip",
+        "-o",
+        "--server-option",
+    }
+)
+MERGE_CONTROL_OPTIONS = frozenset({"--abort", "--quit", "--continue"})
+UPSTREAM_ALIASES = frozenset({"@{u}", "@{upstream}"})
+MERGE_COMMAND = "merge"
+PULL_COMMAND = "pull"
+BRANCH_UNKNOWN = "unknown"
+BRANCH_UNPROTECTED = "unprotected"
+BRANCH_PROTECTED = "protected"
+NO_UPSTREAM_TEXT = "not set"
+MERGE_GUIDANCE = (
+    " Updating a work branch with a protected branch (for example 'git merge main'"
+    " on a work branch) is allowed, and so is updating a protected branch from its"
+    " own remote; the merge into a protected branch is done by a person."
+)
+MERGE_PROTECTED_MESSAGE = (
+    "S-04: this git {command} would bring changes other than the remote copy of"
+    " '{branch}' into the protected branch '{branch}'."
+)
+MERGE_UNKNOWN_BRANCH_MESSAGE = (
+    "S-04: the current branch could not be determined, so this git {command}"
+    " cannot be checked. Switch to a work branch first."
+)
+MERGE_UNRESOLVED_MESSAGE = (
+    "S-04: the folder of this git {command} cannot be determined from the"
+    " command. Use a literal path."
+)
+MERGE_UPSTREAM_MESSAGE = (
+    "S-04: this git {command} names no branch and the upstream of '{branch}' is"
+    " {upstream}, not the remote copy of '{branch}'."
+)
+
 INERT_COMMANDS = frozenset(
     {
         "echo",
@@ -771,3 +822,124 @@ def check_push(invocation, context):
     return _check_current_branch(
         context.current_branch, context.protected
     ) or _check_implicit_upstream(context)
+
+
+def _split_words(args, value_options):
+    """Split arguments into ``(positionals, flags)``, skipping option values."""
+    positionals = []
+    flags = set()
+    index = 0
+    options_ended = False
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if options_ended or not word.startswith(OPTION_PREFIX):
+            positionals.append(word)
+        elif word == OPTIONS_END:
+            options_ended = True
+        elif word in value_options:
+            index += 1
+        else:
+            flags.add(word)
+    return positionals, flags
+
+
+def _classify_current_branch(context):
+    """Return ``BRANCH_UNKNOWN``, ``BRANCH_UNPROTECTED`` or ``BRANCH_PROTECTED``.
+
+    The states are compared before ``is_protected`` so that a ``*`` pattern can
+    never turn them into a branch name.
+    """
+    current = context.current_branch
+    if current == UNKNOWN:
+        return BRANCH_UNKNOWN
+    if current in NO_BRANCH_STATES:
+        return BRANCH_UNPROTECTED
+    return BRANCH_PROTECTED if is_protected(current, context.protected) else BRANCH_UNPROTECTED
+
+
+def _is_remote_copy(reference, context):
+    """Return True when ``reference`` is ``<remote>/<current branch>`` of a known remote."""
+    remote, _, branch = reference.partition(UPSTREAM_SEPARATOR)
+    return remote in context.remotes and branch == context.current_branch
+
+
+def _upstream_reason(command, context):
+    """Return a block reason unless the upstream is the remote copy of the current branch."""
+    upstream = context.upstream
+    if upstream and _is_remote_copy(upstream, context):
+        return None
+    reason = MERGE_UPSTREAM_MESSAGE.format(
+        command=command, branch=context.current_branch, upstream=upstream or NO_UPSTREAM_TEXT
+    )
+    return reason + MERGE_GUIDANCE
+
+
+def _protected_reason(command, context):
+    """Return the block reason for bringing other changes into the protected branch."""
+    reason = MERGE_PROTECTED_MESSAGE.format(command=command, branch=context.current_branch)
+    return reason + MERGE_GUIDANCE
+
+
+def _check_early(command, invocation, context):
+    """Return ``(decided, reason)`` for the cases that need no argument reading."""
+    if invocation.unresolved:
+        return True, MERGE_UNRESOLVED_MESSAGE.format(command=command) + MERGE_GUIDANCE
+    status = _classify_current_branch(context)
+    if status == BRANCH_UNKNOWN:
+        return True, MERGE_UNKNOWN_BRANCH_MESSAGE.format(command=command) + MERGE_GUIDANCE
+    return status == BRANCH_UNPROTECTED, None
+
+
+def check_merge(invocation, context):
+    """Return the reason to block a ``git merge``, or None to allow it.
+
+    It is a pure decision: it never calls git. While the current branch is
+    protected only the remote copy of that same branch may be merged (as
+    ``<remote>/<branch>`` or through the upstream); ``--abort``, ``--quit`` and
+    ``--continue`` are always allowed. An unresolved invocation or an unknown
+    current branch is blocked; with no branch to move it is allowed.
+    """
+    decided, reason = _check_early(MERGE_COMMAND, invocation, context)
+    if decided:
+        return reason
+    positionals, flags = _split_words(invocation.args, MERGE_VALUE_OPTIONS)
+    if flags & MERGE_CONTROL_OPTIONS:
+        return None
+    if not positionals:
+        return _upstream_reason(MERGE_COMMAND, context)
+    for reference in positionals:
+        if reference in UPSTREAM_ALIASES:
+            reason = _upstream_reason(MERGE_COMMAND, context)
+        elif _is_remote_copy(reference, context):
+            reason = None
+        else:
+            reason = _protected_reason(MERGE_COMMAND, context)
+        if reason is not None:
+            return reason
+    return None
+
+
+def check_pull(invocation, context):
+    """Return the reason to block a ``git pull``, or None to allow it.
+
+    It is a pure decision: it never calls git. While the current branch is
+    protected, a pull is allowed only from a known remote and for that same
+    branch. A pull that names no branch relies on the upstream, which must be
+    the remote copy of the current branch; a missing or different upstream
+    fails closed.
+    """
+    decided, reason = _check_early(PULL_COMMAND, invocation, context)
+    if decided:
+        return reason
+    positionals, _ = _split_words(invocation.args, PULL_VALUE_OPTIONS)
+    if not positionals[:1]:
+        return _upstream_reason(PULL_COMMAND, context)
+    remote, branches = positionals[0], positionals[1:]
+    if remote not in context.remotes:
+        return _protected_reason(PULL_COMMAND, context)
+    if not branches:
+        return _upstream_reason(PULL_COMMAND, context)
+    if all(branch == context.current_branch for branch in branches):
+        return None
+    return _protected_reason(PULL_COMMAND, context)
