@@ -173,6 +173,7 @@ def test_the_sweep_skips_the_value_of_a_global_option_to_find_the_subcommand(com
         ("git status >out 2>&1", [("status", [], "/w", False)]),
         ("2>/dev/null git status", [("status", [], "/w", False)]),
         ("git status > a", [("status", [], "/w", False)]),
+        ("git status >>a", [("status", [], "/w", False)]),
         ("git status >   out.txt", [("status", [], "/w", False)]),
         (
             "git status >&2;git merge x",
