@@ -1,0 +1,110 @@
+"""Characterization tests for the shell command reader (revision 1).
+
+These cases already pass: they pin behavior that the stricter rules must keep.
+"""
+
+import pytest
+
+from protect_git_branches import find_git_invocations
+
+WORKDIR = "/w"
+HEREDOC_BODY = "feat: merge to main\n\nsecond line with git merge feature"
+HEREDOC_COMMAND = "git commit -m \"$(cat <<'EOF'\n" + HEREDOC_BODY + "\nEOF\n)\""
+
+
+def summarize(command, cwd=WORKDIR):
+    """Return (subcommand, args, directory, unresolved) tuples for a command."""
+    return [
+        (item.subcommand, item.args, item.directory, item.unresolved)
+        for item in find_git_invocations(command, cwd)
+    ]
+
+
+def swept(subcommand, args=()):
+    """Return the tuple the wide sweep produces for one git mention."""
+    return (subcommand, list(args), None, True)
+
+
+def subcommands(command):
+    """Return the subcommands reported for a command, asserting all are unresolved."""
+    result = summarize(command)
+    assert all(item[2] is None and item[3] for item in result)
+    return [item[0] for item in result]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("echo 'git merge x' | cat | wc -l", []),
+        ("git commit -m 'fix git merge' && git push origin main",
+         [("commit", ["-m", "fix git merge"], "/w", False), ("push", ["origin", "main"], "/w", False)]),
+        ("cd /a && echo 'git x' | grep git", []),
+    ],
+)
+def test_data_that_mentions_git_stays_simple_when_every_segment_is_cd_git_or_inert(command, expected):
+    assert summarize(command) == expected
+
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git fetch origin feature", [("fetch", ["origin", "feature"], "/w", False)]),
+        ("git push origin my-branch", [("push", ["origin", "my-branch"], "/w", False)]),
+    ],
+)
+def test_a_subcommand_outside_the_data_list_without_git_in_arguments_stays_simple(command, expected):
+    assert summarize(command) == expected
+
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git -c color.ui=always log", [("log", [], "/w", False)]),
+        ("git -c COLOR.diff.new=red diff", [("diff", [], "/w", False)]),
+        ("git -c user.email=a@b.c commit -m x", [("commit", ["-m", "x"], "/w", False)]),
+        ("git -c user.name=n -c user.email=e status", [("status", [], "/w", False)]),
+    ],
+)
+def test_harmless_config_keys_stay_simple(command, expected):
+    assert summarize(command) == expected
+
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git status > $F", [swept("status")]),
+        ("git merge x > 'a b'", [swept("merge", ["x"])]),
+        ("git merge x > ~/out", [swept("merge", ["x"])]),
+        ("git merge x > a*", [swept("merge", ["x"])]),
+        ("git merge x >(cat)", [swept("merge", ["x"])]),
+        ("git merge x >", [swept("merge", ["x"])]),
+        ("git merge x >&", [swept("merge", ["x"])]),
+        ("git merge x >&$F", [swept("merge", ["x"])]),
+        ("git merge x >|out", [swept("merge", ["x"])]),
+        ("git merge x &>out", [swept("merge", ["x"])]),
+    ],
+)
+def test_redirections_that_are_not_literal_use_the_wide_sweep(command, expected):
+    assert summarize(command) == expected
+
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        HEREDOC_COMMAND.replace("<<'EOF'", "<<EOF"),
+        HEREDOC_COMMAND.replace("\nEOF\n)", "\nEOF\n; git merge y\n)"),
+        HEREDOC_COMMAND.replace("\nEOF\n)", "\nEOF\nx)"),
+        HEREDOC_COMMAND.replace("\nEOF\n)\"", "\nEOF"),
+        HEREDOC_COMMAND.replace("-m", "--author"),
+        HEREDOC_COMMAND.replace("cat <<", "cat -n <<"),
+        HEREDOC_COMMAND.replace("commit", "merge"),
+        "git commit -m \"x $(cat <<'EOF'\nbody\nEOF\n)\"",
+    ],
+)
+def test_any_other_heredoc_shape_is_swept(command):
+    assert "git merge y" not in command or "merge" in subcommands(command)
+    assert all(item[3] for item in summarize(command))
