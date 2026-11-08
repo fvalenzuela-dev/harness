@@ -38,15 +38,21 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    WORK=<scratchpad>/tdd-${RED:0:7}
    mkdir -p "$WORK"
    git archive "$RED" | tar -x -C "$WORK"
-   cd "$WORK" && /ruta/absoluta/al/repo/.venv/bin/python -m pytest -rA --junitxml="$WORK/red.xml" <archivos-de-prueba-nuevos>
+   cd "$WORK"
+   PYTHONPATH="$WORK/src:$WORK:$PYTHONPATH" /ruta/absoluta/al/repo/.venv/bin/python -c 'import <paquete>; print(<paquete>.__file__)'
+   PYTHONPATH="$WORK/src:$WORK:$PYTHONPATH" /ruta/absoluta/al/repo/.venv/bin/python -m pytest -rA --junitxml="$WORK/red.xml" <un-archivo-de-prueba-nuevo>
    ```
 
+   - **Principio (cualquier lenguaje): el código bajo prueba debe venir de la carpeta extraída, no del árbol del usuario ni de una instalación previa, y lo compruebas antes de evaluar.** Si el resultado se obtuvo importando o compilando otro árbol, no es válido: la confianza baja a menos de 0.7. Sin esta comprobación aparecen falsos "pasa en el rojo" (una instalación editable apunta al árbol del usuario, que ya tiene el código) o falsos fallos (`ModuleNotFoundError` del paquete existente en proyectos con `src/`).
+   - **Python:** antepón `PYTHONPATH="$WORK/src:$WORK"` (solo `$WORK` si no hay `src/`) y conserva lo que ya hubiera en `PYTHONPATH`. Antes de ejecutar, comprueba con `python -c 'import <paquete>; print(<paquete>.__file__)'` que la ruta queda **dentro de `$WORK`**. Si no queda ahí, el resultado no es válido.
    - Usa el intérprete del proyecto **por ruta absoluta** y ejecuta desde la carpeta extraída, no desde el repo del usuario.
    - Confirma que **cada prueba nueva falla** (cada caso parametrizado cuenta) y lee el motivo en la salida `-rA` o en el **texto** de los elementos `<failure>`/`<error>` de `red.xml` (el atributo `message` puede decir solo "collection failure"): debe ser una aserción o un error que nombre exactamente el símbolo que la etapa crea (`T-12`). Un `SyntaxError`, una fixture rota o un error de entorno no cuentan.
    - Las pruebas que ya existían deben pasar. Una prueba nueva que pasa en el rojo solo se acepta si el `implementer` la justificó como de caracterización y el comportamiento ya existía.
-   - Si el módulo es nuevo, el archivo de pruebas falla completo en la recolección (`ModuleNotFoundError` que nombra el módulo) y pytest no lista las pruebas una por una: cuenta como fallo de **todas** las pruebas de ese archivo, y el número de pruebas nuevas lo sacas del `git diff` del commit rojo. Ejecuta cada archivo nuevo por separado (o usa `--continue-on-collection-errors`) para que un archivo roto no oculte el resultado de los demás.
+   - Si el módulo es nuevo, el archivo de pruebas falla completo en la recolección (`ModuleNotFoundError` que nombra el módulo) y pytest no lista las pruebas una por una: cuenta como fallo de **todas** las pruebas de ese archivo, y el número de pruebas nuevas lo sacas del `git diff` del commit rojo. Ejecuta cada archivo nuevo por separado (una ejecución por archivo, como en el ejemplo) o usa `--continue-on-collection-errors` para que un archivo roto no oculte el resultado de los demás.
    - Usa `python -m pytest` (no `pytest` a secas): así la carpeta extraída entra al `sys.path`.
-4. **Verde.** Repite la extracción con el commit verde y con `HEAD` (carpetas `tdd-<sha>` distintas) y confirma que **toda la suite** pasa en ambos.
+   - `git archive` omite los archivos marcados `export-ignore` en `.gitattributes`. Si falta un archivo de prueba en la carpeta extraída, usa la alternativa de worktree.
+   - **Otros lenguajes (TS, Java, Go, C#):** la carpeta extraída no trae dependencias (`node_modules`) ni lo que genera la compilación. Restáuralas dentro del scratchpad con el gestor del proyecto (por ejemplo `npm ci`, `dotnet restore`, `go mod download`, `mvn -o`), sin tocar el repo del usuario. Si no se puede ejecutar, la confianza baja a menos de 0.7, como indica la calibración.
+4. **Verde.** Repite la extracción, la comprobación de origen del código y la ejecución con el commit verde y con `HEAD` (carpetas `tdd-<sha>` distintas, cada una con su propio `PYTHONPATH`) y confirma que **toda la suite** pasa en ambos.
 5. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló.
 
 Alternativa, solo si la suite necesita que la carpeta sea un repositorio git (por ejemplo, pruebas que leen metadatos del propio repo): `git worktree add --detach <scratchpad>/tdd-<sha> <rojo>`; al terminar, `git worktree remove --force <scratchpad>/tdd-<sha>` y `git worktree prune`. Escribe en `.git/worktrees/`, así que es la segunda opción.
@@ -59,6 +65,8 @@ Bloqueantes de esta sección (cita `T-12`):
 - Una prueba nueva pasa en el rojo sin justificación de caracterización.
 - Una prueba nueva falla por una razón inválida (sintaxis, fixture, entorno).
 - La historia se reescribió (la base no es ancestro de `HEAD`).
+- El verde aparece antes que el rojo.
+- La suite no pasa en el verde o en `HEAD`.
 
 ## 1. Que las pruebas exigidas existan (T-03)
 - Cruza el tipo de cambio con la tabla de T-03 y con lo que pide el plan.
