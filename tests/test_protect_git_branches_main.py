@@ -1048,3 +1048,22 @@ class TestMainEdges:
 
         assert code == ALLOW_CODE
         assert spy.arguments().count(hook.UPSTREAM_ARGS) == 1
+
+
+class TestTextValuesOnlyForPullRequestCommands:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "ssh host pr create --body 'git merge x'",
+            "ssh host mr create --description 'git merge x'",
+            "gh issue create --body 'git merge x'",
+            "glab issue create --description 'git merge x'",
+            "/usr/bin/git merge feature",
+        ],
+    )
+    def test_text_that_mentions_git_is_blocked_outside_pull_request_commands(
+        self, command, feature_repo
+    ):
+        code = run_main(bash_payload(command, feature_repo))
+
+        assert code == BLOCK_CODE
