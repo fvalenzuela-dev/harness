@@ -74,8 +74,8 @@ def test_split_segments_closes_an_unbalanced_single_quote():
     assert split_segments("git merge 'x") == [["git", "merge", "x"]]
 
 
-def test_split_segments_falls_back_to_whitespace_split_on_mixed_quotes():
-    assert split_segments("git merge \"x'") == [["git", "merge", "\"x'"]]
+def test_split_segments_falls_back_to_whitespace_split_on_dangling_escape():
+    assert split_segments('git merge "x\\') == [["git", "merge", '"x\\']]
 
 
 # --- find_git_invocations: basics -------------------------------------------
