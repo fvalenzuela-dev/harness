@@ -1038,3 +1038,24 @@ def test_dashed_git_commands_are_invocations(command, expected):
 )
 def test_cd_that_feeds_a_pipe_never_applies_even_inside_a_group(command):
     assert summarize(command) == [("merge", ["y"], "/w", False)]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        (
+            "cd /a && if git m & git n; then :; fi",
+            [("m", [], "/a", False), ("n", [], "/a", False)],
+        ),
+        (
+            "cd /a && { cd /b | cd . & git n; }",
+            [("n", [], "/a", False)],
+        ),
+        (
+            "cd /a && while git m & git n; do :; done",
+            [("m", [], "/a", False), ("n", [], "/a", False)],
+        ),
+    ],
+)
+def test_background_inside_a_compound_command_only_backgrounds_its_own_list(command, expected):
+    assert summarize(command) == expected
