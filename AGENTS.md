@@ -28,16 +28,27 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 | [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y explica de forma didáctica en español neutro | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
 | [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/<TICKET>_<descripcion>.md` | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
-| [`implementer`](./agents/implementer.md) | Implementa una etapa del plan con sus pruebas (o la corrige si vuelve de revisión) aplicando `coding-standards` y `testing-standards` | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
+| [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
 | [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + tests/linter) | opus | Borrador v1 |
-| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
+| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
 
 ## Skills compartidas
 
 | Skill | Propósito | La usan |
 |---|---|---|
 | [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código obligatorias (`R-01` a `R-08`, ampliable) | `implementer` (aplica), `reviewer` (verifica) |
-| [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-11`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga y mutación | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+| [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+
+## Desarrollo guiado por pruebas (TDD)
+
+Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills/testing-standards/SKILL.md): la prueba se escribe primero y debe fallar por la razón correcta.
+
+1. El orquestador asegura la rama de trabajo y anota el SHA base de la etapa.
+2. El `implementer` hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional).
+3. Los revisores reciben el SHA base y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD.
+4. Si la etapa se aprueba, el orquestador hace commit del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.
+
+Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`.
 
 ## Reglas de seguridad (obligatorias, aplicadas por hooks)
 

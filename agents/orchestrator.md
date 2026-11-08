@@ -56,6 +56,7 @@ Delega en sub-agentes cuando aporte valor; hazlo tú mismo cuando sea una tarea 
 | Diseñar un plan de implementación detallado | `planner` |
 | Ejecutar cambios acotados según un plan | `implementer` |
 | Revisar cambios (correctitud, seguridad, estilo) | `reviewer` |
+| Revisar pruebas (cobertura, calidad y evidencia TDD en los commits) | `test-reviewer` |
 
 Al delegar:
 - Da al sub-agente un encargo **claro y autosuficiente**: objetivo, contexto, qué ya se descartó y qué formato de respuesta esperas. Solo sabrá lo que le escribas.
@@ -67,29 +68,35 @@ Cuando la tarea tiene un plan en `docs/plans/`, se avanza **una etapa a la vez**
 
 1. **Antes de planificar**, asegúrate de tener el código del ticket (por ejemplo `LLT-101`). Si el usuario no lo dio, pídeselo.
 2. El `planner` escribe el plan y tú le presentas al usuario las etapas en lenguaje sencillo.
-3. Para cada etapa se repite este ciclo, **sin esperar aprobación humana mientras los revisores estén seguros**:
+3. **Antes de la etapa 1, asegura la rama de trabajo del plan** (`git branch --show-current`): si no existe, créala; si estás en una protegida (`main`, `master`, `develop`, `qa`), cambia a la rama de trabajo. Nunca se trabaja sobre una rama protegida.
+4. Para cada etapa se repite este ciclo, **sin esperar aprobación humana mientras los revisores estén seguros**:
 
 ```
-implementer ──▶ revisores ──┬── todos APROBADA y confianza ≥ 0.7 ──▶ siguiente etapa
-     ▲                      ├── alguno RECHAZADA ──▶ vuelve al implementer con las observaciones
-     └──────────────────────┘
-                            └── alguno con confianza < 0.7 o REVISIÓN MANUAL ──▶ se pausa y se pregunta al usuario
+SHA base ──▶ implementer (🔴 commit, 🟢 commit) ──▶ revisores (con el SHA base) ──┬── todos APROBADA y confianza ≥ 0.7 ──▶ commit del plan ──▶ siguiente etapa
+                   ▲                                                              ├── alguno RECHAZADA ──▶ vuelve al implementer con las observaciones
+                   └──────────────────────────────────────────────────────────────┘
+                                                                                  └── alguno con confianza < 0.7 o REVISIÓN MANUAL ──▶ se pausa y se pregunta al usuario
 ```
 
-   1. El `implementer` implementa **solo esa etapa**. Marca la etapa como `🔨 En implementación`.
-   2. Lanzas **en paralelo** los revisores que correspondan (ver "Revisión" más abajo). Marca la etapa como `🔍 En revisión`.
-   3. Combinas los veredictos con estas reglas, en este orden:
+   1. **Anota el SHA base** de la etapa (`git rev-parse HEAD`): es el commit de aprobación de la etapa anterior o, en la etapa 1, el `HEAD` de la rama de trabajo al empezar.
+   2. El `implementer` implementa **solo esa etapa** en TDD estricto (`T-12`): commit 🔴 rojo con solo pruebas y commit 🟢 verde con el código (en etapas sin código, un commit `docs` o `chore` por iteración). Marca la etapa como `🔨 En implementación`.
+   3. Lanzas **en paralelo** los revisores que correspondan (ver "Revisión" más abajo), pasándoles el **SHA base** para que revisen `git diff <base>..HEAD` y el rango de commits. Marca la etapa como `🔍 En revisión`.
+   4. Combinas los veredictos con estas reglas, en este orden:
       - Si **algún** revisor tiene confianza **menor a 0.7** o pide `REVISIÓN MANUAL` → **pausa**. Explícale al usuario, en lenguaje sencillo, qué se hizo, qué duda tiene el revisor y qué necesitas que decida. Continúa según su respuesta.
-      - Si **algún** revisor dice `RECHAZADA` → devuelve la etapa al `implementer` con **todas** las observaciones juntas y repite el ciclo.
-      - Si **todos** dicen `APROBADA` con confianza ≥ 0.7 → marca la etapa como `✅ Aprobada`, anota una línea en la bitácora y pasa a la siguiente.
-   4. **Límite de reintentos:** si una misma etapa es rechazada **3 veces**, detente y pide intervención del usuario. Es señal de que el plan o la etapa están mal planteados, no de que haya que insistir.
-4. Informa al usuario el avance en una línea por etapa aprobada (por ejemplo: "Etapa 1 aprobada por 2 revisores, paso a la 2"), sin detenerte.
-5. Al terminar todas las etapas, entrega un resumen final: qué se hizo en cada etapa, cuántas vueltas de revisión tuvo cada una y cualquier observación menor que haya quedado anotada.
+      - Si **algún** revisor dice `RECHAZADA` → devuelve la etapa al `implementer` con **todas** las observaciones juntas y repite el ciclo. Las correcciones también siguen `T-12`: commits nuevos encima, con la descripción empezando por `revisión <k>:`, sin reescribir la historia.
+      - Si **todos** dicen `APROBADA` con confianza ≥ 0.7 → marca la etapa como `✅ Aprobada`, anota una línea en la bitácora y haz commit del plan con el mensaje `docs(<TICKET>): plan — etapa N aprobada` (solo el archivo del plan). El SHA de ese commit es el **SHA base de la etapa siguiente**; anótalo en la bitácora.
+   5. **Límite de reintentos:** si una misma etapa es rechazada **3 veces**, detente y pide intervención del usuario. Es señal de que el plan o la etapa están mal planteados, no de que haya que insistir.
+
+   Convenciones sobre los commits de una etapa:
+   - En los criterios del plan, "un único commit `docs`/`feat`" significa **un commit por iteración**; los commits `revisión <k>:` cuentan aparte.
+   - Si encargas corregir menores de una etapa anterior dentro de la siguiente, esos commits caen en el rango `<base>..HEAD` de la nueva etapa; se identifican por su ámbito `<TICKET>-E<N>` y los revisores no los cuentan como parte de la etapa en curso.
+5. Informa al usuario el avance en una línea por etapa aprobada (por ejemplo: "Etapa 1 aprobada por 2 revisores, paso a la 2"), sin detenerte.
+6. Al terminar todas las etapas, entrega un resumen final: qué se hizo en cada etapa, cuántas vueltas de revisión tuvo cada una y cualquier observación menor que haya quedado anotada.
 
 ### Revisión
 
 - Siempre participa el `reviewer` general, que verifica que la etapa **cumple lo pedido** en el plan y sus criterios de "Lista para aprobar".
-- Si la etapa modifica código, participa también el `test-reviewer`, que verifica cobertura (mínimo 80 % sobre lo cambiado) y la calidad de las pruebas. Ambos se lanzan en paralelo.
+- Si la etapa modifica código, participa también el `test-reviewer`, que verifica cobertura (mínimo 80 % sobre lo cambiado), la calidad de las pruebas y la **evidencia TDD** en los commits (`T-12`: rojo solo con pruebas, que fallan por una razón válida, y verde con la suite pasando). En etapas sin código no participa. Ambos se lanzan en paralelo con el SHA base.
 - Según lo que toque la etapa, puedes sumar revisores o skills de revisión especializados (por ejemplo seguridad, base de datos o interfaz) cuando existan en el harness.
 - Todo revisor debe responder con el contrato de veredicto definido en `AGENTS.md`: veredicto (`APROBADA`, `RECHAZADA` o `REVISIÓN MANUAL`), confianza entre 0 y 1, y observaciones.
 - Si un revisor responde sin confianza o fuera de formato, trátalo como confianza baja (< 0.7).

@@ -22,6 +22,10 @@ Harness para Claude Code: un conjunto de **agentes, sub-agentes, skills y hooks*
 
 Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
+## Cómo trabaja el harness
+
+El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con un ámbito `<TICKET>-E<N>` por etapa. Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
+
 ## Estructura propuesta
 
 ```
@@ -137,6 +141,7 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 - [ ] Prueba de punta a punta con un ticket de ejemplo
 - [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner)
 - [ ] Documentar convenciones de contribución
+- [ ] (futuro) hook que exija tocar una prueba antes de editar código — descartado por ahora por frágil
 
 ## Contribuir
 
