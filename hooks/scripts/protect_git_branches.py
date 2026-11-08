@@ -17,15 +17,25 @@ import os
 import re
 
 GIT_BINARY = "git"
+GIT_COMMAND_PREFIX = "git-"
 CD_COMMANDS = frozenset({"cd", "pushd"})
 POPD_COMMAND = "popd"
 EVAL_COMMAND = "eval"
 ENVIRONMENT_SETTERS = frozenset({"export", "declare", "typeset", "local", "readonly"})
-SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh"})
 SHELL_VALUE_OPTIONS = frozenset({"-o", "-O", "+o", "+O", "--rcfile", "--init-file"})
 SHELL_VALUE_LETTERS = "oO"
 GIT_ENVIRONMENT_VARIABLES = frozenset(
-    {"GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_EXEC_PATH",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+    }
 )
 
 NEGATION = "!"
@@ -153,6 +163,7 @@ _Saved = collections.namedtuple(
 _Prefix = collections.namedtuple(
     "_Prefix", ["index", "directory", "tainted", "forced", "opaque", "negated"]
 )
+_Position = collections.namedtuple("_Position", ["piped", "conditional"])
 _WrapperSpec = collections.namedtuple(
     "_WrapperSpec", ["flags", "values", "chdir", "positionals", "adds_arguments"]
 )
@@ -184,6 +195,7 @@ WRAPPER_SPECS = {
     ),
     "command": _spec(flags="-p"),
     "builtin": _spec(),
+    "busybox": _spec(),
     "time": _spec(flags="-p -v -a", values="-f -o --format --output"),
     "nohup": _spec(),
     "exec": _spec(flags="-c -l", values="-a"),
@@ -467,18 +479,25 @@ def _assignment_name(token):
 
 
 def _shell_script(args):
-    """Return the script passed to a shell with ``-c``, or None."""
+    """Return the script passed to a shell with ``-c``, or None.
+
+    The script is the first argument that is not an option, whatever the
+    options that sit between ``-c`` and it.
+    """
+    has_command_flag = False
     index = 0
-    while index < len(args):
+    while index < len(args) and args[index] != OPTIONS_END:
         arg = args[index]
         if not arg.startswith(SHELL_OPTION_PREFIXES):
-            return None
+            break
+        index += 1
         if SHELL_COMMAND_FLAG_PATTERN.match(arg):
-            values = sum(arg.count(letter) for letter in SHELL_VALUE_LETTERS)
-            script_index = index + 1 + values
-            return args[script_index] if script_index < len(args) else None
-        index += 2 if arg in SHELL_VALUE_OPTIONS else 1
-    return None
+            has_command_flag = True
+            index += sum(arg.count(letter) for letter in SHELL_VALUE_LETTERS)
+        elif arg in SHELL_VALUE_OPTIONS:
+            index += 1
+    index += index < len(args) and args[index] == OPTIONS_END
+    return args[index] if has_command_flag and index < len(args) else None
 
 
 def _hides_a_command(value):
@@ -624,16 +643,18 @@ def _strip_prefixes(words, state):
     return _Prefix(index, directory, tainted, forced, opaque, negated)
 
 
-def _change_shell_directory(command, args, prefix, state, piped):
+def _change_shell_directory(command, args, prefix, state, position):
     """Apply a ``cd``, ``pushd`` or ``popd`` to the shell state.
 
     A ``cd`` that runs in a pipeline is a subshell and changes nothing. One that
-    may not have run (negated, behind an opaque wrapper, ``popd``) leaves the
-    directory unknown. The change stays pending until an ``&&`` chain confirms it.
+    may not have run (after ``||``, negated, behind an opaque wrapper, ``popd``)
+    leaves the directory unknown. The change stays pending until an ``&&`` chain
+    confirms it.
     """
-    if piped:
+    if position.piped:
         return
     unknown = command == POPD_COMMAND or prefix.negated or prefix.opaque or prefix.forced
+    unknown = unknown or position.conditional
     state.directory = None if unknown else _change_directory(state.directory, args)
     state.pending_cd = True
 
@@ -643,7 +664,7 @@ def _nested_state(prefix, state):
     return _ShellState(prefix.directory, state.tainted or prefix.tainted)
 
 
-def _run_command(tail, prefix, state, piped):
+def _run_command(tail, prefix, state, position):
     """Run one simple command against the state and return its git invocations.
 
     ``tail`` holds the command word and its arguments. When a wrapper option was
@@ -654,7 +675,7 @@ def _run_command(tail, prefix, state, piped):
     if prefix.forced and ARGUMENT_SEPARATOR in tail[0]:
         return _scan(ARGUMENT_SEPARATOR.join(tail), _nested_state(prefix, state))
     if command in CD_COMMANDS or command == POPD_COMMAND:
-        _change_shell_directory(command, args, prefix, state, piped)
+        _change_shell_directory(command, args, prefix, state, position)
     elif command in ENVIRONMENT_SETTERS:
         names = (_assignment_name(arg) for arg in args)
         state.tainted = state.tainted or any(name in GIT_ENVIRONMENT_VARIABLES for name in names)
@@ -668,6 +689,9 @@ def _run_command(tail, prefix, state, piped):
         return _scan(ARGUMENT_SEPARATOR.join(args), nested)
     elif command == GIT_BINARY:
         return [_parse_git(args, prefix.directory, state.tainted or prefix.tainted)]
+    elif command.startswith(GIT_COMMAND_PREFIX):
+        dashed = [command[len(GIT_COMMAND_PREFIX) :]] + args
+        return [_parse_git(dashed, prefix.directory, state.tainted or prefix.tainted)]
     return []
 
 
@@ -676,13 +700,13 @@ def _force_unresolved(found):
     return [item._replace(unresolved=True) for item in found]
 
 
-def _walk_segment(words, state, piped):
+def _walk_segment(words, state, position):
     """Process one segment, updating the shell state and returning git calls."""
     prefix = _strip_prefixes(words, state)
     if prefix.index >= len(words):
         state.tainted = state.tainted or prefix.tainted
         return []
-    found = _run_command(words[prefix.index :], prefix, state, piped)
+    found = _run_command(words[prefix.index :], prefix, state, position)
     return _force_unresolved(found) if prefix.forced else found
 
 
@@ -792,10 +816,17 @@ def _loop_spans(events):
     return spans
 
 
-def _is_piped(previous, following):
-    """Return True when a neighbouring operator makes the segment a pipeline member."""
+def _position_of(words, previous, following):
+    """Describe how the neighbouring operators affect a segment.
+
+    ``piped`` is True for a pipeline member, except when the segment opens a
+    group (``{``) whose later commands share the same subshell. ``conditional``
+    is True when the segment only runs if the previous command failed.
+    """
     neighbours = (previous, following)
-    return any(item is not None and item.operator in PIPE_OPERATORS for item in neighbours)
+    in_pipe = any(item is not None and item.operator in PIPE_OPERATORS for item in neighbours)
+    after_or = previous is not None and previous.operator == OR_OPERATOR
+    return _Position(in_pipe and not _leading_reserved(words), after_or)
 
 
 def _scan(command, state):
@@ -812,7 +843,7 @@ def _scan(command, state):
         found = []
         for script in event.nested:
             found.extend(_scan(script, _ShellState(state.directory, state.tainted)))
-        found.extend(_walk_segment(event.words, state, _is_piped(previous, following)))
+        found.extend(_walk_segment(event.words, state, _position_of(event.words, previous, following)))
         if any(start <= position <= end for start, end in spans):
             found = _force_unresolved(found)
         results.extend(found)
