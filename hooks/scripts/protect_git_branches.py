@@ -89,7 +89,7 @@ AUTO_MERGE_PUSH_OPTIONS = frozenset(
 )
 REFSPEC_FORCE_PREFIX = "+"
 REFSPEC_SEPARATOR = ":"
-HEAD_REFERENCE = "HEAD"
+HEAD_REFERENCES = frozenset({"HEAD", "@"})
 UPSTREAM_SEPARATOR = "/"
 SHELL_EXPANSION_CHARS = ("$", "`")
 NO_BRANCH_STATES = frozenset({DETACHED, NOT_A_REPOSITORY, GIT_UNAVAILABLE})
@@ -758,7 +758,7 @@ def check_push(invocation, context):
     refspecs = positionals[1:]
     for refspec in refspecs:
         destination = _refspec_destination(refspec)
-        if destination == HEAD_REFERENCE:
+        if destination in HEAD_REFERENCES:
             reason = _check_current_branch(context.current_branch, context.protected)
         elif is_protected(destination, context.protected):
             reason = _push_with_guidance(PUSH_PROTECTED_MESSAGE.format(branch=destination))
