@@ -461,3 +461,61 @@ def test_substitution_text_inside_single_quotes_is_not_an_invocation(command):
 
 def test_shell_flag_cluster_with_c_is_recognised():
     assert summarize("bash -ec 'git merge x'") == [("merge", ["x"], "/w", False)]
+
+
+# --- revision 1: more behavior that already works (guards for the fixes) -----
+
+
+def test_an_empty_command_substitution_is_not_a_function_definition():
+    assert summarize("echo $(); git merge x") == [("merge", ["x"], "/w", False)]
+
+
+def test_declare_of_other_variables_stays_resolved():
+    assert summarize("declare -x A=1; git merge y") == [("merge", ["y"], "/w", False)]
+
+
+def test_escaped_dollar_inside_double_quotes_is_not_a_substitution():
+    assert find_git_invocations('echo "\\$(git merge x)"', WORKDIR) == []
+
+
+def test_git_config_options_that_are_not_aliases_stay_resolved():
+    assert summarize("git --config-env=user.name=VAR merge x") == [("merge", ["x"], "/w", False)]
+
+
+def test_shell_option_with_a_value_does_not_hide_a_script_file():
+    assert find_git_invocations("bash -o pipefail script.sh", WORKDIR) == []
+
+
+def test_subshell_keeps_its_own_directory_for_its_commands():
+    result = summarize("(cd /o && git status); git merge x")
+
+    assert result[0] == ("status", [], "/o", False)
+
+
+def test_unbalanced_substitution_in_double_quotes_does_not_raise():
+    assert find_git_invocations('echo "$(git merge x', WORKDIR) == []
+
+
+def test_wrapper_option_missing_its_value_does_not_raise():
+    assert find_git_invocations("sudo -u", WORKDIR) == []
+
+
+def test_wrapper_with_an_unknown_option_and_no_git_yields_nothing():
+    assert find_git_invocations("sudo -X val ls", WORKDIR) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "nice -5 git merge x",
+        "nice --adjustment=5 git merge x",
+        "sudo -- git merge x",
+        "time -p git merge x",
+    ],
+)
+def test_numeric_terminator_and_flag_options_of_wrappers_are_skipped(command):
+    assert summarize(command) == [("merge", ["x"], "/w", False)]
+
+
+def test_shell_long_flag_before_dash_c_is_skipped():
+    assert summarize("bash --norc -c 'git merge x'") == [("merge", ["x"], "/w", False)]
