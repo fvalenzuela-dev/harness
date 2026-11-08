@@ -40,7 +40,7 @@ Un ámbito por etapa, `<TICKET>-E<N>`, para que los revisores encuentren los com
 | 🟢 Verde | `feat(FV_03-E5): 🟢 <descripción>` (o `fix(...)` si corrige un bug) | El código mínimo que hace pasar las pruebas |
 | 🔵 Refactor (opcional) | `refactor(FV_03-E5): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
 | Excepción (sin código) | `docs(FV_03-E1): <descripción>` o `chore(...)` | Documentación o configuración |
-| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevo par rojo/verde encima, sin reescribir historia |
+| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
 
 - Las descripciones van en español, como el historial actual del repo.
 - Nunca `--amend`, `rebase` ni `push --force` sobre los commits de evidencia: borrarían la prueba de que hubo rojo.

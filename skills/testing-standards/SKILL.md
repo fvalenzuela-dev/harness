@@ -75,7 +75,7 @@ def test_calculate_total_returns_sum_of_prices():
 
 Una etapa puede requerir varios tipos a la vez.
 
-> `T-12` (TDD estricto) aplica a todas las filas salvo **Mutación**, porque `T-11` mide sobre pruebas que ya existen. Sea cual sea el tipo de prueba, se escribe primero y debe fallar antes de escribir el código.
+> `T-12` (TDD estricto) aplica a todas las filas salvo **Mutación**, porque `T-11` mide sobre pruebas que ya existen. En los demás tipos, la prueba se escribe primero y debe fallar antes de escribir el código.
 
 ## T-04 · Camino feliz, errores y bordes
 
@@ -161,7 +161,7 @@ Todo código nuevo o modificado se desarrolla en ciclo **🔴 rojo → 🟢 verd
 | Un `TypeError` o error de firma que nombre **exactamente** el parámetro o la firma que la etapa cambia (por ejemplo `unexpected keyword argument 'tax'`) | Que fallen pruebas que ya existían y **no se tocaron** |
 | En lenguajes compilados o tipados, el error de compilación o de tipos que nombra **exactamente** el símbolo nuevo: TS `TS2305` / `Cannot find name`, Java `cannot find symbol`, Go `undefined: X`, C# `CS0103` / `CS0117` | Cualquier otro error de compilación |
 
-- **Todas** las pruebas nuevas deben fallar en el rojo, salvo las de caracterización (ver Casos especiales). Una prueba existente que se **modifica** en el commit rojo porque cambia el comportamiento cuenta como nueva y debe fallar por aserción.
+- **Todas** las pruebas nuevas deben fallar en el rojo, salvo las de caracterización (ver Casos especiales). Una prueba existente que se **modifica** en el commit rojo porque cambia el comportamiento cuenta como nueva y debe fallar por una razón válida de la tabla.
 - Pruebas parametrizadas: se cuenta cada caso (cada id de pytest, cada `it.each`, cada `[Theory]` con `InlineData`); los casos que pasen se justifican como caracterización.
 - Un error de recolección o de compilación detiene toda la suite: para ver el resultado de cada prueba, ejecutar solo los archivos nuevos o, en pytest, usar `--continue-on-collection-errors`.
 - Sugerencia: cuando se agregan funciones a un módulo existente, preferir `import modulo` y llamar `modulo.funcion(...)`, para que cada prueba falle por separado en vez de romper todo el archivo con un `ImportError`.
@@ -176,7 +176,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 | 🟢 Verde | `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug) | El código mínimo que hace pasar las pruebas |
 | 🔵 Refactor (opcional) | `refactor(<TICKET>-E<N>): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
 | Excepción (sin código) | `docs(<TICKET>-E<N>): <descripción>` o `chore(<TICKET>-E<N>): <descripción>` | Documentación o configuración |
-| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevo par rojo/verde encima, sin reescribir historia |
+| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
 
 - Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
 - Está **prohibido** `--amend`, `rebase` y `push --force` sobre estos commits: borrarían la prueba de que hubo rojo.
@@ -191,7 +191,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
   - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
 - **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
 - **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después. Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
-- **Excepciones:** etapas solo de documentación o de configuración sin código (un único commit `docs` o `chore`). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
+- **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
 ### Cómo se verifica
 
