@@ -1069,5 +1069,26 @@ def test_eval_in_a_pipeline_runs_in_a_subshell_and_keeps_the_directory(command):
     assert summarize(command)[-1] == ("merge", ["y"], "/w", False)
 
 
-def test_background_after_an_eval_backgrounds_the_whole_outer_list():
-    assert summarize("cd /a && eval 'true' & git n") == [("n", [], "/w", False)]
+def test_background_inside_an_eval_only_backgrounds_its_own_list():
+    assert summarize("cd /a && eval 'cd . & git m'") == [("m", [], "/a", False)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd /a && { true; } & git n",
+        "cd /a && if true; then true; fi & git n",
+        "cd /a && for i in 1; do true; done & git n",
+        "cd /a && while false; do true; done & git n",
+        "cd /a && case x in x) true;; esac & git n",
+        "cd /a && until true; do true; done & git n",
+    ],
+)
+def test_background_after_a_compound_command_backgrounds_the_whole_outer_list(command):
+    assert summarize(command) == [("n", [], "/w", False)]
+
+
+def test_background_inside_a_case_clause_only_backgrounds_its_own_list():
+    command = "cd /a || case x in x) cd . & git m;; esac && git n"
+
+    assert summarize(command) == [("m", [], None, True), ("n", [], None, True)]
