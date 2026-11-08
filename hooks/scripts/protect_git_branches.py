@@ -692,6 +692,7 @@ def _run_command(tail, prefix, state, position):
             return _scan(script, _nested_state(prefix, state))
     elif command == EVAL_COMMAND:
         same_shell = prefix.directory == state.directory and not prefix.tainted
+        same_shell = same_shell and not position.piped
         nested = state if same_shell else _nested_state(prefix, state)
         return _scan(ARGUMENT_SEPARATOR.join(args), nested)
     elif command == GIT_BINARY:
