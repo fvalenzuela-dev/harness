@@ -430,3 +430,33 @@ def test_similar_commands_are_not_read_as_merge_or_pull(command):
     invocations = hook.find_git_invocations(command, DIRECTORY)
 
     assert [item.subcommand for item in invocations if item.subcommand in ("merge", "pull")] == []
+
+
+@pytest.mark.parametrize("arguments", ["--abort", "--quit", "--continue"])
+def test_merge_control_options_are_allowed_even_without_a_valid_upstream(arguments):
+    reason = hook.check_merge(merge(arguments), context(upstream=None))
+
+    assert reason is None
+
+
+def test_pull_upstream_reason_says_when_there_is_no_upstream():
+    reason = hook.check_pull(pull(""), context(upstream=None))
+
+    assert "not set" in reason
+
+
+def test_pull_upstream_reason_explains_who_merges():
+    reason = hook.check_pull(pull(""), context(upstream="origin/develop"))
+
+    assert "person" in reason
+
+
+def test_remote_copy_of_a_branch_with_a_slash_is_recognised():
+    current = "release/1.0"
+
+    reason = hook.check_merge(
+        merge("origin/release/1.0"),
+        context(current=current, protected=["release/*"], upstream="origin/release/1.0"),
+    )
+
+    assert reason is None
