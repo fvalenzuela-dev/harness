@@ -81,6 +81,8 @@ Todo agente o skill de revisión debe terminar su respuesta con este bloque, par
 - Qué no pudo verificar y qué necesitaría decidir una persona.
 ```
 
+Al invocar a los revisores, el orquestador les entrega el **SHA base** de la etapa (el `HEAD` antes de empezarla): revisan `git diff <base>..HEAD`, no el árbol de trabajo.
+
 Reglas de combinación (las aplica el orquestador):
 
 | Situación | Acción |
