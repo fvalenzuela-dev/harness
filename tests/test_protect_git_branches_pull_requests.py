@@ -238,3 +238,100 @@ def test_allows_tool_that_is_not_an_mcp_merge(tool_name):
 @pytest.mark.parametrize("tool_name", [None, 3, ["mcp__github__merge_pull_request"]])
 def test_non_string_tool_name_is_not_a_merge_tool(tool_name):
     assert hook.is_merge_tool(tool_name) is False
+
+
+def literal_heredoc(prefix, body, delimiter="EOF"):
+    """Build ``<prefix> "$(cat <<'DELIM' body DELIM )"`` the way Claude Code writes it."""
+    return prefix + ' "$(cat <<\'' + delimiter + "'\n" + body + "\n" + delimiter + '\n)"'
+
+
+BODY_LINES_MENTIONING_THE_MERGE = [
+    "## Notes\ngh pr merge 1",
+    "Use `gh pr merge 1` after review.",
+    "Steps; gh pr merge 1",
+    "(gh pr merge 1)",
+    "after the review $(gh pr merge 1)",
+]
+
+LITERAL_BODY_PREFIXES = [
+    "gh pr create --title t --body",
+    "gh pr create --title t -b",
+    "gh pr comment 1 --body",
+    "gh pr comment 1 -b",
+    "gh pr edit 1 --body",
+    "gh -R o/r pr create --title t --body",
+    "glab mr create --title t --description",
+    "glab mr create --title t -d",
+    "glab mr note 5 -m",
+    "glab mr note 5 --message",
+    "glab merge-request note 5 -m",
+]
+
+
+@pytest.mark.parametrize("prefix", LITERAL_BODY_PREFIXES)
+@pytest.mark.parametrize("body", BODY_LINES_MENTIONING_THE_MERGE)
+def test_allows_quoted_heredoc_body_that_only_mentions_the_merge(prefix, body):
+    reason = hook.check_pull_request_merge(literal_heredoc(prefix, body))
+
+    assert reason is None
+
+
+def test_allows_quoted_heredoc_with_a_custom_delimiter_and_double_quotes():
+    command = 'gh pr create --body "$(cat <<"END_BODY"\nrun\ngh pr merge 1\nEND_BODY\n)"'
+
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason is None
+
+
+def test_allows_a_pull_request_body_that_spans_many_paragraphs():
+    body = "## Summary\n- one\n\n```\ngh pr merge 1\n```\n\n## Test plan\n- [ ] run `gh pr merge`"
+
+    reason = hook.check_pull_request_merge(
+        literal_heredoc("gh pr create --title t --body", body)
+    )
+
+    assert reason is None
+
+
+def test_blocks_a_real_merge_that_follows_the_heredoc_body():
+    command = literal_heredoc("gh pr create --title t --body", "text") + " && gh pr merge 1"
+
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason == hook.PULL_REQUEST_MERGE_MESSAGE
+
+
+def test_blocks_a_real_merge_that_comes_before_the_heredoc_body():
+    command = "gh pr merge 1; " + literal_heredoc("gh pr create --body", "text")
+
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason == hook.PULL_REQUEST_MERGE_MESSAGE
+
+
+def test_blocks_the_merge_command_itself_even_with_a_heredoc_body():
+    command = literal_heredoc("gh pr merge 1 --body", "text")
+
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason == hook.PULL_REQUEST_MERGE_MESSAGE
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr create --body "$(cat <<EOF\n$(gh pr merge 1)\nEOF\n)"',
+        'gh pr create --body "$(cat <<EOF\nx\nEOF\n)" && gh pr merge 1',
+        "gh pr create --body \"$(cat <<'EOF'\nx\n$(gh pr merge 1)",
+        "gh pr create --body \"$(cat <<'EOF'\ngh pr merge 1\nEOF\n) $(gh pr merge 2)\"",
+        "gh pr create --title \"$(cat <<'EOF'\n\ngh pr merge 1\nEOF\n)\"",
+        "gh pr view --body \"$(cat <<'EOF'\nx\ngh pr merge 1\nEOF\n)\"",
+        "echo \"$(cat <<'EOF'\nx\ngh pr merge 1\nEOF\n)\"",
+        "gh pr create --body \"$(cat <<'EOF'\nx\ngh pr merge 1\nEOF\n",
+    ],
+)
+def test_still_blocks_heredocs_that_are_not_a_literal_body(command):
+    reason = hook.check_pull_request_merge(command)
+
+    assert reason == hook.PULL_REQUEST_MERGE_MESSAGE
