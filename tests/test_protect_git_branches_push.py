@@ -244,3 +244,21 @@ def test_mirror_reason_mentions_mirror_and_all():
 
     assert "--all" in reason
     assert "--mirror" in reason
+
+
+def test_push_option_value_is_not_read_as_remote_or_refspec():
+    reason = hook.check_push(push("-o ci.skip origin"), context(current=PROTECTED_BRANCH))
+
+    assert reason
+
+
+def test_trailing_push_option_without_value_does_not_raise():
+    reason = hook.check_push(push("origin feature -o"), context())
+
+    assert reason is None
+
+
+def test_words_after_double_dash_are_positional_not_options():
+    reason = hook.check_push(push("origin -- --all"), context())
+
+    assert reason is None
