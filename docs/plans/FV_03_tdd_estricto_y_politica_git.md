@@ -135,7 +135,7 @@ Las etapas 1 a 4 son solo documentación (excepción de TDD): dejan escritas las
 - Hay un único commit `docs(FV_03-E1): …` y solo cambia `skills/testing-standards/SKILL.md`.
 
 ### Etapa 2 — `planner` e `implementer` trabajan en TDD
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Depende de:** etapa 1 (citan `T-12`).
 
 **Qué vamos a hacer:** el `planner` pasa a listar en cada etapa con código los **casos de prueba que se escriben primero**. El `implementer` trabaja en dos fases y puede commitear en la rama de trabajo.
@@ -617,3 +617,4 @@ Nota: la línea `sys.exit(main())` del bloque `__main__` se ejecuta en las prueb
 <!-- Se completa a medida que se aprueban etapas. Anotar el SHA base de cada etapa. -->
 - **2026-11-08 · Plan creado** — SHA base de la etapa 1: `8457404` (`main` en 0.2.0).
 - **2026-11-08 · Etapa 1 ✅ Aprobada** (2.ª vuelta) — reviewer 0.88. Commits: `9e76187`, `cb1d15b` (revisión 1). Rechazo v1: corrección por prueba faltante sobre comportamiento ya implementado no podía tener rojo; rojos válidos solo de Python (faltaban firma, prueba modificada, lenguajes compilados); faltaba convención de etapas sin código. Criterio "único commit" leído como "un commit por iteración". Menores (se corrigen en la etapa 2): "único commit `docs`" vs. corrección en otro commit (`SKILL.md:194`); prueba modificada "por aserción" vs. `TypeError` de firma (`:164`); fila "Corrección tras rechazo" dice "nuevo par" (`:179` y plan:43); redacción de la nota de T-03 (`:78`).
+- **2026-11-08 · Etapa 2 ✅ Aprobada** (1.ª vuelta) — reviewer 0.87. Commits: `8ed1271` (revisión 2 de E1: 4 precisiones de T-12), `cd01336`. Menores: (a) `implementer.md:34` "si pasa, es de caracterización" → solo se acepta si el comportamiento ya existe; (b) `implementer.md:36` "un solo commit docs" → "por iteración"; (c) falta indicar `git add` solo con rutas de la etapa, nunca `-A` ni `docs/plans/`; (d) listas de ramas protegidas ignoran `HARNESS_PROTECTED_BRANCHES` → alinear en etapa 13; (e) plan:43 "(ver Casos especiales)" → "(ver T-12, Casos especiales)". (a), (b), (c) y (e) se corrigen al inicio de la etapa 3.
