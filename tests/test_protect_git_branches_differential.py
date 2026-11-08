@@ -10,6 +10,7 @@ fake ``git`` executable that records the folder and the subcommand of every real
 call, and checks that ``find_git_invocations`` reports each real call, either
 with the real folder or flagged as unresolved. Random choices come from a fixed
 seed, so a failure is reproducible: the message prints the seed and the command.
+Set ``DIFFERENTIAL_SEED`` to explore another seed.
 """
 
 import os
@@ -23,7 +24,11 @@ from protect_git_branches import find_git_invocations
 
 pytestmark = pytest.mark.differential
 
-SEED = 20261108
+SEED_ENV = "DIFFERENTIAL_SEED"
+DEFAULT_SEED = 20261108
+SEED = int(os.environ.get(SEED_ENV, DEFAULT_SEED))
+MIN_REAL_CALLS = 100
+MIN_RESOLVED_CASES = 20
 CASE_COUNT = 400
 MAX_DEPTH = 3
 FUNCTION_NAME_RANGE = 10**9
@@ -61,6 +66,9 @@ GIT_CALLS = (
     "{git} -C .. merge z",
     "{git} -c user.name=n merge w",
     "{git} status",
+    "{git} status 2>&1",
+    "{git} merge x > /dev/null",
+    "{git} commit -m \"$(cat <<'EOF'\ngit merge data\nEOF\n)\"",
 )
 PLAIN_COMMANDS = (
     "true",
@@ -98,6 +106,14 @@ WRAPPERS = (
     "case x in x) {inner};; esac",
     "{name}() {{ {inner}; }}; {name}",
     "{inner} # comment",
+    "echo a # it's\n{inner}",
+    "echo \"$(echo '(' ; {inner})\"",
+    "env -S{inner_quoted_simple}",
+    "X='cd /a'; eval \"$X\"; {inner}",
+    "sudo -n {inner_simple}",
+    "echo {inner_quoted_simple} | sh",
+    "printf %s {inner_quoted_simple} | bash",
+    "{inner_simple} | sh",
 )
 
 
@@ -128,6 +144,7 @@ def wrap(rng, inner):
     return template.format(
         inner=inner,
         inner_simple=simple.strip(),
+        inner_quoted_simple=shlex.quote(simple.strip()),
         inner_quoted=shlex.quote(inner),
         name=f"fn{rng.randint(0, FUNCTION_NAME_RANGE)}",
     )
@@ -191,6 +208,7 @@ def test_every_real_git_call_is_reported_with_its_folder_or_unresolved(sandbox):
     rng = random.Random(SEED)
     base, bin_dir = sandbox["base"], sandbox["bin"]
     executed = 0
+    resolved_cases = 0
     for case_number in range(CASE_COUNT):
         command = build_command(rng, MAX_DEPTH)
         command = command.replace("FAKE_BIN", bin_dir).replace("BASE_DIR", base)
@@ -198,8 +216,10 @@ def test_every_real_git_call_is_reported_with_its_folder_or_unresolved(sandbox):
         calls = run_in_bash(command, base, bin_dir, log_path)
         invocations = find_git_invocations(command, base)
         executed += len(calls)
+        resolved_cases += any(not item.unresolved for item in invocations)
         for call in calls:
             assert is_reported(call, invocations), (
                 f"seed={SEED} command={command!r} call={call} reported={invocations}"
             )
-    assert executed > 0
+    assert executed >= MIN_REAL_CALLS, f"seed={SEED} only {executed} real calls"
+    assert resolved_cases >= MIN_RESOLVED_CASES, f"seed={SEED} only {resolved_cases} resolved"

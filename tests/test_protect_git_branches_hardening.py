@@ -108,3 +108,52 @@ def test_redirections_that_are_not_literal_use_the_wide_sweep(command, expected)
 def test_any_other_heredoc_shape_is_swept(command):
     assert "git merge y" not in command or "merge" in subcommands(command)
     assert all(item[3] for item in summarize(command))
+
+
+# --- separators glued to quotes and escapes ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("echo 'x';git merge y", [("merge", ["y"], "/w", False)]),
+        ("echo 'x'&&git push origin main", [("push", ["origin", "main"], "/w", False)]),
+        ("echo 'x'|git push origin main", [("push", ["origin", "main"], "/w", False)]),
+        ("echo 'x'||git merge y", [("merge", ["y"], "/w", False)]),
+        ('echo "x";git merge y', [("merge", ["y"], "/w", False)]),
+        (
+            "git commit -m 'a'; git merge y",
+            [("commit", ["-m", "a"], "/w", False), ("merge", ["y"], "/w", False)],
+        ),
+        (
+            "git commit -m ''; git merge y",
+            [("commit", ["-m", ""], "/w", False), ("merge", ["y"], "/w", False)],
+        ),
+        (
+            'git commit -m ""; git merge y',
+            [("commit", ["-m", ""], "/w", False), ("merge", ["y"], "/w", False)],
+        ),
+        ("echo a\\ ;git merge y", [("merge", ["y"], "/w", False)]),
+        ("echo \;git merge y", []),
+    ],
+)
+def test_quotes_and_escapes_glued_to_a_separator_end_the_word(command, expected):
+    assert summarize(command) == expected
+
+
+# --- global options with a value are skipped by the wide sweep --------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git --super-prefix x merge y",
+        "git --config-env a=B merge y",
+        "git --config-env=a=B merge y",
+        "git --namespace n merge y",
+        "git --git-dir /g merge y",
+        "git --work-tree /t merge y",
+    ],
+)
+def test_the_sweep_skips_the_value_of_a_global_option_to_find_the_subcommand(command):
+    assert summarize(command) == [swept("merge", ["y"])]
