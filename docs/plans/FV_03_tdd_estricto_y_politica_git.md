@@ -98,7 +98,7 @@ Queda **fuera** (límites conocidos, documentados en `AGENTS.md`): alias de git 
 Las etapas 1 a 4 son solo documentación (excepción de TDD): dejan escritas las reglas antes de que se aplique la primera vez. Desde la etapa 5, todo sigue TDD estricto con commits rojo y verde.
 
 ### Etapa 1 — Regla `T-12`: TDD estricto
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Qué vamos a hacer:** agregamos la regla `T-12` a `testing-standards`. Es la fuente de verdad que citarán los demás agentes.
 
@@ -616,3 +616,4 @@ Nota: la línea `sys.exit(main())` del bloque `__main__` se ejecuta en las prueb
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas. Anotar el SHA base de cada etapa. -->
 - **2026-11-08 · Plan creado** — SHA base de la etapa 1: `8457404` (`main` en 0.2.0).
+- **2026-11-08 · Etapa 1 ✅ Aprobada** (2.ª vuelta) — reviewer 0.88. Commits: `9e76187`, `cb1d15b` (revisión 1). Rechazo v1: corrección por prueba faltante sobre comportamiento ya implementado no podía tener rojo; rojos válidos solo de Python (faltaban firma, prueba modificada, lenguajes compilados); faltaba convención de etapas sin código. Criterio "único commit" leído como "un commit por iteración". Menores (se corrigen en la etapa 2): "único commit `docs`" vs. corrección en otro commit (`SKILL.md:194`); prueba modificada "por aserción" vs. `TypeError` de firma (`:164`); fila "Corrección tras rechazo" dice "nuevo par" (`:179` y plan:43); redacción de la nota de T-03 (`:78`).
