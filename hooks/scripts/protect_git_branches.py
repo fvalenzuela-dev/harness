@@ -369,6 +369,42 @@ HEREDOC_CLOSER = ')"'
 SPLIT_STRING_PATTERN = re.compile(r"(?<!\S)-S(?=\S)")
 NEXT_WORD_PATTERN = re.compile(r"[ \t]*([^\s;&|()<>`]+)")
 
+GH_PROGRAM = "gh"
+GLAB_PROGRAM = "glab"
+AZ_PROGRAM = "az"
+HTTP_PROGRAMS = frozenset({"curl", "wget", "http", "xh"})
+SHELL_PROGRAMS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "eval"})
+WRAPPER_COMMANDS = frozenset({"env", "sudo", "command", "nohup", "exec", "nice", "xargs"})
+PREFIX_COMMANDS = WRAPPER_COMMANDS | (SHELL_STATE_COMMANDS - {"eval"})
+GH_VALUE_OPTIONS = frozenset({"-R", "--repo", "--hostname"})
+GLAB_VALUE_OPTIONS = frozenset({"-R", "--repo", "-g", "--group"})
+AZ_VALUE_OPTIONS = frozenset({"-o", "--output", "--subscription", "--query"})
+GH_MERGE_PREFIX = ("pr", "merge")
+GLAB_MERGE_PREFIXES = (("mr", "merge"), ("merge-request", "merge"))
+API_PREFIX = ("api",)
+AZ_PULL_REQUEST_PREFIXES = (("repos", "pr", "update"), ("repos", "pr", "create"))
+DISABLE_AUTO_MERGE_OPTION = "--disable-auto"
+AZ_STATUS_OPTION = "--status"
+AZ_AUTO_COMPLETE_OPTION = "--auto-complete"
+AZ_COMPLETED_STATUS = "completed"
+AZ_FALSE_VALUES = frozenset({"false", "f", "no", "n", "0"})
+MCP_TOOL_PREFIX = "mcp__"
+MERGE_WORD = "merge"
+MERGE_ENDPOINT_PATTERN = re.compile(
+    r"(?:pulls|merge_requests|pullrequests)/[^/\s?#]+/merge(?![\w-])"
+    r"|repos/[^/\s?#]+/[^/\s?#]+/merges(?![\w-])"
+)
+MERGE_MUTATION_PATTERN = re.compile(
+    r"\b(?:mergePullRequest|enablePullRequestAutoMerge)\b", re.IGNORECASE
+)
+SEGMENT_BOUNDARY_PATTERN = re.compile(r"[;&|\n(){}`]")
+PULL_REQUEST_MERGE_MESSAGE = (
+    "S-04: merging a pull request or merge request (or enabling its auto-merge)"
+    " from the terminal, an API call or an MCP tool is blocked. You can still"
+    " create and view pull requests and merge requests; the merge is done by"
+    " a person."
+)
+
 GitInvocation = collections.namedtuple(
     "GitInvocation", ["subcommand", "args", "directory", "unresolved"]
 )
@@ -1221,3 +1257,149 @@ def check_pointer_move(invocation, context):
         if reason is not None:
             return reason
     return None
+
+
+def _starts_with(positionals, prefix):
+    """Return True when the first positional words are exactly ``prefix``."""
+    return tuple(positionals[: len(prefix)]) == prefix
+
+
+def _skip_prefixes(words):
+    """Return the index of the program: after assignments, wrappers and keywords."""
+    index = 0
+    skipping_options = False
+    while index < len(words):
+        word = words[index]
+        if word in PREFIX_COMMANDS:
+            skipping_options = True
+        elif not (
+            ASSIGNMENT_PATTERN.match(word)
+            or (skipping_options and word.startswith(OPTION_PREFIX))
+        ):
+            break
+        index += 1
+    return index
+
+
+def _names_merge_endpoint(text):
+    """Return True when ``text`` names a merge endpoint or a merge mutation."""
+    return bool(MERGE_ENDPOINT_PATTERN.search(text) or MERGE_MUTATION_PATTERN.search(text))
+
+
+def _az_option_values(args, option):
+    """Return the values given to ``option``; None stands for an option with no value."""
+    values = []
+    for index, word in enumerate(args):
+        name, assigned, inline = word.partition(OPTION_ASSIGNMENT)
+        if name != option:
+            continue
+        following = args[index + 1] if index + 1 < len(args) else None
+        if assigned:
+            values.append(inline)
+        elif following is not None and not following.startswith(OPTION_PREFIX):
+            values.append(following)
+        else:
+            values.append(None)
+    return values
+
+
+def _az_completes_pull_request(args):
+    """Return True when ``az repos pr`` arguments complete or auto-complete the PR."""
+    statuses = _az_option_values(args, AZ_STATUS_OPTION)
+    if any(value is not None and value.lower() == AZ_COMPLETED_STATUS for value in statuses):
+        return True
+    flags = _az_option_values(args, AZ_AUTO_COMPLETE_OPTION)
+    return any(value is None or value.lower() not in AZ_FALSE_VALUES for value in flags)
+
+
+def _program_merges(program, args, text):
+    """Return True when ``program args`` merges a pull request; ``text`` is the call text."""
+    if program == GH_PROGRAM:
+        positionals, flags = _split_words(args, GH_VALUE_OPTIONS)
+        if _starts_with(positionals, GH_MERGE_PREFIX):
+            return DISABLE_AUTO_MERGE_OPTION not in flags
+        return _starts_with(positionals, API_PREFIX) and _names_merge_endpoint(text)
+    if program == GLAB_PROGRAM:
+        positionals, _ = _split_words(args, GLAB_VALUE_OPTIONS)
+        if any(_starts_with(positionals, prefix) for prefix in GLAB_MERGE_PREFIXES):
+            return True
+        return _starts_with(positionals, API_PREFIX) and _names_merge_endpoint(text)
+    if program == AZ_PROGRAM:
+        positionals, _ = _split_words(args, AZ_VALUE_OPTIONS)
+        if any(_starts_with(positionals, prefix) for prefix in AZ_PULL_REQUEST_PREFIXES):
+            return _az_completes_pull_request(args)
+        return False
+    return program in HTTP_PROGRAMS and _names_merge_endpoint(text)
+
+
+def _words_merge(words, tail=None):
+    """Return True when one command (already split into words) merges a pull request.
+
+    ``tail`` is the raw text from the start of the command; it lets the endpoint
+    check see a query that the crude segmentation of a complex command cut.
+    """
+    index = _skip_prefixes(words)
+    if index >= len(words):
+        return False
+    program = os.path.basename(words[index])
+    args = words[index + 1 :]
+    if program in SHELL_PROGRAMS:
+        nested = " ".join(arg for arg in args if not arg.startswith(OPTION_PREFIX))
+        return _text_merges(nested)
+    text = " ".join(words[index:]) if tail is None else tail
+    return _program_merges(program, args, text)
+
+
+def _sweep_merges(text):
+    """Return True when a complex command has a segment that merges a pull request.
+
+    The text is cut at every separator, group or substitution without reading
+    quotes, and each piece is checked as a command of its own. It prefers a
+    false positive to a miss.
+    """
+    plain = text.replace(LINE_CONTINUATION, EMPTY).translate(QUOTE_REMOVAL_TABLE)
+    start = 0
+    for boundary in list(SEGMENT_BOUNDARY_PATTERN.finditer(plain)) + [None]:
+        end = len(plain) if boundary is None else boundary.start()
+        if _words_merge(plain[start:end].split(), plain[start:]):
+            return True
+        start = end if boundary is None else boundary.end()
+    return False
+
+
+def _text_merges(text):
+    """Return True when the shell text merges a pull request."""
+    segments = _split_simple(text)
+    if segments is None:
+        return _sweep_merges(text)
+    return any(_words_merge(words) for _, words in segments)
+
+
+def check_pull_request_merge(command):
+    """Return the reason to block a pull request or merge request merge, or None.
+
+    It looks for ``gh``, ``glab``, ``az``, ``curl``, ``wget``, ``http`` and
+    ``xh`` in command position (after assignments, wrappers and ``bash -c``) and
+    never reads the target branch. It blocks ``gh pr merge`` (except
+    ``--disable-auto``), ``glab mr merge``, ``az repos pr`` calls that complete
+    or auto-complete, and any call to a merge endpoint or GraphQL merge
+    mutation. Text that is only an argument (``grep``, ``echo``, a commit
+    message) is not a command and is allowed. A command that is not simple is
+    swept in a wider way and may produce a false positive. Non-string input is
+    allowed.
+    """
+    if not isinstance(command, str):
+        return None
+    return PULL_REQUEST_MERGE_MESSAGE if _text_merges(command) else None
+
+
+def is_merge_tool(tool_name):
+    """Return True for an MCP tool whose name contains ``merge``, in any case.
+
+    A false positive such as ``mcp__pdf__merge_files`` is accepted on purpose.
+    """
+    return (
+        isinstance(tool_name, str)
+        and tool_name.startswith(MCP_TOOL_PREFIX)
+        and MERGE_WORD in tool_name.lower()
+    )
