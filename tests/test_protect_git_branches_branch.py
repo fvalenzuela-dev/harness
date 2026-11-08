@@ -222,6 +222,17 @@ class TestResolveCurrentBranch:
 
         assert hook.resolve_current_branch(str(repo), runner) == hook.NOT_A_REPOSITORY
 
+    def test_failure_of_the_branch_query_after_a_valid_check_is_reported(self, repo):
+        calls = []
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            if len(calls) > 1:
+                raise FileNotFoundError("git")
+            return completed(0, ".git\n")
+
+        assert hook.resolve_current_branch(str(repo), runner) == hook.GIT_UNAVAILABLE
+
     def test_empty_branch_name_is_unknown(self, repo):
         runner = scripted(completed(0, ".git\n"), completed(0, "\n"))
 
