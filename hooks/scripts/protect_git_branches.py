@@ -30,6 +30,9 @@ GIT_ENVIRONMENT_VARIABLES = frozenset(
 
 NEGATION = "!"
 OPEN_BRACE = "{"
+DONE_WORD = "done"
+LOOP_WORDS = frozenset({"for", "while", "until", "select"})
+DIRECTORY_CHANGERS = CD_COMMANDS | frozenset({POPD_COMMAND})
 CASE_WORD = "case"
 ESAC_WORD = "esac"
 FUNCTION_WORD = "function"
@@ -45,7 +48,7 @@ RESERVED_WORDS = frozenset(
         "else",
         "fi",
         "do",
-        "done",
+        DONE_WORD,
         "while",
         "until",
         "for",
@@ -175,7 +178,7 @@ WRAPPER_SPECS = {
     ),
     "doas": _spec(flags="-L -n -s", values="-a -C -u"),
     "env": _spec(
-        flags="-i -0 -v --ignore-environment --null --debug",
+        flags="- -i -0 -v --ignore-environment --null --debug",
         values="-u --unset",
         chdir="-C --chdir",
     ),
@@ -549,9 +552,17 @@ def _read_wrapper_option(spec, words, index, directory):
 
 
 def _find_command(words, index):
-    """Return the index of the first word that may start a command, or the end."""
-    for position in range(index, len(words)):
+    """Return the index of the first word that may start a command, or the end.
+
+    A word that contains spaces is the last resort: wrappers such as ``env -S``
+    or ``sudo -s`` receive a whole command line in a single word.
+    """
+    positions = range(index, len(words))
+    for position in positions:
         if os.path.basename(words[position]) in COMMAND_TARGETS:
+            return position
+    for position in positions:
+        if ARGUMENT_SEPARATOR in words[position]:
             return position
     return len(words)
 
@@ -563,7 +574,7 @@ def _skip_wrapper(spec, words, index, directory):
     search resumes at the next word that may start a command and the caller
     flags the result as unresolved.
     """
-    while index < len(words) and words[index].startswith(OPTION_PREFIX) and len(words[index]) > 1:
+    while index < len(words) and words[index].startswith(OPTION_PREFIX):
         if words[index] == OPTIONS_END:
             index += 1
             break
@@ -632,8 +643,16 @@ def _nested_state(prefix, state):
     return _ShellState(prefix.directory, state.tainted or prefix.tainted)
 
 
-def _run_command(command, args, prefix, state, piped):
-    """Run one simple command against the state and return its git invocations."""
+def _run_command(tail, prefix, state, piped):
+    """Run one simple command against the state and return its git invocations.
+
+    ``tail`` holds the command word and its arguments. When a wrapper option was
+    not understood, a command word with spaces is read as a whole script.
+    """
+    command = os.path.basename(tail[0])
+    args = tail[1:]
+    if prefix.forced and ARGUMENT_SEPARATOR in tail[0]:
+        return _scan(ARGUMENT_SEPARATOR.join(tail), _nested_state(prefix, state))
     if command in CD_COMMANDS or command == POPD_COMMAND:
         _change_shell_directory(command, args, prefix, state, piped)
     elif command in ENVIRONMENT_SETTERS:
@@ -652,17 +671,19 @@ def _run_command(command, args, prefix, state, piped):
     return []
 
 
+def _force_unresolved(found):
+    """Return the invocations flagged as unresolved."""
+    return [item._replace(unresolved=True) for item in found]
+
+
 def _walk_segment(words, state, piped):
     """Process one segment, updating the shell state and returning git calls."""
     prefix = _strip_prefixes(words, state)
     if prefix.index >= len(words):
         state.tainted = state.tainted or prefix.tainted
         return []
-    command = os.path.basename(words[prefix.index])
-    found = _run_command(command, words[prefix.index + 1 :], prefix, state, piped)
-    if prefix.forced:
-        return [item._replace(unresolved=True) for item in found]
-    return found
+    found = _run_command(words[prefix.index :], prefix, state, piped)
+    return _force_unresolved(found) if prefix.forced else found
 
 
 def _open_scope(state, is_backtick):
@@ -736,6 +757,41 @@ def _apply_operator(operator, previous, following, state):
         state.list_start = state.directory
 
 
+def _leading_reserved(words):
+    """Return the reserved words at the start of a segment."""
+    leading = []
+    for word in words:
+        if word not in RESERVED_WORDS:
+            break
+        leading.append(word)
+    return leading
+
+
+def _mentions_directory_change(words):
+    """Return True when a word of the segment can change the directory."""
+    names = {os.path.basename(token) for word in words for token in word.split()}
+    return bool(names & DIRECTORY_CHANGERS)
+
+
+def _loop_spans(events):
+    """Return the (start, end) positions of the loops whose body can change directory.
+
+    Later iterations start in whatever folder an earlier iteration left, so
+    nothing in such a loop can be resolved.
+    """
+    open_loops = []
+    spans = []
+    for position, event in enumerate(events):
+        leading = _leading_reserved(event.words)
+        open_loops.extend([position] * sum(word in LOOP_WORDS for word in leading))
+        if DONE_WORD in leading and open_loops:
+            start = open_loops.pop()
+            body = events[start : position + 1]
+            if any(_mentions_directory_change(item.words) for item in body):
+                spans.append((start, position))
+    return spans
+
+
 def _is_piped(previous, following):
     """Return True when a neighbouring operator makes the segment a pipeline member."""
     neighbours = (previous, following)
@@ -746,15 +802,23 @@ def _scan(command, state):
     """Return the git invocations found in a command, in order of appearance."""
     results = []
     events = _split_events(command)
+    spans = _loop_spans(events)
     for position, event in enumerate(events):
         previous = events[position - 1] if position else None
         following = events[position + 1] if position + 1 < len(events) else None
         if event.operator is not None:
             _apply_operator(event.operator, previous, following, state)
             continue
+        found = []
         for script in event.nested:
-            results.extend(_scan(script, _ShellState(state.directory, state.tainted)))
-        results.extend(_walk_segment(event.words, state, _is_piped(previous, following)))
+            found.extend(_scan(script, _ShellState(state.directory, state.tainted)))
+        found.extend(_walk_segment(event.words, state, _is_piped(previous, following)))
+        if any(start <= position <= end for start, end in spans):
+            found = _force_unresolved(found)
+        results.extend(found)
+        if any(position == end for _, end in spans):
+            state.directory = None
+            state.pending_cd = False
     return results
 
 
