@@ -892,3 +892,73 @@ class TestMainInputAndDefaults:
         code = hook.main()
 
         assert code == BLOCK_CODE
+
+
+PULL_REQUEST_BODY_WITH_GIT = (
+    "gh pr create --title t --body \"$(cat <<'EOF'\n"
+    "## Steps\nRun `git merge feature` then git push origin main.\n"
+    "Finally git commit -m done and (git merge feature)\nEOF\n)\""
+)
+
+
+class TestPullRequestTextMentioningGit:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            PULL_REQUEST_BODY_WITH_GIT,
+            'gh pr create --body "explains why git merge feature is safe"',
+            'gh pr create --title "fix git rebase"',
+            "gh pr comment 3 --body 'git commit and git merge x'",
+            'gh pr edit 3 -t "git push origin main" -b "git reset --hard"',
+            'gh pr create --body="git merge x"',
+            'glab mr create --title "git rebase" --description "git merge x"',
+            'glab mr note 4 --message "git merge feature"',
+        ],
+    )
+    def test_text_of_a_pull_request_is_data_on_a_work_branch(self, command, feature_repo):
+        spy = SpyRunner()
+
+        code = run_main(bash_payload(command, feature_repo), runner=spy)
+
+        assert code == ALLOW_CODE
+        assert spy.calls == []
+
+    def test_end_to_end_allows_a_pull_request_body_that_mentions_git(self, feature_repo):
+        result = run_script(bash_payload(PULL_REQUEST_BODY_WITH_GIT, feature_repo))
+
+        assert_allowed(result)
+
+    def test_end_to_end_allows_a_pull_request_title_that_mentions_git(self, feature_repo):
+        result = run_script(bash_payload('gh pr create --title "fix git rebase"', feature_repo))
+
+        assert_allowed(result)
+
+    def test_the_unresolved_advice_offers_a_body_file(self, outside, capsys):
+        code = run_main(bash_payload('git -C "$DIR" merge x', outside))
+
+        assert code == BLOCK_CODE
+        assert "--body-file" in capsys.readouterr().err
+
+
+class TestGitInformationOptions:
+    @pytest.mark.parametrize("command", ["git --version", "git --help", "git -h"])
+    def test_information_options_are_allowed_without_asking_git(self, command, main_repo):
+        spy = SpyRunner()
+
+        code = run_main(bash_payload(command, main_repo), runner=spy)
+
+        assert code == ALLOW_CODE
+        assert spy.calls == []
+
+    def test_information_option_after_a_directory_option_is_allowed(self, main_repo, outside):
+        spy = SpyRunner()
+
+        code = run_main(bash_payload(f"git -C {main_repo} --version", outside), runner=spy)
+
+        assert code == ALLOW_CODE
+        assert spy.calls == []
+
+    def test_end_to_end_allows_git_version_on_a_protected_branch(self, main_repo):
+        result = run_script(bash_payload("git --version", main_repo))
+
+        assert_allowed(result)
