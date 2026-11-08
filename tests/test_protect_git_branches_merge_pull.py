@@ -460,3 +460,31 @@ def test_remote_copy_of_a_branch_with_a_slash_is_recognised():
     )
 
     assert reason is None
+
+
+@pytest.mark.parametrize("alias", ["@{u}", "@{upstream}"])
+@pytest.mark.parametrize("upstream", ["origin/develop", None])
+def test_merge_of_upstream_alias_is_blocked_when_upstream_is_not_own_remote_copy(alias, upstream):
+    reason = hook.check_merge(merge(alias), context(upstream=upstream))
+
+    assert reason
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "--upload-pack custom origin main",
+        "-j 4 origin main",
+        "--jobs 4 origin main",
+        "--deepen 2 origin main",
+        "--shallow-since 2020-01-01 origin main",
+        "--shallow-exclude v1 origin main",
+        "--negotiation-tip feature origin main",
+        "-o feature origin main",
+        "--server-option feature origin main",
+    ],
+)
+def test_pull_option_value_is_not_read_as_a_branch_while_on_protected_branch(arguments):
+    reason = hook.check_pull(pull(arguments), context())
+
+    assert reason is None
