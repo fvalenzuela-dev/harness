@@ -911,3 +911,35 @@ def test_a_command_line_word_does_not_hide_a_git_that_comes_first():
 
 def test_a_word_with_spaces_is_not_a_script_when_every_option_is_understood():
     assert find_git_invocations("sudo 'git merge x'", WORKDIR) == []
+
+
+# --- revision 1: loops that change directory and wrappers that take a script --
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "for d in a b; do git merge x; cd ..; done",
+        "until false; do git merge x; pushd /y; done",
+        "ls | while read l; do git merge x; cd /y; done",
+    ],
+)
+def test_invocations_before_a_cd_inside_a_loop_are_unresolved(command):
+    assert summarize(command) == [("merge", ["x"], "/w", True)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "env -S 'git merge x'",
+        "sudo -s 'git merge x'",
+        "sudo -X 'git merge x'",
+        "timeout --weird 'git merge x'",
+    ],
+)
+def test_wrapper_that_receives_a_whole_command_line_is_scanned(command):
+    assert summarize(command) == [("merge", ["x"], "/w", True)]
+
+
+def test_env_lone_dash_is_an_option():
+    assert summarize("env - git merge x") == [("merge", ["x"], "/w", False)]
