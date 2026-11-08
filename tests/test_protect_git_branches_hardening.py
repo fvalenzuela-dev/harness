@@ -134,7 +134,7 @@ def test_any_other_heredoc_shape_is_swept(command):
             [("commit", ["-m", ""], "/w", False), ("merge", ["y"], "/w", False)],
         ),
         ("echo a\\ ;git merge y", [("merge", ["y"], "/w", False)]),
-        ("echo \;git merge y", []),
+        ("echo \\;git merge y", []),
     ],
 )
 def test_quotes_and_escapes_glued_to_a_separator_end_the_word(command, expected):
@@ -157,3 +157,90 @@ def test_quotes_and_escapes_glued_to_a_separator_end_the_word(command, expected)
 )
 def test_the_sweep_skips_the_value_of_a_global_option_to_find_the_subcommand(command):
     assert summarize(command) == [swept("merge", ["y"])]
+
+
+# --- redirections: the word before ">" and the quoting flag -----------------
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git log a>out", [("log", ["a"], "/w", False)]),
+        ("git log '2'>out", [("log", ["2"], "/w", False)]),
+        ('git log "2">out', [("log", ["2"], "/w", False)]),
+        ("git log \\2>out", [("log", ["2"], "/w", False)]),
+        ("git log 2>out", [("log", [], "/w", False)]),
+        ("git status >out 2>&1", [("status", [], "/w", False)]),
+        ("2>/dev/null git status", [("status", [], "/w", False)]),
+        ("git status > a", [("status", [], "/w", False)]),
+        ("git status >   out.txt", [("status", [], "/w", False)]),
+        (
+            "git status >&2;git merge x",
+            [("status", [], "/w", False), ("merge", ["x"], "/w", False)],
+        ),
+    ],
+)
+def test_redirections_drop_only_the_file_descriptor_word(command, expected):
+    assert summarize(command) == expected
+
+
+def test_a_sentinel_command_in_a_pipe_with_git_data_is_swept():
+    assert "merge" in subcommands("echo 'git merge x' | gi? y")
+
+
+# --- characters and names that must not be taken for syntax -----------------
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git merge XX", [("merge", ["XX"], "/w", False)]),
+        ('git commit -m "X"', [("commit", ["-m", "X"], "/w", False)]),
+        ('git commit -m "a\\Xb"', [("commit", ["-m", "a\\Xb"], "/w", False)]),
+        ("cd /X && git merge y", [("merge", ["y"], "/X", False)]),
+        ("ls; cd /x && git merge y", [("merge", ["y"], "/x", False)]),
+        ("[ -d x ] && git merge y", [("merge", ["y"], "/w", False)]),
+        ("[[ -d x ]] && git merge y", [("merge", ["y"], "/w", False)]),
+        ("Xyz run && git merge y", [("merge", ["y"], "/w", False)]),
+        ("git merge\tx", [("merge", ["x"], "/w", False)]),
+    ],
+)
+def test_ordinary_characters_and_test_commands_stay_simple(command, expected):
+    assert summarize(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["git merge x #c", "FOO=1 true; git merge x"],
+)
+def test_comments_and_assignments_are_not_simple(command):
+    assert "merge" in subcommands(command)
+
+
+@pytest.mark.parametrize(
+    "head", ["egrep", "fgrep", "head", "tail", "pwd", "true", "false"]
+)
+def test_each_inert_command_keeps_its_git_arguments_as_data(head):
+    assert summarize(f"{head} 'git merge y'") == []
+
+
+@pytest.mark.parametrize(
+    "head",
+    ["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case", "esac", "exec"],
+)
+def test_each_shell_keyword_makes_the_command_not_simple(head):
+    assert "merge" in subcommands(f"{head} x; git merge y")
+
+
+@pytest.mark.parametrize(
+    "subcommand",
+    [
+        "commit", "tag", "log", "show", "notes", "status", "diff", "add", "rm", "mv",
+        "branch", "switch", "checkout", "restore", "reset", "stash", "blame", "shortlog",
+        "describe", "rev-parse", "rev-list", "show-ref", "ls-files", "ls-tree", "cat-file",
+    ],
+)
+def test_each_data_subcommand_keeps_its_git_arguments_as_data(subcommand):
+    assert summarize(f"git {subcommand} 'git merge y'") == [
+        (subcommand, ["git merge y"], "/w", False)
+    ]
