@@ -75,7 +75,7 @@ def test_calculate_total_returns_sum_of_prices():
 
 Una etapa puede requerir varios tipos a la vez.
 
-> `T-12` (TDD estricto) aplica a todas las filas: sea cual sea el tipo de prueba, se escribe primero y debe fallar antes de escribir el código.
+> `T-12` (TDD estricto) aplica a todas las filas salvo **Mutación**, porque `T-11` mide sobre pruebas que ya existen. Sea cual sea el tipo de prueba, se escribe primero y debe fallar antes de escribir el código.
 
 ## T-04 · Camino feliz, errores y bordes
 
@@ -157,10 +157,13 @@ Todo código nuevo o modificado se desarrolla en ciclo **🔴 rojo → 🟢 verd
 | Cuenta como rojo válido | No cuenta |
 |---|---|
 | Un fallo de aserción (`assert total == 30` y el resultado es otro) | Un error de sintaxis (`SyntaxError`) en la prueba o en el código |
-| Un `ImportError`, `AttributeError` o `NameError` que nombre **exactamente** el módulo, función o símbolo que la etapa va a crear (por ejemplo `AttributeError: module 'pricing' has no attribute 'calculate_total'`) | Un error de fixture, de dependencias o de entorno (fixture rota, paquete no instalado, base de datos inaccesible) |
-| | Que fallen pruebas que ya existían |
+| Un `ImportError` (incluye `ModuleNotFoundError`), `AttributeError` o `NameError` que nombre **exactamente** el módulo, función o símbolo que la etapa va a crear (por ejemplo `AttributeError: module 'pricing' has no attribute 'calculate_total'`) | Un error de fixture, de dependencias o de entorno (fixture rota, paquete no instalado, base de datos inaccesible) |
+| Un `TypeError` o error de firma que nombre **exactamente** el parámetro o la firma que la etapa cambia (por ejemplo `unexpected keyword argument 'tax'`) | Que fallen pruebas que ya existían y **no se tocaron** |
+| En lenguajes compilados o tipados, el error de compilación o de tipos que nombra **exactamente** el símbolo nuevo: TS `TS2305` / `Cannot find name`, Java `cannot find symbol`, Go `undefined: X`, C# `CS0103` / `CS0117` | Cualquier otro error de compilación |
 
-- **Todas** las pruebas nuevas deben fallar en el rojo. Si alguna pasa (prueba de caracterización de algo que ya existe), se justifica en el reporte del `implementer`.
+- **Todas** las pruebas nuevas deben fallar en el rojo, salvo las de caracterización (ver Casos especiales). Una prueba existente que se **modifica** en el commit rojo porque cambia el comportamiento cuenta como nueva y debe fallar por aserción.
+- Pruebas parametrizadas: se cuenta cada caso (cada id de pytest, cada `it.each`, cada `[Theory]` con `InlineData`); los casos que pasen se justifican como caracterización.
+- Un error de recolección o de compilación detiene toda la suite: para ver el resultado de cada prueba, ejecutar solo los archivos nuevos o, en pytest, usar `--continue-on-collection-errors`.
 - Sugerencia: cuando se agregan funciones a un módulo existente, preferir `import modulo` y llamar `modulo.funcion(...)`, para que cada prueba falle por separado en vez de romper todo el archivo con un `ImportError`.
 
 ### Evidencia en commits
@@ -172,15 +175,22 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 | 🔴 Rojo | `test(<TICKET>-E<N>): 🔴 <descripción>` | Solo pruebas (y datos o fixtures de prueba) |
 | 🟢 Verde | `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug) | El código mínimo que hace pasar las pruebas |
 | 🔵 Refactor (opcional) | `refactor(<TICKET>-E<N>): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
+| Excepción (sin código) | `docs(<TICKET>-E<N>): <descripción>` o `chore(<TICKET>-E<N>): <descripción>` | Documentación o configuración |
+| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevo par rojo/verde encima, sin reescribir historia |
 
 - Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
 - Está **prohibido** `--amend`, `rebase` y `push --force` sobre estos commits: borrarían la prueba de que hubo rojo.
-- Cuenta como "solo pruebas": archivos de prueba (`tests/`, `test/`, `__tests__/`, `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*`), fixtures y datos de prueba, y dependencias de desarrollo que solo usan las pruebas.
+- Cuenta como "solo pruebas": archivos de prueba (`tests/`, `test/`, `__tests__/`, `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*`, `conftest.py` en cualquier ruta), fixtures y datos de prueba, la configuración que solo usan las pruebas (`pytest.ini`, configuración de coverage o de mutmut, `jest.config.*` y similares) y dependencias de desarrollo que solo usan las pruebas.
 
 ### Casos especiales
 
-- **Correcciones tras un rechazo:** si el bloqueante es un bug o una prueba faltante, primero va un commit rojo con la prueba y luego el verde, con la descripción empezando por `revisión <k>:`. Si es de forma (nombres, docstrings, `R-XX`), basta un commit `refactor` con la suite verde. Nunca se reescribe la historia.
-- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después.
+- **Correcciones tras un rechazo:** la descripción de **toda** corrección, también la de forma, empieza por `revisión <k>:`. Nunca se reescribe la historia.
+  - Bug: primero un commit rojo con la prueba y luego el verde.
+  - Prueba faltante sobre comportamiento que **ya funciona** (cobertura, bordes): un commit `test(<TICKET>-E<N>): revisión <k>: <descripción>` **sin** 🔴, porque no puede haber rojo. El `implementer` la justifica como prueba de caracterización y el `test-reviewer` comprueba que pasa y, si puede, que falla al mutar la línea que cubre.
+  - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.
+  - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
+- **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
+- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después. Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
 - **Excepciones:** etapas solo de documentación o de configuración sin código (un único commit `docs` o `chore`). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
 ### Cómo se verifica
@@ -191,7 +201,7 @@ El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo 
 
 ## Cómo agregar una regla
 
-1. Asigna el siguiente identificador libre (`T-12`, `T-13`, …). **Nunca** reutilices ni renumeres identificadores existentes.
+1. Asigna el siguiente identificador libre (`T-13`, `T-14`, …). **Nunca** reutilices ni renumeres identificadores existentes.
 2. Usa esta estructura:
 
 ````markdown
