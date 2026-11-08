@@ -658,7 +658,7 @@ class TestMainUnresolvedInvocations:
         assert code == ALLOW_CODE
         assert spy.calls == []
 
-    @pytest.mark.parametrize("command", ["git --version", "git --help", "git -P log merge"])
+    @pytest.mark.parametrize("command", ["git --version", "git --help", "git -P"])
     def test_a_call_without_a_readable_subcommand_is_blocked_when_unresolved(
         self, command, feature_repo, capsys
     ):
