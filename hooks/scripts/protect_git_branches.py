@@ -47,7 +47,9 @@ CASE_WORD = "case"
 ESAC_WORD = "esac"
 FUNCTION_WORD = "function"
 COPROC_WORD = "coproc"
-LIST_OPENERS = frozenset({OPEN_BRACE, "if", "then", "elif", "else", "do", "while", "until"})
+LIST_NESTING_WORDS = frozenset({OPEN_BRACE, "if", "while", "until", "for", "select", CASE_WORD})
+LIST_RESTARTING_WORDS = frozenset({"then", "elif", "else", "do"})
+LIST_CLOSING_WORDS = frozenset({"}", "fi", DONE_WORD, ESAC_WORD})
 RESERVED_WORDS = frozenset(
     {
         OPEN_BRACE,
@@ -238,6 +240,7 @@ class _ShellState:
         self.list_start = directory
         self.case_depth = 0
         self.saved = []
+        self.lists = []
 
 
 class _Lexer:
@@ -607,12 +610,16 @@ def _skip_wrapper(spec, words, index, directory):
 def _skip_reserved(words, index, state):
     """Skip a reserved word in command position and return the next index.
 
-    A word that opens a command list starts a new list for ``&``, which then only
-    sends to the background what follows it.
+    Compound commands nest command lists: a ``&`` only sends to the background
+    the list it ends, so the start of the outer list is kept on a stack.
     """
     word = words[index]
-    if word in LIST_OPENERS:
+    if word in LIST_NESTING_WORDS:
+        state.lists.append(state.list_start)
+    if word in LIST_NESTING_WORDS or word in LIST_RESTARTING_WORDS:
         state.list_start = state.directory
+    elif word in LIST_CLOSING_WORDS and state.lists:
+        state.list_start = state.lists.pop()
     if word == CASE_WORD:
         state.case_depth += 1
     elif word == ESAC_WORD:
@@ -844,6 +851,8 @@ def _scan(command, state):
     results = []
     events = _split_events(command)
     spans = _loop_spans(events)
+    outer_list_start = state.list_start
+    state.list_start = state.directory
     for position, event in enumerate(events):
         previous = events[position - 1] if position else None
         following = events[position + 1] if position + 1 < len(events) else None
@@ -860,6 +869,7 @@ def _scan(command, state):
         if any(position == end for _, end in spans):
             state.directory = None
             state.pending_cd = False
+    state.list_start = outer_list_start
     return results
 
 
