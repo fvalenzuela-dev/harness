@@ -75,7 +75,26 @@ claude plugin marketplace update harness-marketplace
 claude plugin update harness@harness-marketplace
 ```
 
-Reiniciar Claude Code para aplicar los cambios.
+Ejecutar `/reload-plugins` o reiniciar Claude Code para aplicar los cambios.
+
+#### Aviso de actualización
+
+Al abrir Claude Code (evento `SessionStart`, solo al iniciar la sesión), el harness revisa en GitHub si hay una versión más nueva del plugin. Si la hay, muestra este aviso en pantalla:
+
+```
+Hay una actualización del harness disponible: 0.1.0 → 0.2.0. Para instalarla: /plugin marketplace update harness-marketplace y luego /plugin update harness@harness-marketplace. Luego ejecute /reload-plugins o reinicie Claude Code.
+```
+
+Cómo funciona:
+
+- Consulta GitHub como máximo **una vez al día**. El resultado se guarda en `${CLAUDE_PLUGIN_DATA}/update-check.json`; mientras haya una versión mayor en la caché, el aviso se repite en cada inicio sin volver a consultar la red.
+- Usa las credenciales git que ya tiene la persona, a través del remoto del clon del marketplace. Funciona con repositorios privados y no guarda ni lee tokens.
+- Si algo falla (sin red, sin permisos, sin `git`), queda en silencio: no muestra errores ni bloquea la sesión. Tiene un plazo total de 8 segundos.
+- **Nunca actualiza por sí solo**: la persona decide si ejecuta los comandos del aviso.
+
+Para forzar una nueva consulta, o si algo no funciona, se puede borrar `update-check.json` y, si hace falta, la carpeta `update-check-repo`, ambos dentro de la carpeta de datos del plugin (`CLAUDE_PLUGIN_DATA`, normalmente bajo `~/.claude/plugins/data/`). Se vuelven a crear solos en la siguiente consulta.
+
+> Quien tenga instalada la **0.1.0** no recibirá el aviso de la **0.2.0**, porque el hook llega justamente en esa versión. Hay que avisarle una sola vez por fuera (chat, correo) para que actualice a mano con los comandos de arriba. Desde la 0.2.0 en adelante el aviso es automático.
 
 ### Probar cambios locales (para quien mantiene el harness)
 
@@ -85,6 +104,26 @@ claude --plugin-dir /ruta/a/harness
 
 Carga la versión de la carpeta solo para esa sesión, sin instalarla.
 
+### Publicar una versión (para quien mantiene el harness)
+
+Claude Code solo detecta una actualización si cambia el campo `version` de `.claude-plugin/plugin.json`. Sin subirla no hay aviso ni actualización.
+
+1. Subir `version` en `.claude-plugin/plugin.json` siguiendo [SemVer](https://semver.org/lang/es/): PARCHE para correcciones, MENOR para funcionalidad nueva, MAYOR para cambios incompatibles. El hook solo acepta el formato `MAYOR.MENOR.PARCHE` con enteros (sin pre-releases como `1.0.0-beta`).
+2. Registrar el cambio en [CHANGELOG.md](./CHANGELOG.md): pasar lo de `[Sin publicar]` a una sección `[X.Y.Z] - AAAA-MM-DD`.
+3. Hacer merge a `main`.
+
+### Pruebas (para quien mantiene el harness)
+
+Las pruebas del hook de actualización usan `pytest`; las dependencias de desarrollo están en `requirements-dev.txt` (el hook en sí solo usa la librería estándar).
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest --cov=hooks/scripts --cov-branch --cov-report=xml
+.venv/bin/diff-cover coverage.xml --compare-branch=main --fail-under=80
+```
+
+El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas respecto a `main`.
+
 ## Roadmap
 
 - [x] Definir el agente orquestador y su contrato con los sub-agentes
@@ -93,6 +132,7 @@ Carga la versión de la carpeta solo para esa sesión, sin instalarla.
 - [x] Hooks de seguridad (secretos y bases de datos)
 - [x] Crear `plugin.json`
 - [x] Probar la carga local (agentes, skills, hooks y orchestrator como agente principal)
+- [x] Aviso de actualización del plugin (FV_02)
 - [ ] Publicar el repositorio git e instalarlo en el equipo
 - [ ] Prueba de punta a punta con un ticket de ejemplo
 - [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner)

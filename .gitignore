@@ -12,3 +12,9 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Pruebas y cobertura (desarrollo)
+.venv/
+.pytest_cache/
+.coverage
+coverage.xml
