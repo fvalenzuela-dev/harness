@@ -962,3 +962,89 @@ class TestGitInformationOptions:
         result = run_script(bash_payload("git --version", main_repo))
 
         assert_allowed(result)
+
+    def test_a_real_git_call_after_the_pull_request_is_still_checked(self, main_repo):
+        command = "gh pr create --body x && git merge feature"
+
+        code = run_main(bash_payload(command, main_repo))
+
+        assert code == BLOCK_CODE
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh pr create --body x; echo 'git merge x' | sh",
+            'gh pr create --body "$(git merge x)"',
+            'gh pr create --body "`git merge x`"',
+            "gh pr create --title t git merge feature",
+        ],
+    )
+    def test_git_outside_the_text_value_is_still_blocked(self, command, feature_repo):
+        code = run_main(bash_payload(command, feature_repo))
+
+        assert code == BLOCK_CODE
+
+    def test_an_unknown_global_option_is_still_unresolved(self, main_repo, capsys):
+        code = run_main(bash_payload("git --exec-path=/x merge feature", main_repo))
+
+        assert code == BLOCK_CODE
+        assert capsys.readouterr().err.startswith(BLOCKED_PREFIX)
+
+
+class TestMainEdges:
+    def test_the_budget_is_spent_when_nothing_is_left(self):
+        clock = FakeClock()
+        calls = []
+        runner = hook._BudgetedRunner(lambda command, **kwargs: calls.append(command), clock)
+        clock.now += BUDGET_SECONDS
+
+        with pytest.raises(subprocess.TimeoutExpired):
+            runner(["git", "status"])
+
+        assert calls == []
+
+    def test_the_last_instant_of_the_budget_still_runs_the_call(self):
+        clock = FakeClock()
+        timeouts = []
+        runner = hook._BudgetedRunner(lambda command, **kwargs: timeouts.append(kwargs["timeout"]), clock)
+        clock.now += BUDGET_SECONDS - 1
+
+        runner(["git", "status"])
+
+        assert timeouts == [1]
+
+    def test_an_empty_cwd_uses_the_directory_of_the_process(self, main_repo, monkeypatch):
+        monkeypatch.chdir(main_repo)
+        payload = bash_payload("git merge feature")
+        payload["cwd"] = ""
+
+        code = run_main(payload)
+
+        assert code == BLOCK_CODE
+
+    @pytest.mark.parametrize("command", [123, None, ["git", "merge"], {"a": 1}])
+    def test_a_command_that_is_not_text_is_allowed(self, command, capsys):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+
+        code = run_main(payload)
+
+        assert code == ALLOW_CODE
+        assert capsys.readouterr().err == ""
+
+    def test_the_remotes_are_asked_once_per_folder_and_command(self, main_repo):
+        spy = SpyRunner()
+        command = "git pull origin main && git pull origin main && git pull origin main"
+
+        code = run_main(bash_payload(command, main_repo), runner=spy)
+
+        assert code == ALLOW_CODE
+        assert spy.arguments().count(hook.REMOTES_ARGS) == 1
+
+    def test_the_upstream_is_asked_once_per_folder_and_command(self, main_repo):
+        spy = SpyRunner()
+        command = "git pull origin && git pull origin"
+
+        code = run_main(bash_payload(command, main_repo), runner=spy)
+
+        assert code == ALLOW_CODE
+        assert spy.arguments().count(hook.UPSTREAM_ARGS) == 1
