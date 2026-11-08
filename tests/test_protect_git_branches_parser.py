@@ -529,3 +529,15 @@ def test_a_heredoc_commit_can_be_followed_by_another_git_call():
     ]
 
 
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "env -S'\"g\"it merge x'",
+        "env -S'g\"\"it merge x'",
+        "env -S\"g\"it' merge x'",
+    ],
+)
+def test_an_env_split_string_glued_to_a_quoted_git_is_swept(command):
+    assert summarize(command) == [swept("merge", ["x"])]
