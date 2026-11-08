@@ -46,7 +46,6 @@ def test_git_invocation_exposes_named_fields():
         ("git -C /repo", [(None, [], "/repo", False)]),
         ("git", [(None, [], "/w", False)]),
         ("git -c user.name=x merge y", [("merge", ["y"], "/w", False)]),
-        ("git -c core.editor=vim merge y", [("merge", ["y"], "/w", False)]),
         ("cd /repo && git merge x", [("merge", ["x"], "/repo", False)]),
         ("cd sub && git merge x", [("merge", ["x"], "/w/sub", False)]),
         ("cd /a && cd b && git merge x", [("merge", ["x"], "/a/b", False)]),
@@ -218,7 +217,7 @@ def test_the_nine_evasion_vectors_of_the_previous_design_are_flagged(command, ex
         ("$'git' push origin main", [swept("push", ["origin", "main"])]),
         ("git-merge x", [swept("merge", ["x"])]),
         ("/usr/bin/git merge x", [swept("merge", ["x"])]),
-        ("git push origin main 2>&1", [swept("push", ["origin", "main", "2"])]),
+        ("git -c core.editor=vim merge y", [swept("merge", ["y"])]),
         ("git --no-pager merge x", [swept("merge", ["x"])]),
         ("git --no-pager", [swept(None)]),
         ("GIT merge x", [swept("merge", ["x"])]),
@@ -229,14 +228,12 @@ def test_the_nine_evasion_vectors_of_the_previous_design_are_flagged(command, ex
         ("git merge x & echo", [swept("merge", ["x"])]),
         ("git status\ngit merge x", [swept("status"), swept("merge", ["x"])]),
         ("git merge x\r", [swept("merge", ["x"])]),
-        ("git merge x >out", [swept("merge", ["x"])]),
         ("git merge x <in", [swept("merge", ["x"])]),
         ("echo $(git merge x)", [swept("merge", ["x"])]),
         ("echo `git merge x`", [swept("merge", ["x"])]),
         ("git merge $BRANCH", [swept("merge", ["$BRANCH"])]),
         ("git $SUB x", [swept("$SUB", ["x"])]),
         ("git ${IFS}merge x", [swept("${IFS}merge", ["x"])]),
-        ('echo "git merge x" > out.txt', [swept("merge", ["x"])]),
         ("git merge x;;", [swept("merge", ["x"])]),
         ("git merge x || | git push", [swept("merge", ["x"]), swept("push")]),
         ("git status |& cat", [swept("status")]),
@@ -399,3 +396,136 @@ def test_a_word_git_split_by_quotes_in_another_command_is_not_harmless(command):
 
     assert [item[0] for item in result] == ["push"]
     assert all(item[2] is None and item[3] for item in result)
+
+
+# --- revision 1: data that reaches a command that executes ------------------
+
+
+def subcommands(command):
+    """Return the subcommands reported for a command, asserting all are unresolved."""
+    result = summarize(command)
+    assert all(item[2] is None and item[3] for item in result)
+    return [item[0] for item in result]
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("echo 'git merge x' | sh", "merge"),
+        ("echo git push origin main | bash", "push"),
+        ("printf 'git merge x' | zsh", "merge"),
+        ("grep -h 'git merge' notes.txt | sh", "merge"),
+        ("echo 'git merge x' | perl -ne 'system $_'", "merge"),
+        ("echo 'git merge x' | tee s.sh; sh s.sh", "merge"),
+        ("git log -1 --format='git merge x' | sh", "merge"),
+        ("git commit -m 'git merge x'; git log -1 --format=%s | sh", "merge"),
+    ],
+)
+def test_data_that_mentions_git_and_reaches_an_unknown_command_is_swept(command, expected):
+    assert expected in subcommands(command)
+
+
+# --- revision 1: subcommands whose arguments may run commands ---------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git fetch --upload-pack='git merge feature; git-upload-pack' .",
+        "git ls-remote --upload-pack='git merge x' .",
+        "git grep -O'git merge feature #' -e x",
+        "git push --receive-pack='git merge x' origin feature",
+        "git archive --exec='git merge x' --remote=o HEAD",
+    ],
+)
+def test_a_subcommand_outside_the_data_list_with_git_in_an_argument_is_swept(command):
+    assert "merge" in subcommands(command)
+
+
+# --- revision 1: -c only with harmless keys ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git -c core.pager='git merge x' log", "merge"),
+        ("git -c diff.external=x diff", "diff"),
+        ("git -c protocol.ext.allow=always fetch 'ext::sh -c git% merge% feature'", "fetch"),
+        ("git -c core.sshCommand=x fetch", "fetch"),
+        ("git -c core.fsmonitor=x status", "status"),
+    ],
+)
+def test_a_config_key_outside_the_closed_list_is_swept(command, expected):
+    assert expected in subcommands(command)
+
+
+# --- revision 1: a first word that may expand into git ----------------------
+
+
+@pytest.mark.parametrize(
+    "command, words",
+    [
+        ("gi? merge x", ["gi?", "merge", "x"]),
+        ("/usr/bin/gi[t] merge x", ["/usr/bin/gi[t]", "merge", "x"]),
+        ("'$GIT' merge x", ["$GIT", "merge", "x"]),
+        ("g* merge x", ["g*", "merge", "x"]),
+    ],
+)
+def test_a_command_name_that_may_expand_into_git_is_a_sentinel(command, words):
+    assert summarize(command) == [(None, words, None, True)]
+
+
+# --- revision 1: frequent forms read precisely ------------------------------
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("git push -u origin HEAD 2>&1", [("push", ["-u", "origin", "HEAD"], "/w", False)]),
+        ("git status > out.txt", [("status", [], "/w", False)]),
+        ("git status >out.txt", [("status", [], "/w", False)]),
+        ("git status >> log/out.txt", [("status", [], "/w", False)]),
+        ("git status 2>/dev/null", [("status", [], "/w", False)]),
+        ("git status 2> err.txt", [("status", [], "/w", False)]),
+        ("git merge x >out", [("merge", ["x"], "/w", False)]),
+        ("git log 2>&1 | cat", [("log", [], "/w", False)]),
+        ("git status >&2", [("status", [], "/w", False)]),
+        ('echo "git merge x" > out.txt', []),
+        ("echo a>b && git status", [("status", [], "/w", False)]),
+        ("git commit -m a 2>&1 && git push origin main",
+         [("commit", ["-m", "a"], "/w", False), ("push", ["origin", "main"], "/w", False)]),
+        ("echo '2'>x", []),
+    ],
+)
+def test_literal_redirections_are_read_precisely(command, expected):
+    assert summarize(command) == expected
+
+
+HEREDOC_BODY = "feat: merge to main\n\nsecond line with git merge feature"
+HEREDOC_COMMAND = "git commit -m \"$(cat <<'EOF'\n" + HEREDOC_BODY + "\nEOF\n)\""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        HEREDOC_COMMAND,
+        HEREDOC_COMMAND.replace("<<'EOF'", '<<"EOF"'),
+        HEREDOC_COMMAND.replace("-m", "--message"),
+        HEREDOC_COMMAND.replace("EOF", "END_OF_MSG"),
+    ],
+)
+def test_a_commit_message_from_a_quoted_heredoc_is_data(command):
+    flag = "--message" if "--message" in command else "-m"
+
+    assert summarize(command) == [("commit", [flag, HEREDOC_BODY], "/w", False)]
+
+
+def test_a_heredoc_commit_can_be_followed_by_another_git_call():
+    result = summarize(HEREDOC_COMMAND + " && git push origin main")
+
+    assert [item[:1] + item[2:] for item in result] == [
+        ("commit", "/w", False),
+        ("push", "/w", False),
+    ]
+
+
