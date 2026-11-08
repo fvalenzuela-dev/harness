@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shell command reader for the S-04 hook that protects git branches.
+"""Shell command reader and git state queries for the S-04 hook.
 
 The reader works on two levels and prefers a false positive to a miss:
 
@@ -15,12 +15,37 @@ The reader works on two levels and prefers a false positive to a miss:
 
 When a command is not simple for any reason, only the wide sweep is used. The
 functions never raise on malformed input.
+
+The module also holds the list of protected branches and the queries that ask
+git for the current branch, the remotes and the upstream. Those queries never
+raise: every failure is reported as a state.
 """
 
 import collections
+import fnmatch
 import os
 import re
+import subprocess
 
+DEFAULT_PROTECTED_BRANCHES = ("main", "master", "develop", "qa")
+PROTECTED_BRANCHES_ENV = "HARNESS_PROTECTED_BRANCHES"
+GIT_TIMEOUT_SECONDS = 3
+BRANCH_LIST_SEPARATOR = ","
+BRANCH_REF_PREFIX = "refs/heads/"
+DETACHED = "detached HEAD"
+NOT_A_REPOSITORY = "not a repository"
+GIT_UNAVAILABLE = "git unavailable"
+UNKNOWN = "unknown branch"
+NO_PROMPT_VARIABLE = "GIT_TERMINAL_PROMPT"
+NO_PROMPT_VALUE = "0"
+LOCALE_VARIABLE = "LC_ALL"
+LOCALE_VALUE = "C"
+NOT_A_REPOSITORY_MARKER = "not a git repository"
+DETACHED_RETURN_CODE = 1
+REPOSITORY_CHECK_ARGS = ["rev-parse", "--git-dir"]
+CURRENT_BRANCH_ARGS = ["symbolic-ref", "-q", "--short", "HEAD"]
+REMOTES_ARGS = ["remote"]
+UPSTREAM_ARGS = ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]
 GIT_COMMAND = "git"
 CD_COMMAND = "cd"
 RIPGREP_COMMAND = "rg"
@@ -487,3 +512,96 @@ def find_git_invocations(command, cwd):
         return []
     precise = _precise_pass(command, cwd)
     return precise if precise is not None else _wide_sweep(command)
+
+
+def load_protected_branches(environ):
+    """Return the protected branch patterns.
+
+    The variable ``HARNESS_PROTECTED_BRANCHES`` (comma separated) replaces the
+    default list. A missing variable, or one with no usable entry, keeps the
+    default list so that an empty value can never switch the protection off.
+    """
+    raw = environ.get(PROTECTED_BRANCHES_ENV, EMPTY)
+    patterns = [item.strip() for item in raw.split(BRANCH_LIST_SEPARATOR)]
+    patterns = [item for item in patterns if item]
+    return patterns if patterns else list(DEFAULT_PROTECTED_BRANCHES)
+
+
+def is_protected(branch, patterns):
+    """Return True when ``branch`` matches a pattern, ignoring case.
+
+    A leading ``refs/heads/`` is removed first and patterns accept ``*`` globs.
+    """
+    name = branch.lower()
+    if name.startswith(BRANCH_REF_PREFIX):
+        name = name[len(BRANCH_REF_PREFIX) :]
+    return any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in patterns)
+
+
+def _run_git(directory, args, runner):
+    """Run git in ``directory``; return ``(result, None)`` or ``(None, state)``.
+
+    The state is ``GIT_UNAVAILABLE`` when git is not installed and ``UNKNOWN``
+    on a timeout or any other failure to run it.
+    """
+    environment = dict(os.environ)
+    environment[NO_PROMPT_VARIABLE] = NO_PROMPT_VALUE
+    environment[LOCALE_VARIABLE] = LOCALE_VALUE
+    try:
+        result = runner(
+            [GIT_COMMAND] + args,
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=environment,
+        )
+    except FileNotFoundError:
+        return None, GIT_UNAVAILABLE
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None, UNKNOWN
+    return result, None
+
+
+def resolve_current_branch(directory, runner=subprocess.run):
+    """Return the current branch name or one of the state constants.
+
+    The states are ``DETACHED``, ``NOT_A_REPOSITORY``, ``GIT_UNAVAILABLE`` and
+    ``UNKNOWN``. It never raises.
+    """
+    if not os.path.isdir(directory):
+        return NOT_A_REPOSITORY
+    check, state = _run_git(directory, REPOSITORY_CHECK_ARGS, runner)
+    if state is not None:
+        return state
+    if check.returncode != 0:
+        return NOT_A_REPOSITORY if NOT_A_REPOSITORY_MARKER in check.stderr else UNKNOWN
+    result, state = _run_git(directory, CURRENT_BRANCH_ARGS, runner)
+    if state is not None:
+        return state
+    if result.returncode == DETACHED_RETURN_CODE:
+        return DETACHED
+    name = result.stdout.strip()
+    if result.returncode != 0 or not name:
+        return UNKNOWN
+    return name
+
+
+def list_remotes(directory, runner=subprocess.run):
+    """Return the remote names of the repository, or an empty list on any failure."""
+    if not os.path.isdir(directory):
+        return []
+    result, state = _run_git(directory, REMOTES_ARGS, runner)
+    if state is not None or result.returncode != 0:
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def resolve_upstream(directory, runner=subprocess.run):
+    """Return the upstream of the current branch (``origin/main``) or None."""
+    if not os.path.isdir(directory):
+        return None
+    result, state = _run_git(directory, UPSTREAM_ARGS, runner)
+    if state is not None or result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
