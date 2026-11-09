@@ -8,9 +8,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ### Agregado
 - Regla `T-12` y flujo de TDD estricto: commits separados en rojo, verde y refactor, cuya evidencia verifica el `test-reviewer`.
-- Hook `S-04` (`hooks/scripts/protect_git_branches.py`) que bloquea el merge, el pull y otros cambios de historia que traen otra rama hacia una protegida.
+- Hook `S-04` (`hooks/scripts/protect_git_branches.py`). Estando en una rama protegida, bloquea el merge y el pull que traen otra rama, el rebase y el reset hacia otra rama, el cherry-pick y también `git commit`, `revert` y `am`; se permite actualizarla desde su propia copia remota. Desde cualquier rama bloquea mover el puntero de una protegida (`branch -f`, `checkout -B`, `fetch origin x:main`, etc.).
 - `S-04` también bloquea el push a ramas protegidas y el merge o auto-merge de PR/MR por CLI, API y MCP.
-- Variable `HARNESS_PROTECTED_BRANCHES`, con la lista por defecto `main`, `master`, `develop` y `qa`.
+- Variable `HARNESS_PROTECTED_BRANCHES`: reemplaza la lista por defecto (`main`, `master`, `develop` y `qa`), admite patrones como `release/*` y, si el hook no puede determinar la rama actual, falla cerrado.
 - Mensajes de bloqueo en español.
 - Reglas de mutación de `T-11`: el runner ejecuta solo pruebas unitarias y trabaja sobre una copia.
 
