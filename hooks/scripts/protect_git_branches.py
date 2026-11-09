@@ -117,29 +117,32 @@ UPSTREAM_SEPARATOR = "/"
 SHELL_EXPANSION_CHARS = ("$", "`")
 NO_BRANCH_STATES = frozenset({DETACHED, NOT_A_REPOSITORY, GIT_UNAVAILABLE})
 PUSH_GUIDANCE = (
-    " Pushing to work branches and opening a pull request (or merge request) are"
-    " allowed; the merge into a protected branch is done by a person."
+    " Se permite hacer push a ramas de trabajo y abrir un pull request (o merge"
+    " request); el merge hacia una rama protegida lo realiza una persona."
 )
-PUSH_PROTECTED_MESSAGE = "S-04: this push would update the protected branch '{branch}'."
+PUSH_PROTECTED_MESSAGE = (
+    "S-04: este push actualizaría la rama protegida '{branch}'."
+)
 PUSH_ALL_MESSAGE = (
-    "S-04: 'git push --all' and 'git push --mirror' are blocked because they update"
-    " every branch, protected ones included."
+    "S-04: 'git push --all' y 'git push --mirror' están bloqueados porque"
+    " actualizan todas las ramas, incluidas las protegidas."
 )
 PUSH_AUTO_MERGE_MESSAGE = (
-    "S-04: the push option '{option}' asks the server to auto-merge the merge request."
+    "S-04: la opción de push '{option}' pide al servidor que active el"
+    " auto-merge del merge request."
 )
 PUSH_UNKNOWN_BRANCH_MESSAGE = (
-    "S-04: this push does not name a branch and the current branch could not be"
-    " determined. Name an explicit work branch, for example"
-    " 'git push origin <work-branch>'."
+    "S-04: este push no indica una rama y no se pudo determinar la rama actual."
+    " Indique una rama de trabajo explícita, por ejemplo"
+    " 'git push origin <rama-de-trabajo>'."
 )
 PUSH_UNRESOLVED_MESSAGE = (
-    "S-04: the folder or the branch of this push cannot be determined from the"
-    " command. Use a literal path and a literal branch name."
+    "S-04: no se puede determinar la carpeta ni la rama de este push a partir"
+    " del comando. Use una ruta literal y un nombre de rama literal."
 )
 PUSH_UPSTREAM_MESSAGE = (
-    "S-04: this push has no branch name and the upstream of the current branch is"
-    " the protected branch '{branch}'."
+    "S-04: este push no indica una rama y el upstream de la rama actual es"
+    " la rama protegida '{branch}'."
 )
 
 MERGE_VALUE_OPTIONS = frozenset(
@@ -170,33 +173,34 @@ PULL_COMMAND = "pull"
 BRANCH_UNKNOWN = "unknown"
 BRANCH_UNPROTECTED = "unprotected"
 BRANCH_PROTECTED = "protected"
-NO_UPSTREAM_TEXT = "not set"
+NO_UPSTREAM_TEXT = "ninguno"
 MERGE_GUIDANCE = (
-    " Updating a work branch with a protected branch (for example 'git merge main'"
-    " on a work branch) is allowed, and so is updating a protected branch from its"
-    " own remote; the merge into a protected branch is done by a person."
+    " Se permite actualizar una rama de trabajo con una rama protegida (por"
+    " ejemplo 'git merge main' en una rama de trabajo) y también actualizar una"
+    " rama protegida desde su propio remoto; el merge hacia una rama protegida"
+    " lo realiza una persona."
 )
 MERGE_PROTECTED_MESSAGE = (
-    "S-04: this git {command} would bring changes other than the remote copy of"
-    " '{branch}' into the protected branch '{branch}'."
+    "S-04: este git {command} traería a la rama protegida '{branch}' cambios"
+    " distintos de la copia remota de '{branch}'."
 )
 MERGE_UNKNOWN_BRANCH_MESSAGE = (
-    "S-04: the current branch could not be determined, so this git {command}"
-    " cannot be checked. Switch to a work branch first."
+    "S-04: no se pudo determinar la rama actual, por lo que este git {command}"
+    " no se puede verificar. Cambie primero a una rama de trabajo."
 )
 MERGE_UNRESOLVED_MESSAGE = (
-    "S-04: the folder of this git {command} cannot be determined from the"
-    " command. Use a literal path."
+    "S-04: no se puede determinar la carpeta de este git {command} a partir"
+    " del comando. Use una ruta literal."
 )
 MERGE_UPSTREAM_MESSAGE = (
-    "S-04: this git {command} names no branch and the upstream of '{branch}' is"
-    " {upstream}, not the remote copy of '{branch}'."
+    "S-04: este git {command} no indica una rama y el upstream de '{branch}' es"
+    " {upstream}, no la copia remota de '{branch}'."
 )
 
 PULL_NO_REMOTES_MESSAGE = (
-    "S-04: the remotes of this repository could not be listed (git failed or"
-    " there are none), so this git pull from '{remote}' cannot be checked while"
-    " the protected branch '{branch}' is checked out."
+    "S-04: no se pudieron listar los remotos de este repositorio (git falló o"
+    " no hay ninguno), por lo que este git pull desde '{remote}' no se puede"
+    " verificar mientras la rama protegida '{branch}' está activa."
 )
 
 REBASE_COMMAND = "rebase"
@@ -230,23 +234,24 @@ OPTION_ASSIGNMENT = "="
 RESET_MODE_OPTIONS = frozenset({"--hard", "--soft", "--mixed", "--keep", "--merge"})
 OWN_HISTORY_PATTERN = re.compile(r"^(HEAD|@)([~^][0-9]*)*$")
 HISTORY_GUIDANCE = (
-    " Work on a work branch (for example 'git switch -c <work-branch>') and open a"
-    " pull request; the merge into a protected branch is done by a person."
+    " Trabaje en una rama de trabajo (por ejemplo 'git switch -c"
+    " <rama-de-trabajo>') y abra un pull request; el merge hacia una rama"
+    " protegida lo realiza una persona."
 )
 HISTORY_PROTECTED_MESSAGE = (
-    "S-04: this git {command} would change the history of the protected branch"
-    " '{branch}' with commits that are not its own."
+    "S-04: este git {command} cambiaría el historial de la rama protegida"
+    " '{branch}' con commits que no son propios."
 )
 COMMIT_PROTECTED_MESSAGE = (
-    "S-04: committing directly on the protected branch '{branch}' is blocked."
+    "S-04: hacer commit directamente en la rama protegida '{branch}' está bloqueado."
 )
 HISTORY_UNKNOWN_BRANCH_MESSAGE = (
-    "S-04: the current branch could not be determined, so this git {command}"
-    " cannot be checked. Switch to a work branch first."
+    "S-04: no se pudo determinar la rama actual, por lo que este git {command}"
+    " no se puede verificar. Cambie primero a una rama de trabajo."
 )
 HISTORY_UNRESOLVED_MESSAGE = (
-    "S-04: the folder of this git {command} cannot be determined from the"
-    " command. Use a literal path."
+    "S-04: no se puede determinar la carpeta de este git {command} a partir"
+    " del comando. Use una ruta literal."
 )
 
 BRANCH_COMMAND = "branch"
@@ -281,16 +286,16 @@ POINTER_COMMANDS = frozenset(
     {BRANCH_COMMAND, CHECKOUT_COMMAND, SWITCH_COMMAND, UPDATE_REF_COMMAND, FETCH_COMMAND}
 )
 POINTER_MOVE_MESSAGE = (
-    "S-04: this git {command} would move the protected branch '{branch}' to"
-    " another commit without a merge."
+    "S-04: este git {command} movería la rama protegida '{branch}' a otro commit"
+    " sin un merge."
 )
 POINTER_UNRESOLVED_MESSAGE = (
-    "S-04: the target of this git {command} cannot be determined from the"
-    " command. Use a literal path and literal branch names."
+    "S-04: no se puede determinar el destino de este git {command} a partir"
+    " del comando. Use una ruta literal y nombres de rama literales."
 )
 POINTER_GUIDANCE = (
-    " Work on a work branch and open a pull request; the merge into a protected"
-    " branch is done by a person."
+    " Trabaje en una rama de trabajo y abra un pull request; el merge hacia una"
+    " rama protegida lo realiza una persona."
 )
 
 EVAL_COMMAND = "eval"
@@ -428,10 +433,10 @@ MERGE_MUTATION_PATTERN = re.compile(
 )
 SEGMENT_BOUNDARY_PATTERN = re.compile(r"[;&|\n(){}`]")
 PULL_REQUEST_MERGE_MESSAGE = (
-    "S-04: merging a pull request or merge request (or enabling its auto-merge)"
-    " from the terminal, an API call or an MCP tool is blocked. You can still"
-    " create and view pull requests and merge requests; the merge is done by"
-    " a person."
+    "S-04: está bloqueado hacer merge de un pull request o merge request (o"
+    " activar su merge automático) desde la terminal, una llamada a la API o una"
+    " herramienta MCP. Aún se pueden crear y ver pull requests y merge requests;"
+    " el merge lo realiza una persona."
 )
 
 GitInvocation = collections.namedtuple(
@@ -1513,24 +1518,26 @@ GIT_BUDGET_SECONDS = 6
 TIMEOUT_KEYWORD = "timeout"
 BLOCKED_PREFIX = "Bloqueado por el harness: "
 MCP_MERGE_MESSAGE = (
-    "S-04: the tool '{tool}' merges a pull request or a merge request and is"
-    " blocked. You can still create and view them; the merge is done by a person."
+    "S-04: la herramienta '{tool}' hace merge de un pull request o merge request"
+    " y está bloqueada. Aún se pueden crear y ver; el merge lo realiza una persona."
 )
 UNEXPECTED_ERROR_MESSAGE = (
-    "S-04: this command mentions git, a pull request tool or a merge and could"
-    " not be analysed, so it is blocked. Split it into simple commands (one git"
-    " call per command) and try again."
+    "S-04: este comando menciona git, una herramienta de pull request o un"
+    " merge y no se pudo analizar, por lo que se bloquea. Divídalo en comandos"
+    " simples (una llamada a git por comando) e inténtelo de nuevo."
 )
 UNRESOLVED_SUBCOMMAND_MESSAGE = (
-    "S-04: this git call cannot be read from the command: the subcommand is"
-    " missing or has a variable, or the command is too complex to analyse."
+    "S-04: no se puede leer esta llamada a git a partir del comando: falta el"
+    " subcomando, contiene una variable o el comando es demasiado complejo para"
+    " analizarlo."
 )
 UNRESOLVED_ADVICE = (
-    " To make the command readable: run one git call per command; use '&&'"
-    " instead of a line break; write '@{u}' between quotes ('@{u}'); open a"
-    " heredoc with a quoted delimiter (<<'EOF'); put no variable assignments"
-    " before git (for example GIT_EDITOR=true git rebase --continue); and in a"
-    " 'gh pr' call put the text in a file and use '--body-file <file>'."
+    " Para que el comando sea legible: ejecute una llamada a git por"
+    " comando; use '&&' en lugar de un salto de línea; escriba '@{u}' entre"
+    " comillas ('@{u}'); abra un heredoc con un delimitador entre comillas"
+    " (<<'EOF'); no ponga asignaciones de variables antes de git (por ejemplo"
+    " GIT_EDITOR=true git rebase --continue); y en una llamada a 'gh pr' guarde"
+    " el texto en un archivo y use '--body-file <archivo>'."
 )
 SENSITIVE_MENTION_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_])(?:git|gh|glab|az|curl|wget)(?![A-Za-z0-9_])|merge", re.IGNORECASE
