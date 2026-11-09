@@ -12,12 +12,13 @@ RULE_NAME = "S-04"
 GUIDANCE_SUFFIXES = ("_GUIDANCE", "_ADVICE")
 PLACEHOLDER_PATTERN = re.compile(r"\{[^}]*\}")
 QUOTED_PATTERN = re.compile(r"'[^']*'")
+OPTION_PATTERN = re.compile(r"--[A-Za-z-]+")
 WORD_PATTERN = re.compile(r"[A-Za-z]+")
 ENGLISH_WORDS = frozenset(
     {
         "the", "is", "are", "this", "that", "would", "could", "cannot", "not", "be",
         "allowed", "blocked", "branch", "branches", "with", "and", "or", "person",
-        "use", "from", "to", "by", "it", "can", "still", "call", "command", "folder",
+        "from", "to", "by", "it", "can", "still", "call", "command", "folder",
         "work", "name", "make", "put", "write", "open", "text", "file", "line",
         "break", "missing", "has", "have", "your", "should", "try", "again", "into",
         "update", "updates", "every", "determined", "checked", "first", "switch",
@@ -36,7 +37,7 @@ def message_constants():
 
 def english_words_in(text):
     """Return the common English words left once commands and placeholders are removed."""
-    prose = QUOTED_PATTERN.sub(" ", PLACEHOLDER_PATTERN.sub(" ", text))
+    prose = OPTION_PATTERN.sub(" ", QUOTED_PATTERN.sub(" ", PLACEHOLDER_PATTERN.sub(" ", text)))
     return sorted({word for word in WORD_PATTERN.findall(prose) if word.lower() in ENGLISH_WORDS})
 
 
