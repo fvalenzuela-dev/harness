@@ -4,6 +4,24 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.3.0] - 2026-11-08
+
+### Agregado
+- Regla `T-12` y flujo de TDD estricto: commits separados en rojo, verde y refactor, cuya evidencia verifica el `test-reviewer`.
+- Hook `S-04` (`hooks/scripts/protect_git_branches.py`) que bloquea el merge, el pull y otros cambios de historia que traen otra rama hacia una protegida.
+- `S-04` también bloquea el push a ramas protegidas y el merge o auto-merge de PR/MR por CLI, API y MCP.
+- Variable `HARNESS_PROTECTED_BRANCHES`, con la lista por defecto `main`, `master`, `develop` y `qa`.
+- Mensajes de bloqueo en español.
+- Reglas de mutación de `T-11`: el runner ejecuta solo pruebas unitarias y trabaja sobre una copia.
+
+### Cambiado
+- Los agentes pueden commitear en ramas de trabajo, hacer push de ellas y abrir PR/MR sin confirmación. El merge hacia una protegida lo hace una persona.
+- Los revisores revisan por rango de commits (`<base>..HEAD`).
+
+### Nota
+- La política nueva se aplica al actualizar el plugin.
+- `S-04` es una red contra accidentes, no una barrera contra evasiones. Se recomienda activar además la protección de ramas en el servidor (ver "Límites conocidos de `S-04`" en `AGENTS.md`).
+
 ## [0.2.0] - 2026-11-07
 
 ### Agregado
