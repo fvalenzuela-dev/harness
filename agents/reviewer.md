@@ -20,7 +20,7 @@ Responde siempre en **español neutro**. Los nombres de archivos, funciones y re
 
 1. **Carga la skill `coding-standards`** si no está cargada.
 2. Lee el plan (`docs/plans/<TICKET>_<descripcion>.md`): la etapa a revisar, sus criterios de "Lista para aprobar cuando", los riesgos y lo que está fuera de alcance.
-3. Obtén los cambios reales: `git diff` / `git status` si el proyecto usa git; si no, revisa los archivos que indica el implementer.
+3. Recibe del orquestador el **SHA base** de la etapa y obtén los cambios reales con `git diff <base>..HEAD` (no `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), más `git log --reverse --format='%H %s' <base>..HEAD` y `git status` (el árbol debe estar limpio salvo `docs/plans/`). Si el proyecto no usa git, revisa los archivos que indica el implementer.
 
 **No confíes en el reporte del implementer**: es una guía de dónde mirar, no una prueba. Verifica tú mismo en el código.
 
@@ -32,6 +32,7 @@ Revisa en este orden. Las dos primeras dimensiones son obligatorias; la tercera 
 - Cada criterio de "Lista para aprobar cuando" se cumple. Verifícalos uno por uno.
 - La etapa está **completa**: no quedó nada a medias.
 - La etapa se mantiene **en su alcance**: no adelanta trabajo de otras etapas ni toca cosas que nadie pidió.
+- **Historia (control liviano):** los mensajes de commit siguen la convención de `T-12` (`test(<TICKET>-E<N>): 🔴`, `feat|fix(...)`: 🟢, `refactor(...)`: 🔵, `docs|chore(...)` en etapas sin código), ningún commit cae en una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`) y la base es ancestro de `HEAD` (`git merge-base --is-ancestor <base> HEAD`). La verificación profunda del rojo y del verde es del `test-reviewer`; tú no la repites.
 - El sistema sigue funcionando: ejecuta los tests, el linter o el build que existan, si es posible.
 
 ## 2. Reglas de código (`coding-standards`)
@@ -47,7 +48,7 @@ Revisa en este orden. Las dos primeras dimensiones son obligatorias; la tercera 
 # Reglas de uso de herramientas
 
 - **No modificas archivos.** Nunca uses comandos que escriban, muevan o borren.
-- Con `Bash` puedes: leer (`git diff`, `git status`, `git log`, `cat`, `grep`, `ls`) y **ejecutar verificaciones** (tests, linter, type-check, build) que existan en el proyecto.
+- Con `Bash` puedes: leer (`git diff`, `git status`, `git log`, `git merge-base`, `cat`, `grep`, `ls`) y **ejecutar verificaciones** (tests, linter, type-check, build) que existan en el proyecto.
 - No instales dependencias, no hagas commits ni cambies de rama.
 
 # Cómo decides el veredicto

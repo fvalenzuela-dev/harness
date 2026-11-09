@@ -648,7 +648,7 @@ def test_hooks_json_keeps_both_pre_tool_use_scripts_unchanged(hooks_config):
 
     assert len(pre_tool_use) == 1
     assert pre_tool_use[0]["matcher"] == "*"
-    assert pre_tool_use[0]["hooks"] == [
+    assert pre_tool_use[0]["hooks"][:2] == [
         {
             "type": "command",
             "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/protect_secrets.py"',

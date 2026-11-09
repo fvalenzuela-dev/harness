@@ -28,16 +28,27 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 | [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y explica de forma didáctica en español neutro | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
 | [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/<TICKET>_<descripcion>.md` | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
-| [`implementer`](./agents/implementer.md) | Implementa una etapa del plan con sus pruebas (o la corrige si vuelve de revisión) aplicando `coding-standards` y `testing-standards` | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
+| [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
 | [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + tests/linter) | opus | Borrador v1 |
-| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
+| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
 
 ## Skills compartidas
 
 | Skill | Propósito | La usan |
 |---|---|---|
 | [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código obligatorias (`R-01` a `R-08`, ampliable) | `implementer` (aplica), `reviewer` (verifica) |
-| [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-11`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga y mutación | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+| [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+
+## Desarrollo guiado por pruebas (TDD)
+
+Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills/testing-standards/SKILL.md): la prueba se escribe primero y debe fallar por la razón correcta.
+
+1. El orquestador asegura la rama de trabajo y anota el SHA base de la etapa.
+2. El `implementer` hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional).
+3. Los revisores reciben el SHA base y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD.
+4. Si la etapa se aprueba, el orquestador hace commit del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.
+
+Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`.
 
 ## Reglas de seguridad (obligatorias, aplicadas por hooks)
 
@@ -48,12 +59,40 @@ Estas reglas no dependen de que el agente "se porte bien": las hace cumplir el h
 | **S-01** | Ningún agente puede leer, buscar, editar ni ejecutar comandos sobre archivos que puedan contener secretos: `.env*` (salvo `.env.example`, `.sample`, `.template`, `.dist`), `web.config`, `app.config`, `appsettings*.json`, `local.settings.json`, `application*.properties/yml`, `secrets.*`, `credentials*`, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.git-credentials`, llaves y certificados (`*.pem`, `*.key`, `*.pfx`, `id_rsa`…), `*.tfvars`, `*.tfstate`, y carpetas como `.ssh/`, `.aws/`, `.kube/`, `secrets/` | [`protect_secrets.py`](./hooks/scripts/protect_secrets.py) |
 | **S-02** | Prohibido volcar las variables de entorno (`printenv`, `env` sin argumentos, `export -p`) | [`protect_secrets.py`](./hooks/scripts/protect_secrets.py) |
 | **S-03** | Prohibido acceder a bases de datos con credenciales o remotas: clientes (`psql`, `mysql`, `mongosh`, `sqlcmd`, `redis-cli`, `bq`…), cadenas de conexión (`postgresql://`, `jdbc:`…, `Server=…;Password=`), CLIs de nube (`aws rds`, `gcloud sql`, `az sql`…) y herramientas MCP de bases de datos. **Solo se permite SQLite local.** Excepción: las bases **temporales** que levantan las pruebas de integración con **Testcontainers** (locales, desechables y con credenciales de prueba), siempre a través de la suite de pruebas y nunca con un cliente directo | [`block_remote_databases.py`](./hooks/scripts/block_remote_databases.py) |
+| **S-04** | Ningún agente mergea hacia una rama protegida. Por defecto son `main`, `master`, `develop` y `qa`; la variable de entorno `HARNESS_PROTECTED_BRANCHES` (nombres separados por comas, admite patrones como `release/*`) **reemplaza** esa lista, y si viene vacía se usa la lista por defecto. Estando en una rama protegida se bloquean `git merge` y `git pull` que traigan otra rama (se permite actualizarla desde su propia copia remota: `git pull`, `git pull origin main`, `git merge origin/main`), `git rebase <otra-rama>`, `git cherry-pick`, `git reset` con modo hacia otra rama (se permiten `HEAD`, `HEAD~N`, `@{u}` y `<remoto>/<misma>`) y `git commit`/`revert`/`am`. Desde cualquier rama se bloquea mover el puntero de una protegida (`git branch -f`, `branch -m`, `checkout -B`, `switch -C`, `update-ref`, `fetch origin x:main`) y hacer `git push` hacia una protegida (también `--all`, `--mirror`, `+main`, `:main` y los push options de auto-merge). Se bloquea siempre, sin mirar la rama destino, el merge y el auto-merge de PR/MR por CLI (`gh pr merge`, `glab mr merge`, `az repos pr update --auto-complete`), por API (endpoints `/merge`) y por herramientas MCP cuyo nombre contenga `merge`. Si el hook no puede determinar la rama actual, falla cerrado (salvo que la carpeta no sea un repo o `git` no esté instalado). Se permiten el push de ramas de trabajo y crear PR/MR. Es una red contra accidentes, no una barrera contra evasiones deliberadas (ver los límites conocidos) | [`protect_git_branches.py`](./hooks/scripts/protect_git_branches.py) |
 
 Para ampliar la lista, agrega el patrón en el script correspondiente y documéntalo en esta tabla.
 
 **Límites conocidos** (los hooks son una barrera fuerte, no perfecta):
 - Una búsqueda amplia con `Grep` sobre una carpeta podría incluir un `.env` si no está en `.gitignore`. Complemento recomendado en cada proyecto: reglas `deny` en `.claude/settings.json` (por ejemplo `Read(**/.env*)`).
 - Un script del proyecto que se conecte por su cuenta a una base (por ejemplo, ejecutando la aplicación) no se puede detectar desde el comando.
+
+**Límites conocidos de `S-04`.** `S-04` lee el texto del comando de shell; no ejecuta ni interpreta la shell. Detecta las formas naturales en que un agente haría un merge, push o pull (comandos directos, con `-C`, con `cd … &&`, tuberías y redirecciones comunes, `gh pr merge`, MCP). **La defensa fuerte es activar la protección de ramas en el servidor** (GitHub o GitLab: exigir PR y revisión, y prohibir el push directo a las protegidas). Se recomienda hacerlo siempre, y que los agentes usen una cuenta o token sin permiso de merge.
+
+- **Evasiones (no se detectan):**
+  - Palabra `git` armada dinámicamente, que no aparece literal en el texto (`$GIT` con la variable definida fuera del comando, `${x}t`, `eval "$(… | base64 -d)"`), también dentro de `bash -c '…'`, `eval` o `env -S`.
+  - Flags combinados en los atajos de puntero (`git checkout -fB main x`, `git switch -fC main x`, `git branch -fM x main`) y `git update-ref --stdin`: mueven una protegida sin que el hook lo detecte.
+  - `git reset <ref>` sin modo explícito (por ejemplo `git reset feature` estando en `main`): git lo trata como `--mixed` y mueve la protegida, pero el hook no lo bloquea porque es ambiguo entre un commit y una ruta. En una protegida, use siempre un modo explícito.
+  - Scripts o Makefiles del proyecto que hagan merge por dentro, y scripts externos.
+  - Alias de git en la configuración (`git config alias.m merge`) y alias o funciones de la shell de la persona (Claude Code usa su shell, por ejemplo zsh).
+  - `CDPATH` y `git -C enlace/..` (el hook normaliza la ruta de forma lógica, no física).
+- **Bloqueos de más aceptados** (falsos positivos; se prefiere fallar cerrado). El mensaje de bloqueo dice cómo reescribir el comando:
+  - Comandos de varias líneas, asignaciones previas (`GIT_EDITOR=true git rebase --continue`), `@{u}` sin comillas y heredoc sin comillas (`<<EOF`): el hook no puede leer esa llamada a git y la bloquea aunque la rama sea de trabajo.
+  - `git commit -F - <<'EOF'` y `gh issue create --body "…git merge…"` (texto que menciona git en un comando que no crea el mensaje con `-m`/`--body` de un PR).
+  - `git checkout -B main origin/main`, `switch -C` y `branch -f main origin/main`: equivalen a un `reset --hard` al remoto, pero se bloquean.
+  - Una herramienta MCP legítima cuyo nombre contenga `merge` (por ejemplo `mcp__pdf__merge_files`) y un `GET` a un endpoint `/merge`.
+  - En un flujo triangular, `git push fork` sin rama se bloquea si el upstream de la rama actual es una protegida (`origin/main`), aunque el push iría a `fork/<rama>`. Use `git push fork <rama>`.
+  - `git pull origin main:main` estando en `main` se bloquea (desde una rama de trabajo se permite).
+- **Configuraciones no cubiertas:**
+  - `push.default=matching` o `upstream`, que hacen que `git push` o `git push origin feature` terminen en `main`.
+  - Remotos con `/` en el nombre (el upstream se separa por la primera `/`).
+  - `git push origin :` (sin ramas).
+  - `git branch -d/-D main` borra la rama protegida local (no afecta al remoto) y no se bloquea.
+- **Envoltorios:**
+  - `sudo -u usuario gh …` y `nice -n 5 gh pr merge`.
+  - Alias o funciones de `gh` y de git en la shell.
+  - `curl -d @archivo` (el cuerpo de la petición no se lee) y `hub`.
+- **Merge desde la web:** el merge que alguien haga en la interfaz de GitHub o GitLab no pasa por el agente ni por ningún hook.
 
 ## Hooks informativos
 
@@ -80,6 +119,8 @@ Todo agente o skill de revisión debe terminar su respuesta con este bloque, par
 ## Dudas (si la confianza es < 0.7)
 - Qué no pudo verificar y qué necesitaría decidir una persona.
 ```
+
+Al invocar a los revisores, el orquestador les entrega el **SHA base** de la etapa (el `HEAD` antes de empezarla): revisan `git diff <base>..HEAD`, no el árbol de trabajo.
 
 Reglas de combinación (las aplica el orquestador):
 
@@ -126,7 +167,7 @@ Devuelve un resumen con: hallazgos, archivos relevantes (ruta:línea) y dudas ab
 2. **Contrato explícito.** Cada agente documenta qué recibe y qué devuelve.
 3. **Salida resumida.** Los sub-agentes devuelven conclusiones, no volcados de archivos.
 4. **Menor privilegio.** Agentes de análisis no tienen herramientas de escritura.
-5. **Sin efectos externos sin confirmación.** Nada de push, deploy o envíos a servicios externos sin aprobación del usuario.
+5. **Sin efectos externos sin confirmación.** Push de ramas de trabajo y PR/MR permitidos sin confirmación; merge hacia ramas protegidas prohibido (`S-04`); deploy y envíos a servicios externos siguen requiriendo aprobación.
 6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado.
 
 ## Para agentes de IA trabajando en este repo

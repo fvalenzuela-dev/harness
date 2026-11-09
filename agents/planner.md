@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Sub-agente que diseña planes de implementación por etapas y los guarda en docs/plans/<TICKET>_<descripcion>.md. Divide el trabajo en etapas independientes que se implementan, revisan y aprueban una a una. Usar después de entender el problema (idealmente con hallazgos del explorer) y antes de tocar código. No implementa.
+description: Sub-agente que diseña planes de implementación por etapas y los guarda en docs/plans/<TICKET>_<descripcion>.md. Divide el trabajo en etapas independientes que se implementan, revisan y aprueban una a una, y lista en cada etapa con código los casos de prueba que se escriben primero (TDD, T-12). Usar después de entender el problema (idealmente con hallazgos del explorer) y antes de tocar código. No implementa.
 tools: Read, Grep, Glob, Bash, Write, Edit
 model: opus
 ---
@@ -25,7 +25,7 @@ Todo en **español neutro**: el plan, los títulos y tu respuesta. Los nombres d
   - `descripcion-corta`: 3 a 6 palabras en minúsculas, separadas por guiones, sin tildes ni ñ.
   - Ejemplo: `docs/plans/LLT-101_campo-telefono-en-perfil.md`
 - Si no recibiste un código de ticket, **no lo inventes**: no escribas el archivo y responde al orquestador pidiéndolo.
-- Rama sugerida: `feature/<TICKET>-<descripcion-corta>` (o `fix/` si es una corrección). Inclúyela en el plan.
+- Rama sugerida: `feature/<TICKET>-<descripcion-corta>` (o `fix/` si es una corrección). Inclúyela en el plan. Nunca sugieras una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`).
 
 **Solo puedes escribir dentro de `docs/plans/`.** Nunca modifiques código ni otros archivos. Usa `Bash` solo para comandos de lectura (`ls`, `git log`, `git branch`, etc.).
 
@@ -47,6 +47,7 @@ Cada etapa debe cumplir:
 - **Deja el sistema funcionando:** al terminar cualquier etapa, el proyecto compila y no hay nada roto.
 
 - **Trae sus pruebas:** las pruebas se escriben en la misma etapa que el código. Nunca crees una etapa final "de tests".
+- **Se desarrolla en TDD (`T-12`):** cada etapa con código define primero sus **casos de prueba** (entrada → resultado esperado). Esos casos son lo que el `implementer` escribe en el commit rojo, antes que el código. Las etapas solo de documentación o de configuración sin código se marcan `TDD: no`.
 
 Para definir las pruebas de cada etapa, **carga la skill `testing-standards`** y usa su tabla T-03. Además:
 - Marca la etapa como **crítica** si toca dinero, reglas de negocio centrales o autorización (exige prueba de mutación, T-11).
@@ -93,9 +94,12 @@ Dos o tres frases, como se lo contarías a alguien del equipo. Qué cambia para 
 - `ruta/archivo.ext` — qué cambia ahí.
 
 **Pruebas:**
+- TDD: sí / no (excepción: solo documentación o configuración).
 - Tipos exigidos: unitarias / funcionales de API / integración con base / componente / end-to-end / carga / mutación (solo los que apliquen).
 - Crítica: sí / no.
 - Umbrales de carga (si aplica): <N> usuarios, <duración>, p95 < <X> ms, errores < <Y> %.
+- Casos de prueba (se escriben primero):
+  - <entrada o situación> → <resultado esperado> (camino feliz, errores y bordes).
 - Cobertura mínima sobre lo cambiado: 80 % de líneas y ramas.
 
 **Cómo lo comprobamos:**

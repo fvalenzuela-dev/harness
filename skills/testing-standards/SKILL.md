@@ -1,6 +1,6 @@
 ---
 name: testing-standards
-description: Reglas de pruebas obligatorias del harness: cobertura mínima del 80 % sobre el código nuevo o modificado, tipo de prueba según el cambio (unitarias, integración, funcionales, end-to-end, carga, mutación) y calidad de las pruebas (aserciones reales, determinismo, regresión). Cargar SIEMPRE antes de escribir, planificar o revisar pruebas. La usan el planner, el implementer y el test-reviewer.
+description: Reglas de pruebas obligatorias del harness: TDD estricto (las pruebas se escriben primero y fallan por la razón correcta), cobertura mínima del 80 % sobre el código nuevo o modificado, tipo de prueba según el cambio (unitarias, integración, funcionales, end-to-end, carga, mutación) y calidad de las pruebas (aserciones reales, determinismo, regresión). Cargar SIEMPRE antes de escribir, planificar o revisar pruebas. La usan el planner, el implementer y el test-reviewer.
 ---
 
 # Reglas de pruebas
@@ -8,7 +8,7 @@ description: Reglas de pruebas obligatorias del harness: cobertura mínima del 8
 El objetivo no es llegar a un número, sino tener **pruebas que fallen cuando el código está mal**. La cobertura es el piso; la calidad es lo que importa.
 
 - El **planner** define qué tipos de prueba necesita cada etapa.
-- El **implementer** escribe las pruebas **en la misma etapa** que el código, nunca en una etapa aparte "de tests".
+- El **implementer** escribe las pruebas **en la misma etapa** que el código y **antes** que él (TDD, ver `T-12`), nunca en una etapa aparte "de tests".
 - El **test-reviewer** las verifica y cita el identificador (`T-XX`) en cada observación.
 
 Para agregar reglas nuevas, ver [Cómo agregar una regla](#cómo-agregar-una-regla).
@@ -74,6 +74,8 @@ def test_calculate_total_returns_sum_of_prices():
 | Toca lógica crítica (el plan la marca como crítica) | **Mutación** (ver T-11) | mutmut, Stryker, PIT, Stryker.NET |
 
 Una etapa puede requerir varios tipos a la vez.
+
+> `T-12` (TDD estricto) aplica a todas las filas salvo **Mutación**, porque `T-11` mide sobre pruebas que ya existen. En los demás tipos, la prueba se escribe primero y debe fallar antes de escribir el código.
 
 ## T-04 · Camino feliz, errores y bordes
 
@@ -142,12 +144,69 @@ Se exigen cuando el plan marca la etapa como **crítica** (cálculos de dinero, 
 - La herramienta introduce pequeños errores en el código ("mutantes") y verifica que alguna prueba falle. Es la mejor forma de medir si las pruebas realmente protegen.
 - Puntaje mínimo de mutación: **70 %** sobre los archivos de la etapa.
 - Se ejecuta solo sobre los archivos modificados, para que sea rápido.
+- **Runner solo con pruebas unitarias:** la mutación se mide con las pruebas unitarias del código cambiado; las end-to-end, de integración con git real o con `subprocess` quedan fuera del runner (por ruta de archivo o marcador). Cada mutante corre el runner completo y las pruebas lentas lo hacen pasar de décimas a segundos.
+- **Nunca sobre el archivo real del repo:** la mutación se ejecuta sobre una **copia en el scratchpad** (por ejemplo `git archive HEAD | tar -x -C <scratchpad>/mut`). Herramientas como `mutmut` 2.x modifican el archivo en su lugar y, si se cortan, lo dejan mutado (y un hook registrado podría ejecutarse mutado). Al terminar no deben quedar `*.bak`, `mutmut_config.py`, procesos ni cambios en el árbol de trabajo.
+- **Sin esperas en segundo plano que se encuentren a sí mismas:** no se dejan bucles como `until ! pgrep -f "mutmut run"; do …`, porque `pgrep -f` encuentra el propio bucle y nunca termina. Se espera con el comando en primer plano o con el aviso de finalización de la herramienta.
+- **Omisión permitida:** si el plan indica que una etapa no es crítica, la mutación puede omitirse (por ejemplo, etapas que solo cambian textos).
+
+## T-12 · TDD estricto: prueba primero, que falle por la razón correcta
+
+Todo código nuevo o modificado se desarrolla en ciclo **🔴 rojo → 🟢 verde → 🔵 refactor**:
+- 🔴 **Rojo:** se escriben solo las pruebas, se ejecutan y se confirma que fallan por la razón correcta.
+- 🟢 **Verde:** se escribe el código mínimo que hace pasar las pruebas; toda la suite queda en verde.
+- 🔵 **Refactor (opcional):** se mejora el código sin cambiar su comportamiento; la suite sigue en verde.
+
+### Razón correcta del rojo
+
+| Cuenta como rojo válido | No cuenta |
+|---|---|
+| Un fallo de aserción (`assert total == 30` y el resultado es otro) | Un error de sintaxis (`SyntaxError`) en la prueba o en el código |
+| Un `ImportError` (incluye `ModuleNotFoundError`), `AttributeError` o `NameError` que nombre **exactamente** el módulo, función o símbolo que la etapa va a crear (por ejemplo `AttributeError: module 'pricing' has no attribute 'calculate_total'`) | Un error de fixture, de dependencias o de entorno (fixture rota, paquete no instalado, base de datos inaccesible) |
+| Un `TypeError` o error de firma que nombre **exactamente** el parámetro o la firma que la etapa cambia (por ejemplo `unexpected keyword argument 'tax'`) | Que fallen pruebas que ya existían y **no se tocaron** |
+| En lenguajes compilados o tipados, el error de compilación o de tipos que nombra **exactamente** el símbolo nuevo: TS `TS2305` / `Cannot find name`, Java `cannot find symbol`, Go `undefined: X`, C# `CS0103` / `CS0117` | Cualquier otro error de compilación |
+
+- **Todas** las pruebas nuevas deben fallar en el rojo, salvo las de caracterización (ver Casos especiales). Una prueba existente que se **modifica** en el commit rojo porque cambia el comportamiento cuenta como nueva y debe fallar por una razón válida de la tabla.
+- Pruebas parametrizadas: se cuenta cada caso (cada id de pytest, cada `it.each`, cada `[Theory]` con `InlineData`); los casos que pasen se justifican como caracterización.
+- Un error de recolección o de compilación detiene toda la suite: para ver el resultado de cada prueba, ejecutar solo los archivos nuevos o, en pytest, usar `--continue-on-collection-errors`.
+- Sugerencia: cuando se agregan funciones a un módulo existente, preferir `import modulo` y llamar `modulo.funcion(...)`, para que cada prueba falle por separado en vez de romper todo el archivo con un `ImportError`.
+
+### Evidencia en commits
+
+El orden rojo → verde queda demostrado en el historial, con un ámbito por etapa `<TICKET>-E<N>` (así los revisores encuentran los commits con `git log --grep`):
+
+| Fase | Mensaje | Contenido |
+|---|---|---|
+| 🔴 Rojo | `test(<TICKET>-E<N>): 🔴 <descripción>` | Solo pruebas (y datos o fixtures de prueba) |
+| 🟢 Verde | `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug) | El código mínimo que hace pasar las pruebas |
+| 🔵 Refactor (opcional) | `refactor(<TICKET>-E<N>): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
+| Excepción (sin código) | `docs(<TICKET>-E<N>): <descripción>` o `chore(<TICKET>-E<N>): <descripción>` | Documentación o configuración |
+| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
+
+- Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
+- Está **prohibido** `--amend`, `rebase` y `push --force` sobre estos commits: borrarían la prueba de que hubo rojo.
+  - Esto incluye el commit rojo **antes de cerrarlo** y sin publicar: un `--amend` del rojo también está prohibido. Si el rojo está mal (por ejemplo, falla por una razón inválida), se corrige con un **commit nuevo** de pruebas encima, no reescribiéndolo.
+- Cuenta como "solo pruebas": archivos de prueba (`tests/`, `test/`, `__tests__/`, `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*`, `conftest.py` en cualquier ruta), fixtures y datos de prueba, la configuración que solo usan las pruebas (`pytest.ini`, configuración de coverage o de mutmut, `jest.config.*` y similares) y dependencias de desarrollo que solo usan las pruebas.
+
+### Casos especiales
+
+- **Correcciones tras un rechazo:** la descripción de **toda** corrección, también la de forma, empieza por `revisión <k>:`. Nunca se reescribe la historia.
+  - Bug: primero un commit rojo con la prueba y luego el verde.
+  - Prueba faltante sobre comportamiento que **ya funciona** (cobertura, bordes): un commit `test(<TICKET>-E<N>): revisión <k>: <descripción>` **sin** 🔴, porque no puede haber rojo. El `implementer` la justifica como prueba de caracterización y el `test-reviewer` comprueba que pasa y, si puede, que falla al mutar la línea que cubre.
+  - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.
+  - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
+- **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
+- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después. Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
+
+### Cómo se verifica
+
+El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo solo contiene pruebas y que cada prueba nueva falla por una razón válida; el procedimiento está en `agents/test-reviewer.md`.
 
 ---
 
 ## Cómo agregar una regla
 
-1. Asigna el siguiente identificador libre (`T-12`, `T-13`, …). **Nunca** reutilices ni renumeres identificadores existentes.
+1. Asigna el siguiente identificador libre (`T-13`, `T-14`, …). **Nunca** reutilices ni renumeres identificadores existentes.
 2. Usa esta estructura:
 
 ````markdown
