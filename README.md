@@ -49,7 +49,7 @@ harness/
 
 El harness bloquea, mediante hooks, el acceso de los agentes a archivos con secretos (`.env`, `web.config`, llaves, credenciales…) y a cualquier base de datos que no sea SQLite local. Detalle en [AGENTS.md → Reglas de seguridad](./AGENTS.md#reglas-de-seguridad-obligatorias-aplicadas-por-hooks).
 
-La regla `S-04` impide que los agentes hagan merge hacia una rama protegida (`main`, `master`, `develop` y `qa` por defecto): bloquea el merge, el pull y el push hacia ellas y el merge de PR/MR por CLI, API o MCP. Los agentes sí pueden hacer push de ramas de trabajo y abrir PR/MR. Para cambiar la lista, define `HARNESS_PROTECTED_BRANCHES` (nombres separados por comas; reemplaza la lista por defecto), por ejemplo en `.claude/settings.json`:
+La regla `S-04` impide que los agentes hagan merge hacia una rama protegida (`main`, `master`, `develop` y `qa` por defecto): bloquea el merge y el pull que traigan otra rama hacia ellas (actualizarlas desde su propia copia remota sí se permite), el push hacia ellas y el merge de PR/MR por CLI, API o MCP. Los agentes sí pueden hacer push de ramas de trabajo y abrir PR/MR. Para cambiar la lista, define `HARNESS_PROTECTED_BRANCHES` (nombres separados por comas; reemplaza la lista por defecto), por ejemplo en `.claude/settings.json`:
 
 ```json
 {

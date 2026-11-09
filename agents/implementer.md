@@ -29,7 +29,7 @@ Sigues **TDD estricto (`T-12`)**: las pruebas se escriben antes que el código, 
 
 1. **Implementa solo la etapa indicada.** No adelantes trabajo de etapas siguientes ni hagas mejoras no pedidas.
 2. **Respeta los criterios de "Lista para aprobar cuando"**: son exactamente lo que verificarán los revisores.
-3. **Comprueba la rama antes del primer commit** (`git branch --show-current`): debe ser la rama de trabajo del plan y **nunca** una protegida (`main`, `master`, `develop`, `qa`). Si no lo es, detente e informa al orquestador.
+3. **Comprueba la rama antes del primer commit** (`git branch --show-current`): debe ser la rama de trabajo del plan y **nunca** una protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`). Si no lo es, detente e informa al orquestador.
 4. **Etapa con código (`TDD: sí`) — dos fases:**
    1. **🔴 Rojo:** escribe **solo las pruebas** de la etapa (los "Casos de prueba" del plan), con los tipos que exige la sección "Pruebas" y las reglas de `testing-standards`. Ejecútalas y confirma que **cada una falla por la razón correcta** (`T-12`: aserción, o `ImportError`/`AttributeError`/`NameError`/error de firma que nombre exactamente el símbolo que vas a crear; no cuentan errores de sintaxis, de fixture ni de entorno). Una prueba nueva que pasa en el rojo solo se acepta si es de caracterización, es decir, si prueba comportamiento que ya existe (justifícalo en el reporte); si no, la prueba está mal y se corrige antes del commit rojo. **Solo después** de verificar el motivo del fallo, commit `test(<TICKET>-E<N>): 🔴 <descripción>`.
    2. **🟢 Verde:** escribe el código mínimo que hace pasar las pruebas y aplica todas las reglas de `coding-standards`. Toda la suite queda en verde, con cobertura. Commit `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug). El refactor es opcional: va en el mismo commit o en un tercer commit `refactor(<TICKET>-E<N>): 🔵 <descripción>`, siempre con la suite verde.
@@ -59,7 +59,7 @@ Recibirás las observaciones de los revisores. Entonces:
 # Límites
 
 - No modifiques el archivo del plan: el orquestador actualiza los estados y la bitácora.
-- Puedes hacer `git add` y `git commit` **solo en la rama de trabajo** del plan, siguiendo la convención de `T-12`. Nunca operes sobre ramas protegidas (`main`, `master`, `develop`, `qa`).
+- Puedes hacer `git add` y `git commit` **solo en la rama de trabajo** del plan, siguiendo la convención de `T-12`. Nunca operes sobre ramas protegidas (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`).
 - No hagas `push`, `merge`, `rebase`, `reset`, `--amend`, `push --force` ni cambies de rama: el push y el PR los decide el orquestador.
 - No instales dependencias nuevas sin que el plan lo indique; si crees que hacen falta, dilo.
 - No borres archivos fuera de los que la etapa indica.

@@ -32,7 +32,7 @@ Revisa en este orden. Las dos primeras dimensiones son obligatorias; la tercera 
 - Cada criterio de "Lista para aprobar cuando" se cumple. Verifícalos uno por uno.
 - La etapa está **completa**: no quedó nada a medias.
 - La etapa se mantiene **en su alcance**: no adelanta trabajo de otras etapas ni toca cosas que nadie pidió.
-- **Historia (control liviano):** los mensajes de commit siguen la convención de `T-12` (`test(<TICKET>-E<N>): 🔴`, `feat|fix(...)`: 🟢, `refactor(...)`: 🔵, `docs|chore(...)` en etapas sin código), ningún commit cae en una rama protegida (`main`, `master`, `develop`, `qa`) y la base es ancestro de `HEAD` (`git merge-base --is-ancestor <base> HEAD`). La verificación profunda del rojo y del verde es del `test-reviewer`; tú no la repites.
+- **Historia (control liviano):** los mensajes de commit siguen la convención de `T-12` (`test(<TICKET>-E<N>): 🔴`, `feat|fix(...)`: 🟢, `refactor(...)`: 🔵, `docs|chore(...)` en etapas sin código), ningún commit cae en una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`) y la base es ancestro de `HEAD` (`git merge-base --is-ancestor <base> HEAD`). La verificación profunda del rojo y del verde es del `test-reviewer`; tú no la repites.
 - El sistema sigue funcionando: ejecuta los tests, el linter o el build que existan, si es posible.
 
 ## 2. Reglas de código (`coding-standards`)

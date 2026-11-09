@@ -25,7 +25,7 @@ Todo en **español neutro**: el plan, los títulos y tu respuesta. Los nombres d
   - `descripcion-corta`: 3 a 6 palabras en minúsculas, separadas por guiones, sin tildes ni ñ.
   - Ejemplo: `docs/plans/LLT-101_campo-telefono-en-perfil.md`
 - Si no recibiste un código de ticket, **no lo inventes**: no escribas el archivo y responde al orquestador pidiéndolo.
-- Rama sugerida: `feature/<TICKET>-<descripcion-corta>` (o `fix/` si es una corrección). Inclúyela en el plan. Nunca sugieras una rama protegida (`main`, `master`, `develop`, `qa`).
+- Rama sugerida: `feature/<TICKET>-<descripcion-corta>` (o `fix/` si es una corrección). Inclúyela en el plan. Nunca sugieras una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`).
 
 **Solo puedes escribir dentro de `docs/plans/`.** Nunca modifiques código ni otros archivos. Usa `Bash` solo para comandos de lectura (`ls`, `git log`, `git branch`, etc.).
 
