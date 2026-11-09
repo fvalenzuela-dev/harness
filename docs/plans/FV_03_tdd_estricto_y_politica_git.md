@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `fv_03` (ya creada desde `main` en 0.2.0; equivale a `feature/FV_03-tdd-estricto-y-politica-git`)
 **Fecha:** 2026-11-08
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado (pendiente: push, PR y merge humano)
 
 ## ¿Qué queremos lograr?
 Dos cambios de forma de trabajo. Primero, todo desarrollo con el harness sigue **TDD estricto** (rojo → verde → refactor): las pruebas se escriben antes que el código, fallan por la razón correcta y eso queda demostrado con commits separados que el `test-reviewer` comprueba por su cuenta. Segundo, los agentes ganan autonomía con git (ramas, commits, push de ramas de trabajo, PR/MR) pero **nunca** pueden hacer merge hacia una rama protegida. Eso lo hace cumplir un hook nuevo (`S-04`), no la buena voluntad del modelo.
@@ -593,7 +593,7 @@ Nota: la línea `sys.exit(main())` del bloque `__main__` se ejecuta en las prueb
 - Ningún archivo de código cambió; hay un único commit `docs(FV_03-E13): …`.
 
 ### Etapa 14 — Publicar la versión 0.3.0
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada (2.ª vuelta)
 **Depende de:** etapas 1 a 13 aprobadas.
 
 **Qué vamos a hacer:** subimos la versión a `0.3.0` (funcionalidad nueva → MENOR) y registramos todo en el CHANGELOG.
@@ -675,3 +675,6 @@ Nota: la línea `sys.exit(main())` del bloque `__main__` se ejecuta en las prueb
 - **2026-11-08 · Etapa 13 — revisión 1 rechazada** (reviewer 0.85; rechazo 1). Commit `6092dad`. ~90 payloads reales contra el hook. Bloqueantes: (1) la fila `S-04` dice que en una protegida se bloquean `git pull` y `git reset` con modo sin matices, pero se permiten desde la copia remota propia (`git pull`, `git merge origin/main`, `reset --hard origin/main`, `reset --soft HEAD~1`); (2) falta el límite `git reset <ref>` sin modo (mueve `main` y no se bloquea). Decisión del orquestador sobre la duda del menor (h) de E7: el `--amend` del rojo queda **prohibido sin excepción** (coherente con `implementer.md` y con la práctica de las etapas 8 a 11.1).
 - **2026-11-08 · Etapa 13 ✅ Aprobada** (2.ª vuelta) — reviewer 0.88. Commits: `6092dad`, `b2eab18` (revisión 1). Solo `.md`; suite 1793 en verde. ~45 payloads reales confirman lo documentado: fila `S-04` con lo permitido en una protegida, límite de `git reset <ref>` sin modo, flags combinados, `update-ref --stdin`, `branch -d main`, flujo triangular, `pull origin main:main`, excepción "sin repo o sin git". Resueltos los menores de E4 (b)–(g), E2 (d) y E7 (h) (`--amend` prohibido sin excepción). Menores: (a) en la fila `S-04`, escribir `'@{u}'` con comillas (sin comillas se bloquea; ya figura en "Bloqueos de más aceptados"); (b) `git update-ref --stdin < /dev/null` sí se bloquea (fail-closed), matiz sin impacto.
 - **2026-11-08 · Etapa 12 ✅ Aprobada** — verificación manual hecha por el usuario con `claude --plugin-dir` en un repo desechable. Resultado informado por el usuario: "todo bien", es decir, los pasos 3 a 9 se comportaron como indica el plan: merge en `main`, push `feature/x:main`, `gh pr merge 1`, `git -C work merge` y merge en `release/1` con `HARNESS_PROTECTED_BRANCHES=release/*` bloqueados; merge de `main` en `feature/x`, push de `feature/x`, `git pull` en `main` y merge en `main` con la variable configurada permitidos. No se registró el detalle paso a paso.
+- **2026-11-08 · Etapa 14 — revisión 1 rechazada** (reviewer 0.80; rechazo 1). Commit `c09e824`. Bloqueante: el CHANGELOG omite que `S-04` bloquea `git commit`/`revert`/`am` en una protegida y mover el puntero de una protegida desde cualquier rama (el cambio que más afecta a quien actualiza). Menor: indicar que `HARNESS_PROTECTED_BRANCHES` reemplaza la lista y admite patrones, y que el hook falla cerrado.
+- **2026-11-08 · Etapa 14 ✅ Aprobada** (2.ª vuelta) — reviewer 0.92. Commits: `c09e824`, `566c69c` (revisión 1). `plugin.json` en 0.3.0; CHANGELOG `[0.3.0]` completo sobre `S-04`. Menores: (a) la viñeta de `HARNESS_PROTECTED_BRANCHES` omite que el valor vacío vuelve a la lista por defecto y la excepción al fallo cerrado; el fallo cerrado encaja mejor en la viñeta de `S-04`; (b) la lista de atajos de puntero se resume con "etc.".
+- **2026-11-08 · Plan completado.** Todas las etapas aprobadas. Pendiente: push de `fv_03` y PR (con confirmación del usuario) y merge a `main` por una persona.
