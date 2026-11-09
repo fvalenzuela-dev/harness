@@ -49,6 +49,18 @@ harness/
 
 El harness bloquea, mediante hooks, el acceso de los agentes a archivos con secretos (`.env`, `web.config`, llaves, credenciales…) y a cualquier base de datos que no sea SQLite local. Detalle en [AGENTS.md → Reglas de seguridad](./AGENTS.md#reglas-de-seguridad-obligatorias-aplicadas-por-hooks).
 
+La regla `S-04` impide que los agentes hagan merge hacia una rama protegida (`main`, `master`, `develop` y `qa` por defecto): bloquea el merge, el pull y el push hacia ellas y el merge de PR/MR por CLI, API o MCP. Los agentes sí pueden hacer push de ramas de trabajo y abrir PR/MR. Para cambiar la lista, define `HARNESS_PROTECTED_BRANCHES` (nombres separados por comas; reemplaza la lista por defecto), por ejemplo en `.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "HARNESS_PROTECTED_BRANCHES": "main,develop,release/*"
+  }
+}
+```
+
+`S-04` es una red contra accidentes, no una barrera contra evasiones: se recomienda activar también la protección de ramas en GitHub o GitLab. Límites conocidos en [AGENTS.md](./AGENTS.md).
+
 Requisito: `python3` (3.9 o superior) disponible en el `PATH`.
 
 ## Instalación
@@ -114,7 +126,7 @@ Claude Code solo detecta una actualización si cambia el campo `version` de `.cl
 
 1. Subir `version` en `.claude-plugin/plugin.json` siguiendo [SemVer](https://semver.org/lang/es/): PARCHE para correcciones, MENOR para funcionalidad nueva, MAYOR para cambios incompatibles. El hook solo acepta el formato `MAYOR.MENOR.PARCHE` con enteros (sin pre-releases como `1.0.0-beta`).
 2. Registrar el cambio en [CHANGELOG.md](./CHANGELOG.md): pasar lo de `[Sin publicar]` a una sección `[X.Y.Z] - AAAA-MM-DD`.
-3. Hacer merge a `main`.
+3. Una persona hace el merge del PR a `main` (los agentes pueden abrir el PR, pero no mergear).
 
 ### Pruebas (para quien mantiene el harness)
 
@@ -141,6 +153,9 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 - [ ] Prueba de punta a punta con un ticket de ejemplo
 - [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner)
 - [ ] Documentar convenciones de contribución
+- [x] TDD estricto (`T-12`) y política de git: hook `S-04` de ramas protegidas (FV_03)
+- [ ] (futuro) Pulir `S-04`: textos de los mensajes de bloqueo (invocación no resuelta, "ninguno" por "no configurado", "auto-merge" vs. "merge automático"), tono usted/tú unificado entre los hooks y ampliar el detector de inglés de las pruebas
+- [ ] (futuro) Cuenta o token de los agentes sin permiso de merge en el servidor (defensa en profundidad para `S-04`)
 - [ ] (futuro) hook que exija tocar una prueba antes de editar código — descartado por ahora por frágil
 
 ## Contribuir

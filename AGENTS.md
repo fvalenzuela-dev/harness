@@ -59,12 +59,35 @@ Estas reglas no dependen de que el agente "se porte bien": las hace cumplir el h
 | **S-01** | Ningún agente puede leer, buscar, editar ni ejecutar comandos sobre archivos que puedan contener secretos: `.env*` (salvo `.env.example`, `.sample`, `.template`, `.dist`), `web.config`, `app.config`, `appsettings*.json`, `local.settings.json`, `application*.properties/yml`, `secrets.*`, `credentials*`, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.git-credentials`, llaves y certificados (`*.pem`, `*.key`, `*.pfx`, `id_rsa`…), `*.tfvars`, `*.tfstate`, y carpetas como `.ssh/`, `.aws/`, `.kube/`, `secrets/` | [`protect_secrets.py`](./hooks/scripts/protect_secrets.py) |
 | **S-02** | Prohibido volcar las variables de entorno (`printenv`, `env` sin argumentos, `export -p`) | [`protect_secrets.py`](./hooks/scripts/protect_secrets.py) |
 | **S-03** | Prohibido acceder a bases de datos con credenciales o remotas: clientes (`psql`, `mysql`, `mongosh`, `sqlcmd`, `redis-cli`, `bq`…), cadenas de conexión (`postgresql://`, `jdbc:`…, `Server=…;Password=`), CLIs de nube (`aws rds`, `gcloud sql`, `az sql`…) y herramientas MCP de bases de datos. **Solo se permite SQLite local.** Excepción: las bases **temporales** que levantan las pruebas de integración con **Testcontainers** (locales, desechables y con credenciales de prueba), siempre a través de la suite de pruebas y nunca con un cliente directo | [`block_remote_databases.py`](./hooks/scripts/block_remote_databases.py) |
+| **S-04** | Ningún agente mergea hacia una rama protegida. Por defecto son `main`, `master`, `develop` y `qa`; la variable de entorno `HARNESS_PROTECTED_BRANCHES` (nombres separados por comas, admite patrones como `release/*`) **reemplaza** esa lista, y si viene vacía se usa la lista por defecto. Estando en una rama protegida se bloquean `git merge`, `git pull`, `git rebase <otra-rama>`, `git cherry-pick`, `git reset` con modo y `git commit`/`revert`/`am`. Desde cualquier rama se bloquea mover el puntero de una protegida (`git branch -f`, `branch -m`, `checkout -B`, `switch -C`, `update-ref`, `fetch origin x:main`) y hacer `git push` hacia una protegida (también `--all`, `--mirror`, `+main`, `:main` y los push options de auto-merge). Se bloquea siempre, sin mirar la rama destino, el merge y el auto-merge de PR/MR por CLI (`gh pr merge`, `glab mr merge`, `az repos pr update --auto-complete`), por API (endpoints `/merge`) y por herramientas MCP cuyo nombre contenga `merge`. Si el hook no puede determinar la rama actual, falla cerrado. Se permiten el push de ramas de trabajo y crear PR/MR. Es una red contra accidentes, no una barrera contra evasiones deliberadas (ver los límites conocidos) | [`protect_git_branches.py`](./hooks/scripts/protect_git_branches.py) |
 
 Para ampliar la lista, agrega el patrón en el script correspondiente y documéntalo en esta tabla.
 
 **Límites conocidos** (los hooks son una barrera fuerte, no perfecta):
 - Una búsqueda amplia con `Grep` sobre una carpeta podría incluir un `.env` si no está en `.gitignore`. Complemento recomendado en cada proyecto: reglas `deny` en `.claude/settings.json` (por ejemplo `Read(**/.env*)`).
 - Un script del proyecto que se conecte por su cuenta a una base (por ejemplo, ejecutando la aplicación) no se puede detectar desde el comando.
+
+**Límites conocidos de `S-04`.** `S-04` lee el texto del comando de shell; no ejecuta ni interpreta la shell. Detecta las formas naturales en que un agente haría un merge, push o pull (comandos directos, con `-C`, con `cd … &&`, tuberías y redirecciones comunes, `gh pr merge`, MCP). **La defensa fuerte es activar la protección de ramas en el servidor** (GitHub o GitLab: exigir PR y revisión, y prohibir el push directo a las protegidas). Se recomienda hacerlo siempre, y que los agentes usen una cuenta o token sin permiso de merge.
+
+- **Evasiones (no se detectan):**
+  - Palabra `git` armada dinámicamente (`$GIT`, `${x}t`, también dentro de `bash -c '…'`) y construcciones rebuscadas como `eval` o `env -S`.
+  - Scripts o Makefiles del proyecto que hagan merge por dentro, y scripts externos.
+  - Alias de git en la configuración (`git config alias.m merge`) y alias o funciones de la shell de la persona (Claude Code usa su shell, por ejemplo zsh).
+  - `CDPATH` y `git -C enlace/..` (el hook normaliza la ruta de forma lógica, no física).
+- **Bloqueos de más aceptados** (falsos positivos; se prefiere fallar cerrado). El mensaje de bloqueo dice cómo reescribir el comando:
+  - Comandos de varias líneas, asignaciones previas (`GIT_EDITOR=true git rebase --continue`), `@{u}` sin comillas y heredoc sin comillas (`<<EOF`): el hook no puede leer esa llamada a git y la bloquea aunque la rama sea de trabajo.
+  - `git commit -F - <<'EOF'` y `gh issue create --body "…git merge…"` (texto que menciona git en un comando que no crea el mensaje con `-m`/`--body` de un PR).
+  - `git checkout -B main origin/main`, `switch -C` y `branch -f main origin/main`: equivalen a un `reset --hard` al remoto, pero se bloquean.
+  - Una herramienta MCP legítima cuyo nombre contenga `merge` (por ejemplo `mcp__pdf__merge_files`) y un `GET` a un endpoint `/merge`.
+- **Configuraciones no cubiertas:**
+  - `push.default=matching` o `upstream`, que hacen que `git push` o `git push origin feature` terminen en `main`.
+  - Remotos con `/` en el nombre (el upstream se separa por la primera `/`).
+  - `git push origin :` (sin ramas).
+- **Envoltorios:**
+  - `sudo -u usuario gh …` y `nice -n 5 gh pr merge`.
+  - Alias o funciones de `gh` y de git en la shell.
+  - `curl -d @archivo` (el cuerpo de la petición no se lee) y `hub`.
+- **Merge desde la web:** el merge que alguien haga en la interfaz de GitHub o GitLab no pasa por el agente ni por ningún hook.
 
 ## Hooks informativos
 
@@ -139,7 +162,7 @@ Devuelve un resumen con: hallazgos, archivos relevantes (ruta:línea) y dudas ab
 2. **Contrato explícito.** Cada agente documenta qué recibe y qué devuelve.
 3. **Salida resumida.** Los sub-agentes devuelven conclusiones, no volcados de archivos.
 4. **Menor privilegio.** Agentes de análisis no tienen herramientas de escritura.
-5. **Sin efectos externos sin confirmación.** Nada de push, deploy o envíos a servicios externos sin aprobación del usuario.
+5. **Sin efectos externos sin confirmación.** Push de ramas de trabajo y PR/MR permitidos sin confirmación; merge hacia ramas protegidas prohibido (`S-04`); deploy y envíos a servicios externos siguen requiriendo aprobación.
 6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado.
 
 ## Para agentes de IA trabajando en este repo

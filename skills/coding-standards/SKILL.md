@@ -37,6 +37,9 @@ def calculate_total(unit_price, quantity): ...
 |---|---|---|
 | **Backend** (respuestas de API, errores, logs, excepciones) | Inglés | Claro y técnico |
 | **Frontend** (textos visibles en la interfaz) | Español neutro | Formal (usar "usted" o formas impersonales) |
+| **Mensajes de hooks del harness** (texto de bloqueo que devuelve un hook) | Español neutro | Claro y directo; dice qué se bloqueó y cómo reescribir la acción |
+
+Los mensajes de los hooks del harness no son "backend": los lee el agente y se muestran a la persona en Claude Code, por eso se tratan como mensajes al usuario y van en español neutro.
 
 ```ts
 // Frontend — Mal

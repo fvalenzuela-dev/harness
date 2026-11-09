@@ -144,6 +144,10 @@ Se exigen cuando el plan marca la etapa como **crítica** (cálculos de dinero, 
 - La herramienta introduce pequeños errores en el código ("mutantes") y verifica que alguna prueba falle. Es la mejor forma de medir si las pruebas realmente protegen.
 - Puntaje mínimo de mutación: **70 %** sobre los archivos de la etapa.
 - Se ejecuta solo sobre los archivos modificados, para que sea rápido.
+- **Runner solo con pruebas unitarias:** la mutación se mide con las pruebas unitarias del código cambiado; las end-to-end, de integración con git real o con `subprocess` quedan fuera del runner (por ruta de archivo o marcador). Cada mutante corre el runner completo y las pruebas lentas lo hacen pasar de décimas a segundos.
+- **Nunca sobre el archivo real del repo:** la mutación se ejecuta sobre una **copia en el scratchpad** (por ejemplo `git archive HEAD | tar -x -C <scratchpad>/mut`). Herramientas como `mutmut` 2.x modifican el archivo en su lugar y, si se cortan, lo dejan mutado (y un hook registrado podría ejecutarse mutado). Al terminar no deben quedar `*.bak`, `mutmut_config.py`, procesos ni cambios en el árbol de trabajo.
+- **Sin esperas en segundo plano que se encuentren a sí mismas:** no se dejan bucles como `until ! pgrep -f "mutmut run"; do …`, porque `pgrep -f` encuentra el propio bucle y nunca termina. Se espera con el comando en primer plano o con el aviso de finalización de la herramienta.
+- **Omisión permitida:** si el plan indica que una etapa no es crítica, la mutación puede omitirse (por ejemplo, etapas que solo cambian textos).
 
 ## T-12 · TDD estricto: prueba primero, que falle por la razón correcta
 
@@ -180,6 +184,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 
 - Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
 - Está **prohibido** `--amend`, `rebase` y `push --force` sobre estos commits: borrarían la prueba de que hubo rojo.
+  - Esto incluye el commit rojo **antes de cerrarlo** y sin publicar: un `--amend` del rojo también está prohibido. Si el rojo está mal (por ejemplo, falla por una razón inválida), se corrige con un **commit nuevo** de pruebas encima, no reescribiéndolo.
 - Cuenta como "solo pruebas": archivos de prueba (`tests/`, `test/`, `__tests__/`, `test_*.py`, `*_test.*`, `*.test.*`, `*.spec.*`, `conftest.py` en cualquier ruta), fixtures y datos de prueba, la configuración que solo usan las pruebas (`pytest.ini`, configuración de coverage o de mutmut, `jest.config.*` y similares) y dependencias de desarrollo que solo usan las pruebas.
 
 ### Casos especiales
