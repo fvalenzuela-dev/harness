@@ -366,8 +366,8 @@ def test_merge_block_reason_names_branch_and_explains_what_is_allowed():
 
     assert "main" in reason
     assert "merge" in reason
-    assert "work branch" in reason
-    assert "person" in reason
+    assert "rama de trabajo" in reason
+    assert "persona" in reason
 
 
 def test_pull_block_reason_names_branch_and_explains_what_is_allowed():
@@ -375,24 +375,24 @@ def test_pull_block_reason_names_branch_and_explains_what_is_allowed():
 
     assert "main" in reason
     assert "pull" in reason
-    assert "work branch" in reason
-    assert "person" in reason
+    assert "rama de trabajo" in reason
+    assert "persona" in reason
 
 
 def test_merge_unknown_branch_reason_says_the_branch_is_unknown():
     reason = hook.check_merge(merge("feature"), context(current=hook.UNKNOWN))
 
-    assert "could not be determined" in reason
+    assert "no se pudo determinar" in reason
     assert "merge" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_pull_unknown_branch_reason_says_the_branch_is_unknown():
     reason = hook.check_pull(pull("origin main"), context(current=hook.UNKNOWN))
 
-    assert "could not be determined" in reason
+    assert "no se pudo determinar" in reason
     assert "pull" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_merge_unresolved_reason_asks_for_a_literal_path():
@@ -400,7 +400,7 @@ def test_merge_unresolved_reason_asks_for_a_literal_path():
 
     assert "literal" in reason
     assert "merge" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_pull_unresolved_reason_asks_for_a_literal_path():
@@ -408,7 +408,7 @@ def test_pull_unresolved_reason_asks_for_a_literal_path():
 
     assert "literal" in reason
     assert "pull" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_pull_upstream_reason_mentions_the_upstream_when_it_is_the_cause():
@@ -442,13 +442,13 @@ def test_merge_control_options_are_allowed_even_without_a_valid_upstream(argumen
 def test_pull_upstream_reason_says_when_there_is_no_upstream():
     reason = hook.check_pull(pull(""), context(upstream=None))
 
-    assert "not set" in reason
+    assert "ninguno" in reason
 
 
 def test_pull_upstream_reason_explains_who_merges():
     reason = hook.check_pull(pull(""), context(upstream="origin/develop"))
 
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_remote_copy_of_a_branch_with_a_slash_is_recognised():
@@ -493,13 +493,13 @@ def test_pull_option_value_is_not_read_as_a_branch_while_on_protected_branch(arg
 def test_pull_says_that_the_remote_list_is_unavailable_when_it_is_empty():
     reason = hook.check_pull(pull("origin main"), context(remotes=[]))
 
-    assert "remotes" in reason
-    assert "could not be listed" in reason
-    assert "other than" not in reason
+    assert "remotos" in reason
+    assert "no se pudieron listar" in reason
+    assert "distintos de" not in reason
 
 
 def test_pull_from_an_unknown_remote_keeps_the_protected_message_when_remotes_exist():
     reason = hook.check_pull(pull("fork main"), context())
 
-    assert "other than" in reason
-    assert "could not be listed" not in reason
+    assert "distintos de" in reason
+    assert "no se pudieron listar" not in reason

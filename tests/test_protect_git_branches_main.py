@@ -638,17 +638,17 @@ class TestMainUnresolvedInvocations:
         run_main(bash_payload(command, feature_repo))
 
         err = capsys.readouterr().err
-        assert "one git call per command" in err
+        assert "una llamada a git por comando" in err
         assert "'&&'" in err
         assert "'@{u}'" in err
         assert "<<'EOF'" in err
-        assert "variable assignments" in err
+        assert "asignaciones de variables" in err
 
     def test_a_resolved_block_does_not_carry_the_rewriting_advice(self, main_repo, capsys):
         run_main(bash_payload("git merge feature", main_repo))
 
         err = capsys.readouterr().err
-        assert "one git call per command" not in err
+        assert "una llamada a git por comando" not in err
 
     def test_an_unresolved_call_of_a_harmless_subcommand_is_allowed(self, feature_repo):
         spy = SpyRunner()
@@ -669,7 +669,7 @@ class TestMainUnresolvedInvocations:
         err = capsys.readouterr().err
         assert code == BLOCK_CODE
         assert "S-04" in err
-        assert "one git call per command" in err
+        assert "una llamada a git por comando" in err
         assert spy.calls == []
 
     def test_a_bare_git_call_that_is_resolved_prints_help_and_is_allowed(self, main_repo):
@@ -748,14 +748,14 @@ class TestMainUnexpectedErrors:
         assert code == BLOCK_CODE
         assert err.startswith(BLOCKED_PREFIX)
         assert "S-04" in err
-        assert "could not be analysed" in err
+        assert "no se pudo analizar" in err
 
     def test_a_runner_that_raises_blocks_a_git_command(self, main_repo, capsys):
         code = run_main(bash_payload("git merge x", main_repo), runner=RaisingRunner())
 
         err = capsys.readouterr().err
         assert code == BLOCK_CODE
-        assert "could not be analysed" in err
+        assert "no se pudo analizar" in err
 
     @pytest.mark.parametrize(
         "command", ["ls", "echo lazy", "cat adz.txt", "python3 x.py", "echo mygit", "echo pigh"]
@@ -1067,3 +1067,31 @@ class TestTextValuesOnlyForPullRequestCommands:
         code = run_main(bash_payload(command, feature_repo))
 
         assert code == BLOCK_CODE
+
+
+class TestMessagesAreInSpanish:
+    def test_a_blocked_merge_explains_in_spanish_who_merges(self, main_repo):
+        git(main_repo, "branch", "feature")
+
+        result = run_script(bash_payload("git merge feature", main_repo))
+
+        assert_blocked(result)
+        assert "traería a la rama protegida 'main'" in result.stderr
+        assert "lo realiza una persona" in result.stderr
+        assert "would bring" not in result.stderr
+
+    def test_a_blocked_push_explains_in_spanish_what_is_allowed(self, feature_repo):
+        result = run_script(bash_payload("git push origin main", feature_repo))
+
+        assert_blocked(result)
+        assert "actualizaría la rama protegida 'main'" in result.stderr
+        assert "ramas de trabajo" in result.stderr
+        assert "would update" not in result.stderr
+
+    def test_an_unresolved_command_explains_in_spanish_how_to_rewrite_it(self, main_repo):
+        result = run_script(bash_payload("GIT_EDITOR=true git rebase --continue", main_repo))
+
+        assert_blocked(result)
+        assert "una llamada a git por comando" in result.stderr
+        assert "--body-file" in result.stderr
+        assert "To make the command readable" not in result.stderr

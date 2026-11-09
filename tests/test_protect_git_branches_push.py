@@ -210,9 +210,9 @@ def test_block_reason_names_the_protected_branch():
 def test_block_reason_explains_what_is_allowed_and_who_merges():
     reason = hook.check_push(push("origin main"), context())
 
-    assert "work branches" in reason
+    assert "ramas de trabajo" in reason
     assert "pull request" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_auto_merge_reason_explains_what_is_allowed_and_who_merges():
@@ -222,21 +222,21 @@ def test_auto_merge_reason_explains_what_is_allowed_and_who_merges():
 
     assert "auto-merge" in reason
     assert "pull request" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_unknown_branch_reason_asks_for_an_explicit_branch():
     reason = hook.check_push(push(""), context(current=hook.UNKNOWN))
 
-    assert "explicit" in reason
-    assert "person" in reason
+    assert "explícita" in reason
+    assert "persona" in reason
 
 
 def test_unresolved_reason_asks_for_a_literal_path():
     reason = hook.check_push(push("origin feature", directory=None, unresolved=True), context())
 
     assert "literal" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_mirror_reason_mentions_mirror_and_all():

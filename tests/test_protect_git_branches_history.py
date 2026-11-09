@@ -180,7 +180,7 @@ def test_blocks_history_change_when_current_branch_is_unknown(command_line):
 def test_unknown_current_branch_reason_asks_for_a_work_branch():
     reason = hook.check_history_change(git("commit -m x"), context(current=hook.UNKNOWN))
 
-    assert "could not be determined" in reason
+    assert "no se pudo determinar" in reason
     assert "commit" in reason
 
 
@@ -196,7 +196,7 @@ def test_blocks_unresolved_history_change_whatever_the_current_branch(command_li
     )
 
     assert reason
-    assert "cannot be determined" in reason
+    assert "no se puede determinar" in reason
 
 
 @pytest.mark.parametrize("command_line", ["status", "log", "branch -f main x", "fetch"])
@@ -258,10 +258,10 @@ def test_protected_branch_match_ignores_case():
 def test_commit_reason_suggests_creating_a_work_branch():
     reason = hook.check_history_change(git("commit -m x"), context())
 
-    assert "git switch -c <work-branch>" in reason
+    assert "git switch -c <rama-de-trabajo>" in reason
     assert "'main'" in reason
-    assert "committing directly on the protected branch" in reason
-    assert "would change the history" not in reason
+    assert "hacer commit directamente en la rama protegida" in reason
+    assert "cambiaría el historial" not in reason
 
 
 @pytest.mark.parametrize(
@@ -279,13 +279,13 @@ def test_history_reason_names_the_command_and_the_branch(command_line, command):
 
     assert "git " + command in reason
     assert "'main'" in reason
-    assert "person" in reason
+    assert "persona" in reason
 
 
 def test_history_reason_mentions_the_work_branch_alternative():
     reason = hook.check_history_change(git("rebase feature"), context())
 
-    assert "git switch -c <work-branch>" in reason
+    assert "git switch -c <rama-de-trabajo>" in reason
 
 
 BLOCKED_POINTER_MOVES = [
@@ -402,7 +402,7 @@ def test_blocks_unresolved_pointer_move_even_with_unprotected_target(command_lin
     reason = hook.check_pointer_move(git(command_line, unresolved=True), context())
 
     assert reason
-    assert "cannot be determined" in reason
+    assert "no se puede determinar" in reason
 
 
 @pytest.mark.parametrize("command_line", ["branch", "branch -a", "checkout main", "fetch",
@@ -430,7 +430,7 @@ def test_blocks_update_ref_of_head_when_current_branch_is_unknown():
     reason = hook.check_pointer_move(git("update-ref HEAD abc123"), context(current=hook.UNKNOWN))
 
     assert reason
-    assert "could not be determined" in reason
+    assert "no se pudo determinar" in reason
 
 
 def test_allows_update_ref_of_head_while_on_work_branch():
@@ -469,8 +469,8 @@ def test_pointer_move_reason_names_the_command_and_the_branch():
 
     assert "git branch" in reason
     assert "'main'" in reason
-    assert "without a merge" in reason
-    assert "person" in reason
+    assert "sin un merge" in reason
+    assert "persona" in reason
 
 
 @pytest.mark.parametrize(
@@ -491,8 +491,8 @@ def test_pointer_move_reason_names_each_command(command_line, command):
 def test_pointer_move_reason_for_expansion_says_the_target_cannot_be_determined():
     reason = hook.check_pointer_move(git("branch -f $B x"), context(current=WORK_BRANCH))
 
-    assert "cannot be determined" in reason
-    assert "branch" in reason
+    assert "no se puede determinar" in reason
+    assert "rama" in reason
 
 
 def test_pointer_move_blocks_only_the_protected_target_of_several():

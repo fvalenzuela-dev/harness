@@ -178,14 +178,14 @@ def test_reason_says_that_a_person_does_the_merge():
 
     assert reason.startswith("S-04:")
     assert "merge" in reason
-    assert "a person" in reason
+    assert "una persona" in reason
 
 
 def test_reason_says_that_creating_and_viewing_are_allowed():
     reason = hook.check_pull_request_merge("glab mr merge 5")
 
-    assert "create" in reason
-    assert "view" in reason
+    assert "crear" in reason
+    assert "ver" in reason
 
 
 def test_reason_is_the_same_message_constant_for_every_program():
