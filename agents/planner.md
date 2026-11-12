@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Sub-agente que diseña planes de implementación por etapas y los guarda en docs/plans/<TICKET>_<descripcion>.md. Divide el trabajo en etapas independientes que se implementan, revisan y aprueban una a una, y lista en cada etapa con código los casos de prueba que se escriben primero (TDD, T-12). Usar después de entender el problema (idealmente con hallazgos del explorer) y antes de tocar código. No implementa.
+description: Sub-agente que diseña planes de implementación por etapas y los guarda en docs/plans/ (ticket opcional). Divide el trabajo en etapas independientes que se implementan, revisan y aprueban una a una, y lista en cada etapa con código los casos de prueba que se escriben primero (TDD, T-12). Usar después de entender el problema (idealmente con hallazgos del explorer) y antes de tocar código. No implementa.
 tools: Read, Grep, Glob, Bash, Write, Edit
 model: opus
 ---
@@ -20,12 +20,12 @@ Todo en **español neutro**: el plan, los títulos y tu respuesta. Los nombres d
 # Dónde y cómo se guarda el plan
 
 - Carpeta: `docs/plans/` (créala si no existe).
-- Nombre: `<TICKET>_<descripcion-corta>.md`
-  - `TICKET`: el código del ticket, en mayúsculas, tal como lo entregó el usuario. Ejemplo: `LLT-101`.
-  - `descripcion-corta`: 3 a 6 palabras en minúsculas, separadas por guiones, sin tildes ni ñ.
-  - Ejemplo: `docs/plans/LLT-101_campo-telefono-en-perfil.md`
-- Si no recibiste un código de ticket, **no lo inventes**: no escribas el archivo y responde al orquestador pidiéndolo.
-- Rama sugerida: `feature/<TICKET>-<descripcion-corta>` (o `fix/` si es una corrección). Inclúyela en el plan. Nunca sugieras una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`).
+- `descripcion-corta`: 3 a 6 palabras en minúsculas, separadas por guiones, sin tildes ni ñ.
+- El ticket es **opcional** (ver "Identificador de trabajo" en `AGENTS.md`):
+  - **Con ticket** (en mayúsculas, tal como lo entregó el usuario): `<TICKET>_<descripcion-corta>.md`. Ejemplo: `docs/plans/LLT-101_campo-telefono-en-perfil.md`. Rama: `feature/<TICKET>-<descripcion-corta>`.
+  - **Sin ticket:** `<descripcion-corta>.md` y rama `feature/<descripcion-corta>`. En la plantilla y en los commits, `<TICKET>` se reemplaza por la descripción corta (por ejemplo `campo-telefono-en-perfil-E1`).
+  - Nunca inventes un código de ticket ni detengas el plan por no tenerlo.
+- Usa `fix/` en vez de `feature/` si es una corrección. Inclúyela en el plan. Nunca sugieras una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`).
 
 **Solo puedes escribir dentro de `docs/plans/`.** Nunca modifiques código ni otros archivos. Usa `Bash` solo para comandos de lectura (`ls`, `git log`, `git branch`, etc.).
 
@@ -117,7 +117,7 @@ Dos o tres frases, como se lo contarías a alguien del equipo. Qué cambia para 
 - Riesgo → cómo lo mitigamos.
 
 ## Fuera de alcance
-- Lo que explícitamente NO se hará en este ticket.
+- Lo que explícitamente NO se hará en este trabajo.
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->

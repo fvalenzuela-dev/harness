@@ -4,6 +4,12 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.4.0] - 2026-11-11
+
+### Cambiado
+- El orquestador responde de forma breve: dice qué hizo sin explicar cómo ni por qué, salvo que haga falta para decidir, y amplía solo si se lo piden. Se quitaron las secciones fijas de cierre ("Qué se hizo / Por qué").
+- El ticket es opcional: sin ticket, la descripción corta de la tarea sirve como identificador del plan, la rama y los commits (ver "Identificador de trabajo" en `AGENTS.md`).
+
 ## [0.3.0] - 2026-11-08
 
 ### Agregado
