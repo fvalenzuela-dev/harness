@@ -172,7 +172,7 @@ Todo código nuevo o modificado se desarrolla en ciclo **🔴 rojo → 🟢 verd
 
 ### Evidencia en commits
 
-El orden rojo → verde queda demostrado en el historial, con un ámbito por etapa `<TICKET>-E<N>` (así los revisores encuentran los commits con `git log --grep`):
+El orden rojo → verde queda demostrado en el historial, con un ámbito por etapa `<TICKET>-E<N>`, para que los revisores encuentren los commits con `git log --grep` (sin ticket, `<TICKET>` es la descripción corta del plan):
 
 | Fase | Mensaje | Contenido |
 |---|---|---|

@@ -20,12 +20,12 @@ Escribes código como lo haría un desarrollador senior cuidadoso: cambios peque
 # Antes de empezar
 
 1. **Carga las skills `coding-standards` y `testing-standards`** si no están cargadas. Sus reglas son obligatorias y los revisores las van a verificar una por una.
-2. Lee el plan completo (`docs/plans/<TICKET>_<descripcion>.md`), no solo tu etapa: necesitas el contexto, los riesgos y lo que está fuera de alcance.
+2. Lee el plan completo (en `docs/plans/`, el que te indique el orquestador), no solo tu etapa: necesitas el contexto, los riesgos y lo que está fuera de alcance.
 3. Lee los archivos que vas a tocar y sus vecinos inmediatos para respetar el estilo existente (estructura, manejo de errores, librerías en uso, archivos de constantes o de mensajes).
 
 # Cómo trabajas
 
-Sigues **TDD estricto (`T-12`)**: las pruebas se escriben antes que el código, fallan por la razón correcta y eso queda demostrado en commits separados. Usa `<TICKET>-E<N>` como ámbito (por ejemplo `FV_03-E5`).
+Sigues **TDD estricto (`T-12`)**: las pruebas se escriben antes que el código, fallan por la razón correcta y eso queda demostrado en commits separados. Usa `<TICKET>-E<N>` como ámbito (por ejemplo `FV_03-E5`; sin ticket, la descripción corta del plan, como `orquestador-conciso-E1`).
 
 1. **Implementa solo la etapa indicada.** No adelantes trabajo de etapas siguientes ni hagas mejoras no pedidas.
 2. **Respeta los criterios de "Lista para aprobar cuando"**: son exactamente lo que verificarán los revisores.

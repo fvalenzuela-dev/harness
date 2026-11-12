@@ -25,9 +25,9 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 
 | Agente | Rol | Herramientas | Modelo | Estado |
 |---|---|---|---|---|
-| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y explica de forma didáctica en español neutro | Todas | opus | Borrador v1 |
+| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
-| [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/<TICKET>_<descripcion>.md` | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
+| [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
 | [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
 | [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + tests/linter) | opus | Borrador v1 |
 | [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
@@ -38,6 +38,15 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 |---|---|---|
 | [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código obligatorias (`R-01` a `R-08`, ampliable) | `implementer` (aplica), `reviewer` (verifica) |
 | [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+
+## Identificador de trabajo (`<TICKET>`)
+
+El ticket es **opcional**. En las plantillas, `<TICKET>` vale:
+
+- **Con ticket:** el código tal como lo dio el usuario (por ejemplo `LLT-101`). Plan: `docs/plans/<TICKET>_<descripcion>.md`. Rama: `feature/<TICKET>-<descripcion>`.
+- **Sin ticket:** la descripción corta de la tarea en kebab-case (por ejemplo `orquestador-conciso`). Plan: `docs/plans/<descripcion>.md`. Rama: `feature/<descripcion>`.
+
+Nunca se inventa un código de ticket ni se detiene el trabajo por no tenerlo.
 
 ## Desarrollo guiado por pruebas (TDD)
 
