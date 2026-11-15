@@ -36,7 +36,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 
 | Skill | Propósito | La usan |
 |---|---|---|
-| [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código obligatorias (`R-01` a `R-08`, ampliable) | `implementer` (aplica), `reviewer` (verifica) |
+| [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código y de documentación obligatorias (`R-01` a `R-09`, ampliable) | `implementer` (aplica), `reviewer` (verifica) |
 | [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
 
 ## Identificador de trabajo (`<TICKET>`)
@@ -58,6 +58,10 @@ Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills
 4. Si la etapa se aprueba, el orquestador hace commit del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.
 
 Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`.
+
+## Documentación viva
+
+Todo cambio documentable actualiza `README.md` y `AGENTS.md` en la misma etapa, según la regla `R-09` de [`coding-standards`](./skills/coding-standards/SKILL.md). `AGENTS.md` es la fuente única de instrucciones para agentes de IA; `CLAUDE.md` y `GEMINI.md`, si existen, solo lo referencian.
 
 ## Reglas de seguridad (obligatorias, aplicadas por hooks)
 
@@ -177,11 +181,12 @@ Devuelve un resumen con: hallazgos, archivos relevantes (ruta:línea) y dudas ab
 3. **Salida resumida.** Los sub-agentes devuelven conclusiones, no volcados de archivos.
 4. **Menor privilegio.** Agentes de análisis no tienen herramientas de escritura.
 5. **Sin efectos externos sin confirmación.** Push de ramas de trabajo y PR/MR permitidos sin confirmación; merge hacia ramas protegidas prohibido (`S-04`); deploy y envíos a servicios externos siguen requiriendo aprobación.
-6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado.
+6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado, y todo cambio documentable actualiza `README.md` y `AGENTS.md` (`R-09`).
 
 ## Para agentes de IA trabajando en este repo
 
 - Este repo contiene la **definición** del harness (Markdown, JSON, scripts), no una aplicación.
 - Al crear un componente, respeta la estructura de carpetas descrita en [README.md](./README.md).
 - Al añadir o modificar un agente, actualiza el catálogo de este archivo.
+- Todo cambio documentable actualiza `README.md` y `AGENTS.md` (`R-09`).
 - Idioma de la documentación y los prompts: **español**.

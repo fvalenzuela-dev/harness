@@ -4,6 +4,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Regla `R-09 · Documentación viva` en `coding-standards`: cada cambio deja `README.md` y `AGENTS.md` al día; `AGENTS.md` es la fuente única para agentes de IA.
+
 ## [0.5.0] - 2026-11-15
 
 ### Agregado
