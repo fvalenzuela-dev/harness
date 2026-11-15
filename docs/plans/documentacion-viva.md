@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/documentacion-viva` (ya creada desde `main` 7e3c6c5)
 **Fecha:** 2026-11-15
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado
 
 ## ¿Qué queremos lograr?
 Que cada cambio hecho con el harness deje `README.md` y `AGENTS.md` al día, en la misma etapa del cambio. Aplica en dos ámbitos: los proyectos donde se usa el harness (si los archivos no existen, se crean) y este mismo repo. No agregamos un agente documentador ni un hook: la regla nueva `R-09` vive en `coding-standards` y la reparten los agentes que ya existen (el `planner` la planifica, el `implementer` la aplica y el `reviewer` la verifica).
@@ -69,7 +69,7 @@ Contenido que debe tener `R-09`:
 - Un único commit `docs(documentacion-viva-E1): ...` por iteración; `pytest` sigue verde.
 
 ### Etapa 2 — Los agentes planifican, aplican y verifican `R-09`
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapa 1 (los agentes citan `R-09`).
 
@@ -138,3 +138,9 @@ Contenido que debe tener `R-09`:
   - `AGENTS.md:64,184,191` menciona la regla en tres lugares; las líneas 184 y 191 podrían solo citar `R-09`.
   - `SKILL.md:168` no dice dónde va la línea "sin cambios de documentación"; la etapa 2 la fija en el bloque `**Documentación (R-09):**` del plan, con esa frase literal.
   - `SKILL.md:177-178` las excepciones solo remiten a "No lo es" (redundante, se deja por uniformidad).
+- SHA base de la etapa 2: `ac7d57b`.
+- 2026-11-15 · Menores de la etapa 1 corregidos en `23d9848` (`AGENTS.md` solo cita `R-09` en Convenciones y Para agentes de IA).
+- 2026-11-15 · Etapa 2 aprobada (`68d4d37`): reviewer APROBADA, confianza 0.90. Menores:
+  - `AGENTS.md:39` "planner (define)" podría precisarse, ya que el planner solo cita `R-09` sin cargar la skill.
+  - `agents/planner.md:51-53` líneas en blanco que separan la lista de criterios (formato).
+  - `agents/reviewer.md:3` la `description` no menciona la documentación (el catálogo sí).
