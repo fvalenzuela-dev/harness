@@ -23,7 +23,7 @@ Que cada cambio hecho con el harness deje `README.md` y `AGENTS.md` al día, en 
 ## Etapas
 
 ### Etapa 1 — Regla `R-09 · Documentación viva`
-**Estado:** 🔨 En implementación
+**Estado:** ✅ Aprobada
 
 **Qué vamos a hacer:** agregamos `R-09` a `coding-standards`, con el formato de las demás reglas, y ajustamos la skill para que no hable solo de código. Reflejamos la regla en la documentación del harness (aplicándola desde ya a este mismo cambio).
 
@@ -133,4 +133,8 @@ Contenido que debe tener `R-09`:
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
-- SHA base de la etapa 1: `7e3c6c5`.
+- SHA base de la etapa 1: `23da223` (commit del plan inicial; antes se había anotado `7e3c6c5`).
+- 2026-11-15 · Etapa 1 aprobada (`e9c7cd3`): reviewer APROBADA, confianza 0.88. Menores:
+  - `AGENTS.md:64,184,191` menciona la regla en tres lugares; las líneas 184 y 191 podrían solo citar `R-09`.
+  - `SKILL.md:168` no dice dónde va la línea "sin cambios de documentación"; la etapa 2 la fija en el bloque `**Documentación (R-09):**` del plan, con esa frase literal.
+  - `SKILL.md:177-178` las excepciones solo remiten a "No lo es" (redundante, se deja por uniformidad).
