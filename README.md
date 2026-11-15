@@ -40,6 +40,7 @@ harness/
 │   ├── hooks.json         # Registro de hooks por evento
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
+├── statusline/            # Status line del harness y su instalador
 ├── docs/                  # Decisiones de diseño, diagramas, notas
 ├── AGENTS.md
 └── README.md
@@ -83,6 +84,25 @@ O desde dentro de Claude Code:
 ```
 
 Al abrir Claude Code en cualquier proyecto, el agente principal es el `orchestrator` (lo define el `settings.json` del plugin).
+
+### Status line (opcional)
+
+El harness trae una status line que muestra modelo, carpeta, rama, uso del contexto, gasto de la sesión y los límites de uso de 5 horas y 7 días, con el tiempo que falta para cada reinicio:
+
+```
+✨ Opus │ 📁 harness │ 🌿 main │ 🧠 42% │ 💰 $1.50 │ ⏳ 5h 12% ↻ 2h 10m │ 📅 7d 56% ↻ 3d 4h
+```
+
+Para activarla, ejecutar en Claude Code:
+
+```
+/harness:statusline
+```
+
+- Copia el script a `~/.claude/harness-statusline.sh` y apunta `statusLine` de `~/.claude/settings.json` a esa copia, así una actualización del plugin no rompe la configuración.
+- Si ya hay otra status line, pregunta antes de reemplazarla.
+- Requiere `jq`.
+- Al actualizar el plugin, volver a ejecutar `/harness:statusline` para tomar la versión nueva del script.
 
 ### Actualizar
 
