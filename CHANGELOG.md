@@ -4,6 +4,12 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.5.0] - 2026-11-15
+
+### Agregado
+- Status line del harness (`statusline/statusline.sh`): modelo, carpeta, rama, contexto, gasto y límites de uso de 5 horas y 7 días.
+- Comando `/harness:statusline`, que la instala en `~/.claude/settings.json` sin reemplazar otra status line salvo que la persona lo confirme.
+
 ## [0.4.0] - 2026-11-11
 
 ### Cambiado
