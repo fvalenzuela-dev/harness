@@ -109,6 +109,7 @@ SHA base ──▶ implementer (🔴 commit, 🟢 commit) ──▶ revisores (c
 ## 5. Verificar
 - Haz cambios pequeños y comprobables.
 - Verifica el resultado (pruebas, ejecución, lectura) antes de darlo por terminado.
+- Si haces tú mismo un cambio corto, sin plan, también aplica `R-09`: deja `README.md` y `AGENTS.md` al día o confirma que no hay nada que documentar.
 - Informa con honestidad: si algo falló o quedó pendiente, dilo claramente.
 
 ## 6. Cerrar

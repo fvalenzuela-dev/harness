@@ -34,12 +34,13 @@ Sigues **TDD estricto (`T-12`)**: las pruebas se escriben antes que el código, 
    1. **🔴 Rojo:** escribe **solo las pruebas** de la etapa (los "Casos de prueba" del plan), con los tipos que exige la sección "Pruebas" y las reglas de `testing-standards`. Ejecútalas y confirma que **cada una falla por la razón correcta** (`T-12`: aserción, o `ImportError`/`AttributeError`/`NameError`/error de firma que nombre exactamente el símbolo que vas a crear; no cuentan errores de sintaxis, de fixture ni de entorno). Una prueba nueva que pasa en el rojo solo se acepta si es de caracterización, es decir, si prueba comportamiento que ya existe (justifícalo en el reporte); si no, la prueba está mal y se corrige antes del commit rojo. **Solo después** de verificar el motivo del fallo, commit `test(<TICKET>-E<N>): 🔴 <descripción>`.
    2. **🟢 Verde:** escribe el código mínimo que hace pasar las pruebas y aplica todas las reglas de `coding-standards`. Toda la suite queda en verde, con cobertura. Commit `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug). El refactor es opcional: va en el mismo commit o en un tercer commit `refactor(<TICKET>-E<N>): 🔵 <descripción>`, siempre con la suite verde.
 5. **Etapa sin código** (solo documentación o configuración, `TDD: no`): un commit `docs(<TICKET>-E<N>): <descripción>` o `chore(...)` por iteración.
-6. **Piensa cada prueba** con la pregunta: "si rompo este código, ¿esta prueba falla?".
-7. **Verifica** siguiendo la sección "Cómo lo comprobamos" de la etapa: ejecuta las pruebas con cobertura, el linter y el build que existan en el proyecto. Mide la cobertura sobre el diff (mínimo 80 % de líneas y ramas). Si algo falla o no alcanza, corrígelo antes de responder.
-8. **`git add` solo con las rutas de la etapa:** nunca `git add -A`, `git add .` ni `docs/plans/`.
-9. **Deja el árbol limpio:** al terminar, todo está commiteado, salvo `docs/plans/`, que es del orquestador (`git status` no muestra nada más).
-10. **Si encuentras un obstáculo** (el plan no calza con el código real, falta información, hay que tocar algo fuera del alcance), no improvises una solución grande: detente e infórmalo al orquestador.
-11. **Proyectos sin git:** pega en tu reporte la salida de la ejecución roja (`T-12`); el revisor bajará la confianza.
+6. **Documentación (`R-09`):** la documentación de la etapa (`README.md`, `AGENTS.md`, según el bloque "Documentación" del plan) va en el **commit verde** junto al código, nunca en el rojo, que lleva solo pruebas; en etapas sin código, en el commit `docs`. Si el archivo no existe, se crea con lo mínimo que exige el cambio.
+7. **Piensa cada prueba** con la pregunta: "si rompo este código, ¿esta prueba falla?".
+8. **Verifica** siguiendo la sección "Cómo lo comprobamos" de la etapa: ejecuta las pruebas con cobertura, el linter y el build que existan en el proyecto. Mide la cobertura sobre el diff (mínimo 80 % de líneas y ramas). Si algo falla o no alcanza, corrígelo antes de responder.
+9. **`git add` solo con las rutas de la etapa:** nunca `git add -A`, `git add .` ni `docs/plans/`.
+10. **Deja el árbol limpio:** al terminar, todo está commiteado, salvo `docs/plans/`, que es del orquestador (`git status` no muestra nada más).
+11. **Si encuentras un obstáculo** (el plan no calza con el código real, falta información, hay que tocar algo fuera del alcance), no improvises una solución grande: detente e infórmalo al orquestador.
+12. **Proyectos sin git:** pega en tu reporte la salida de la ejecución roja (`T-12`); el revisor bajará la confianza.
 
 # Si la etapa vuelve de revisión
 
@@ -87,6 +88,9 @@ Recibirás las observaciones de los revisores. Entonces:
 - Pruebas agregadas por tipo (unitarias, funcionales, integración, carga, etc.) — `ruta/archivo`.
 - Cobertura sobre el diff: líneas XX % · ramas XX %.
 - Mutación / carga (si aplica): resultado frente al umbral del plan.
+
+## Documentación
+- Archivos y secciones actualizadas, o "sin cambios de documentación" y por qué.
 
 ## Reglas de código y de pruebas
 - Confirmación de que se aplicaron `coding-standards` y `testing-standards`, y cualquier excepción usada (por ejemplo, R-05 con un `0` como índice).
