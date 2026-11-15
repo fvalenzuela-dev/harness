@@ -109,7 +109,7 @@ def test_a_reset_in_the_past_says_now(tmp_path):
 
 def test_a_reset_under_an_hour_shows_minutes(tmp_path):
     payload = full_payload(str(tmp_path))
-    payload["rate_limits"]["five_hour"]["resets_at"] = int(time.time()) + 25 * 60 + 30
+    payload["rate_limits"]["five_hour"]["resets_at"] = int(time.time()) + 25 * 60 + 50
 
     output = render(payload)
 
