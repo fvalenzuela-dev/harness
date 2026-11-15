@@ -141,6 +141,76 @@ def test_success_message_says_where_it_was_installed(config_dir, source_script):
     assert target_path(config_dir) in message
 
 
+def test_a_symlinked_settings_file_stays_a_link_and_its_target_is_updated(tmp_path, config_dir, source_script):
+    dotfiles = tmp_path / "dotfiles"
+    dotfiles.mkdir()
+    real_settings = dotfiles / "settings.json"
+    real_settings.write_text(json.dumps({"model": "opus"}), encoding="utf-8")
+    link = os.path.join(config_dir, "settings.json")
+    os.symlink(str(real_settings), link)
+
+    exit_code, _ = install_statusline(config_dir, source_script, force=False)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert os.path.islink(link)
+    updated = json.loads(real_settings.read_text(encoding="utf-8"))
+    assert updated["model"] == "opus"
+    assert updated["statusLine"]["command"] == target_path(config_dir)
+
+
+def test_existing_settings_keep_their_permissions(config_dir, source_script):
+    write_settings(config_dir, json.dumps({"model": "opus"}))
+    settings_path = os.path.join(config_dir, "settings.json")
+    os.chmod(settings_path, 0o640)
+
+    install_statusline(config_dir, source_script, force=False)
+
+    assert stat.S_IMODE(os.stat(settings_path).st_mode) == 0o640
+
+
+def test_new_settings_are_readable_by_others(config_dir, source_script):
+    install_statusline(config_dir, source_script, force=False)
+
+    mode = stat.S_IMODE(os.stat(os.path.join(config_dir, "settings.json")).st_mode)
+    assert mode == 0o644
+
+
+def test_a_status_line_without_command_is_described_in_the_conflict(config_dir, source_script):
+    write_settings(config_dir, json.dumps({"statusLine": {"type": "static"}}))
+
+    exit_code, message = install_statusline(config_dir, source_script, force=False)
+
+    assert exit_code == CONFLICT_EXIT_CODE
+    assert "None" not in message
+    assert '"type": "static"' in message
+
+
+def test_the_harness_path_written_with_home_shortcut_is_not_a_conflict(tmp_path, monkeypatch, source_script):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_dir = tmp_path / ".claude"
+    config_dir.mkdir()
+    shortcut = "~/.claude/" + TARGET_SCRIPT_NAME
+    write_settings(str(config_dir), json.dumps({"statusLine": {"type": "command", "command": shortcut}}))
+
+    exit_code, _ = install_statusline(str(config_dir), source_script, force=False)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+
+
+def test_success_message_warns_when_jq_is_missing(config_dir, source_script):
+    _, message = install_statusline(config_dir, source_script, force=False, find_executable=lambda name: None)
+
+    assert "jq" in message
+
+
+def test_success_message_does_not_mention_jq_when_installed(config_dir, source_script):
+    _, message = install_statusline(
+        config_dir, source_script, force=False, find_executable=lambda name: "/usr/bin/" + name
+    )
+
+    assert "jq" not in message
+
+
 def test_main_uses_the_configured_folder_and_the_bundled_script(config_dir):
     output = io.StringIO()
 
