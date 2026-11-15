@@ -13,8 +13,6 @@ Si `${CLAUDE_PLUGIN_ROOT}` no aparece reemplazado por una ruta, busca el `instal
 
 Según el código de salida:
 
-- **0:** quedó instalada. Dilo en una línea.
+- **0:** quedó instalada. Dilo en una línea; si el mensaje avisa que falta `jq`, repite ese aviso.
 - **1:** ya hay otra status line configurada. Muestra cuál y pregunta si se reemplaza. Solo con un sí, vuelve a ejecutar el instalador agregando `--force`.
 - **2:** `settings.json` no se pudo leer. Muestra el mensaje del instalador y no modifiques el archivo por tu cuenta.
-
-Requiere `jq` instalado. Si no está, avísalo.

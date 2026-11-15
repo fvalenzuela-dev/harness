@@ -26,6 +26,8 @@ CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 DEFAULT_CONFIG_DIR_NAME = ".claude"
 HOME_SHORTCUT = "~"
 SETTINGS_TEMP_PREFIX = "settings-"
+NEW_SETTINGS_MODE = 0o644
+JQ_EXECUTABLE = "jq"
 EXECUTABLE_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
 SUCCESS_EXIT_CODE = 0
 CONFLICT_EXIT_CODE = 1
@@ -41,6 +43,10 @@ CONFLICT_MESSAGE = (
 INVALID_SETTINGS_MESSAGE = (
     "No se pudo leer {path} como un objeto JSON. No se modificó nada; "
     "corrija el archivo y vuelva a intentarlo."
+)
+JQ_MISSING_NOTE = (
+    " Atención: no se encontró jq, que la status line necesita; instálelo "
+    "(por ejemplo, brew install jq) para que muestre los datos."
 )
 
 
@@ -59,25 +65,49 @@ def read_settings(settings_path):
 
 
 def write_settings(settings_path, settings):
-    """Write ``settings`` atomically through a temporary file and ``os.replace``."""
-    folder = os.path.dirname(settings_path)
-    descriptor, temp_path = tempfile.mkstemp(prefix=SETTINGS_TEMP_PREFIX, dir=folder)
+    """Write ``settings`` atomically through a temporary file and ``os.replace``.
+
+    A symlinked ``settings.json`` (for example, kept in a dotfiles repository)
+    stays a link: its target is replaced. The file keeps its permissions; a new
+    one gets ``NEW_SETTINGS_MODE`` instead of the private mode of ``mkstemp``.
+    """
+    real_path = os.path.realpath(settings_path)
+    try:
+        mode = stat.S_IMODE(os.stat(real_path).st_mode)
+    except OSError:
+        mode = NEW_SETTINGS_MODE
+    descriptor, temp_path = tempfile.mkstemp(prefix=SETTINGS_TEMP_PREFIX, dir=os.path.dirname(real_path))
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as temp_file:
             json.dump(settings, temp_file, indent=2, ensure_ascii=False)
             temp_file.write("\n")
-        os.replace(temp_path, settings_path)
+        os.chmod(temp_path, mode)
+        os.replace(temp_path, real_path)
     except BaseException:
         if os.path.exists(temp_path):
             os.remove(temp_path)
         raise
 
 
-def install_statusline(config_dir, source_path, force):
+def describe_status_line(current):
+    """Return the configured command, or the whole value as JSON when it has none."""
+    command = current.get(COMMAND_KEY) if isinstance(current, dict) else None
+    if isinstance(command, str):
+        return command
+    return json.dumps(current, ensure_ascii=False)
+
+
+def is_same_path(command, target_path):
+    """Return True when ``command`` names ``target_path``, ``~`` shortcut included."""
+    return os.path.normpath(os.path.expanduser(command)) == os.path.normpath(target_path)
+
+
+def install_statusline(config_dir, source_path, force, find_executable=shutil.which):
     """Install ``source_path`` as the status line of ``config_dir``.
 
     Returns ``(exit_code, message)``. Nothing is written when the settings are
     unreadable or, without ``force``, when another status line is configured.
+    ``find_executable`` is injected so tests decide whether jq is installed.
     """
     settings_path = os.path.join(config_dir, SETTINGS_FILE_NAME)
     target_path = os.path.join(config_dir, TARGET_SCRIPT_NAME)
@@ -86,8 +116,8 @@ def install_statusline(config_dir, source_path, force):
         message = INVALID_SETTINGS_MESSAGE.format(path=settings_path)
         return INVALID_SETTINGS_EXIT_CODE, message
     current = settings.get(STATUS_LINE_KEY)
-    current_command = current.get(COMMAND_KEY) if isinstance(current, dict) else current
-    if current is not None and current_command != target_path and not force:
+    current_command = describe_status_line(current)
+    if current is not None and not is_same_path(current_command, target_path) and not force:
         message = CONFLICT_MESSAGE.format(current=current_command)
         return CONFLICT_EXIT_CODE, message
     os.makedirs(config_dir, exist_ok=True)
@@ -100,6 +130,8 @@ def install_statusline(config_dir, source_path, force):
     }
     write_settings(settings_path, settings)
     message = INSTALLED_MESSAGE.format(target=target_path)
+    if find_executable(JQ_EXECUTABLE) is None:
+        message += JQ_MISSING_NOTE
     return SUCCESS_EXIT_CODE, message
 
 
