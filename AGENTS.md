@@ -181,12 +181,12 @@ Devuelve un resumen con: hallazgos, archivos relevantes (ruta:línea) y dudas ab
 3. **Salida resumida.** Los sub-agentes devuelven conclusiones, no volcados de archivos.
 4. **Menor privilegio.** Agentes de análisis no tienen herramientas de escritura.
 5. **Sin efectos externos sin confirmación.** Push de ramas de trabajo y PR/MR permitidos sin confirmación; merge hacia ramas protegidas prohibido (`S-04`); deploy y envíos a servicios externos siguen requiriendo aprobación.
-6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado, y todo cambio documentable actualiza `README.md` y `AGENTS.md` (`R-09`).
+6. **Registrar aquí.** Todo agente nuevo se añade al catálogo con su estado. Documentación al día: ver `R-09`.
 
 ## Para agentes de IA trabajando en este repo
 
 - Este repo contiene la **definición** del harness (Markdown, JSON, scripts), no una aplicación.
 - Al crear un componente, respeta la estructura de carpetas descrita en [README.md](./README.md).
 - Al añadir o modificar un agente, actualiza el catálogo de este archivo.
-- Todo cambio documentable actualiza `README.md` y `AGENTS.md` (`R-09`).
+- Mantén la documentación al día según `R-09`.
 - Idioma de la documentación y los prompts: **español**.
