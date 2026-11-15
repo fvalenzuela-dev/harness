@@ -49,6 +49,8 @@ Cada etapa debe cumplir:
 - **Trae sus pruebas:** las pruebas se escriben en la misma etapa que el código. Nunca crees una etapa final "de tests".
 - **Se desarrolla en TDD (`T-12`):** cada etapa con código define primero sus **casos de prueba** (entrada → resultado esperado). Esos casos son lo que el `implementer` escribe en el commit rojo, antes que el código. Las etapas solo de documentación o de configuración sin código se marcan `TDD: no`.
 
+- **Deja la documentación al día (`R-09`):** cada etapa lista qué cambia en `README.md` y `AGENTS.md` (archivo y sección, o "se crea") o declara `sin cambios de documentación — <motivo>`, y lo convierte en un criterio de "Lista para aprobar cuando". Cita `R-09` sin copiarla.
+
 Para definir las pruebas de cada etapa, **carga la skill `testing-standards`** y usa su tabla T-03. Además:
 - Marca la etapa como **crítica** si toca dinero, reglas de negocio centrales o autorización (exige prueba de mutación, T-11).
 - Si un endpoint es crítico o de alto tráfico, exige prueba de carga y **define los umbrales** (usuarios concurrentes, duración, latencia p95, tasa de error máxima). Si no sabes qué umbrales usar, déjalo como **❓ Decisión pendiente** con tu propuesta.
@@ -93,6 +95,9 @@ Dos o tres frases, como se lo contarías a alguien del equipo. Qué cambia para 
 **Archivos que se tocan:**
 - `ruta/archivo.ext` — qué cambia ahí.
 
+**Documentación (R-09):**
+- `README.md` / `AGENTS.md` — sección que cambia (o "se crea"); o, si no hay nada que documentar: sin cambios de documentación — <motivo>.
+
 **Pruebas:**
 - TDD: sí / no (excepción: solo documentación o configuración).
 - Tipos exigidos: unitarias / funcionales de API / integración con base / componente / end-to-end / carga / mutación (solo los que apliquen).
@@ -108,6 +113,7 @@ Dos o tres frases, como se lo contarías a alguien del equipo. Qué cambia para 
 **Lista para aprobar cuando:**
 - Condición observable 1.
 - Condición observable 2.
+- Documentación al día: `<archivo>` describe <lo que cambia> (o sin cambios de documentación — <motivo>).
 
 ### Etapa 2 — <nombre corto>
 **Estado:** ⬜ Pendiente

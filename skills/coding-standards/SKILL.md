@@ -1,6 +1,6 @@
 ---
 name: coding-standards
-description: Reglas de código obligatorias del harness (idioma de identificadores y comentarios, mensajes al usuario, código comentado, literales en comparaciones y retornos, convenciones de nombres por lenguaje). Cargar SIEMPRE antes de escribir, modificar o revisar código. La usan el implementer al programar y los revisores al verificar.
+description: Reglas de código obligatorias del harness (idioma de identificadores y comentarios, mensajes al usuario, código comentado, literales en comparaciones y retornos, convenciones de nombres por lenguaje) y documentación viva (README.md y AGENTS.md al día en cada cambio). Cargar SIEMPRE antes de escribir, modificar, documentar o revisar código. La usan el implementer al programar y los revisores al verificar.
 ---
 
 # Reglas de código
@@ -14,7 +14,8 @@ Cada regla tiene un identificador fijo. Para agregar reglas nuevas, ver la secci
 
 ## Alcance
 
-- Las reglas aplican al **código nuevo o modificado** en la etapa en curso.
+- `R-01` a `R-08` aplican al **código nuevo o modificado** en la etapa en curso.
+- `R-09` aplica al **cambio completo** de la etapa (código, configuración y documentación).
 - No se corrige código existente fuera del alcance de la etapa, aunque no cumpla las reglas. Si se detecta, se informa como observación `[menor]`.
 
 ---
@@ -151,11 +152,36 @@ Se sigue la convención oficial o más aceptada de cada lenguaje. Si el proyecto
 
 Para lenguajes que no estén en la tabla, se usa la guía de estilo oficial del lenguaje.
 
+## R-09 · Documentación viva
+
+Todo cambio documentable deja `README.md` y `AGENTS.md` al día **en la misma etapa** que lo introduce.
+
+```markdown
+<!-- Mal: se agrega el comando `npm run seed` y ningún archivo lo menciona -->
+
+<!-- Bien -->
+README.md  → en "Uso": "Cargue datos de ejemplo con `npm run seed`."
+AGENTS.md  → en "Comandos": "- `npm run seed`: carga datos de ejemplo."
+```
+
+- **Es documentable:** comportamiento visible para quien usa el proyecto, comandos o scripts, configuración y variables de entorno, instalación y dependencias, estructura de carpetas, convenciones de código o de trabajo, comandos de build/test/lint y, en el harness, agentes, skills, hooks y comandos.
+- **No lo es:** refactor interno sin efecto visible, cambios solo en pruebas, correcciones que no alteran lo documentado y formato. La etapa lo declara con una línea: "sin cambios de documentación — <motivo>".
+- **`README.md`** (para personas): qué es el proyecto, cómo instalarlo, configurarlo y usarlo, y cómo correr lo básico.
+- **`AGENTS.md`** (para agentes de IA): convenciones, estructura y dónde está cada cosa, comandos de build/test/lint, reglas y restricciones.
+- **`AGENTS.md` es la fuente única para agentes de IA** (estándar abierto que leen Codex, Gemini CLI, Claude y otros). `CLAUDE.md`, `GEMINI.md` y similares solo lo referencian (en `CLAUDE.md`, la línea `@AGENTS.md`) y, como mucho, agregan lo exclusivo de su herramienta. Si el proyecto tiene instrucciones generales en `CLAUDE.md`, se mueven a `AGENTS.md`. No se crea un `CLAUDE.md` o `GEMINI.md` que el proyecto no tenga.
+- **Si el archivo no existe, se crea** con lo mínimo que exige el cambio, no con toda la documentación del proyecto.
+- **Breve y sin duplicar:** un dato vive en un solo archivo y el otro lo enlaza. Se actualiza la sección afectada; no se reescribe el archivo.
+- **Ubicación:** en la raíz del repositorio; si el cambio cae en un subproyecto con su propio `README.md` o `AGENTS.md`, se actualiza ese.
+- **Idioma:** el que ya use la documentación del proyecto; si no hay ninguna, español neutro.
+
+**Excepciones permitidas:**
+- Las de "No lo es", siempre con la declaración "sin cambios de documentación".
+
 ---
 
 ## Cómo agregar una regla
 
-1. Asigna el siguiente identificador libre (`R-09`, `R-10`, …). **Nunca** reutilices ni renumeres identificadores existentes: los revisores y los planes los citan.
+1. Asigna el siguiente identificador libre (`R-10`, `R-11`, …). **Nunca** reutilices ni renumeres identificadores existentes: los revisores y los planes los citan.
 2. Usa esta estructura:
 
 ````markdown

@@ -4,6 +4,14 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.6.0] - 2026-11-15
+
+### Agregado
+- Regla `R-09 · Documentación viva` en `coding-standards`: cada cambio deja `README.md` y `AGENTS.md` al día; `AGENTS.md` es la fuente única para agentes de IA.
+
+### Cambiado
+- El `planner` declara la documentación de cada etapa, el `implementer` la escribe en el commit verde, el `reviewer` rechaza si falta y el orquestador la aplica en sus cambios directos (`R-09`).
+
 ## [0.5.0] - 2026-11-15
 
 ### Agregado

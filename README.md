@@ -26,6 +26,8 @@ Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
 El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con un ámbito `<TICKET>-E<N>` por etapa. Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
 
+Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
+
 ## Estructura propuesta
 
 ```
@@ -180,6 +182,6 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 
 ## Contribuir
 
-1. Cada componente nuevo se documenta en su archivo y se registra en el catálogo correspondiente (`AGENTS.md` para agentes).
+1. Cada componente nuevo se documenta en su archivo y se registra en el catálogo correspondiente (`AGENTS.md` para agentes). Todo cambio documentable actualiza `README.md` y `AGENTS.md` (`R-09`).
 2. Mantener prompts cortos, específicos y con un único propósito.
 3. Probar localmente con `--plugin-dir` antes de integrar.
