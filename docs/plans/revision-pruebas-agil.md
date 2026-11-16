@@ -82,7 +82,7 @@ Reglas nuevas del procedimiento:
 - Un único commit `docs(revision-pruebas-agil-E1): …` por iteración; `pytest` sigue verde.
 
 ### Etapa 2 — Reutilizar dependencias en las carpetas extraídas
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapa 1 (después de ella, las carpetas extraídas que quedan son el 🔴, el 🟢 cuando hace falta y la copia de mutación).
 
@@ -241,3 +241,6 @@ Reglas nuevas del procedimiento:
   - `agents/test-reviewer.md:59-60`: el verde mínimo debe tratar como código cualquier cambio posterior que no sea documentación (por ejemplo, `pyproject.toml`). → se corrige en la etapa 2 (ámbito `revision-pruebas-agil-E1`).
   - `agents/orchestrator.md:104`: "verde con la suite pasando" → se ajusta en la etapa 3.
   - Decisión 2 (builds no cubiertos por pruebas) faltaba en la etapa 3 → agregada al plan.
+- SHA base de la etapa 2: `539ac51`.
+- Etapa 2: rechazo 1 (reviewer RECHAZADA 0.82: comandos offline de pip y .NET inválidos, más 6 menores); corregido en `b4d7406`.
+- Etapa 2 ✅ aprobada (reviewer APROBADA 0.85, re-revisión acotada a `ca0e5e7..HEAD`; commits `ca0e5e7`, `b4d7406`; menores E1 corregidos en `c2edf22`). Sin menores pendientes. Duda: comandos de Node, .NET, Java y Go revisados sin ejecutar (no hay proyectos de esos ecosistemas en el repo).
