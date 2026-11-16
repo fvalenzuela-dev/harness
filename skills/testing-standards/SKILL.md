@@ -145,7 +145,7 @@ Se exigen cuando el plan marca la etapa como **crítica** (cálculos de dinero, 
 - Puntaje mínimo de mutación: **70 %** sobre los archivos de la etapa.
 - Se ejecuta solo sobre los archivos modificados, para que sea rápido.
 - **Runner solo con pruebas unitarias:** la mutación se mide con las pruebas unitarias del código cambiado; las end-to-end, de integración con git real o con `subprocess` quedan fuera del runner (por ruta de archivo o marcador). Cada mutante corre el runner completo y las pruebas lentas lo hacen pasar de décimas a segundos.
-- **Nunca sobre el archivo real del repo:** la mutación se ejecuta sobre una **copia en el scratchpad** (por ejemplo `git archive HEAD | tar -x -C <scratchpad>/mut`). Herramientas como `mutmut` 2.x modifican el archivo en su lugar y, si se cortan, lo dejan mutado (y un hook registrado podría ejecutarse mutado). Al terminar no deben quedar `*.bak`, `mutmut_config.py`, procesos ni cambios en el árbol de trabajo.
+- **Nunca sobre el archivo real del repo:** la mutación se ejecuta sobre una **copia en el scratchpad** (por ejemplo `git archive HEAD | tar -x -C <scratchpad>/mut`). Herramientas como `mutmut` 2.x modifican el archivo en su lugar y, si se cortan, lo dejan mutado (y un hook registrado podría ejecutarse mutado). Al terminar no deben quedar `*.bak`, `mutmut_config.py`, procesos ni cambios en el árbol de trabajo. La copia reutiliza las dependencias con el mismo procedimiento que el rojo (reutilizar antes que reinstalar, sin tocar el repo del usuario); ver `agents/test-reviewer.md`, sección 0.
 - **Sin esperas en segundo plano que se encuentren a sí mismas:** no se dejan bucles como `until ! pgrep -f "mutmut run"; do …`, porque `pgrep -f` encuentra el propio bucle y nunca termina. Se espera con el comando en primer plano o con el aviso de finalización de la herramienta.
 - **Omisión permitida:** si el plan indica que una etapa no es crítica, la mutación puede omitirse (por ejemplo, etapas que solo cambian textos).
 
@@ -195,12 +195,14 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
   - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.
   - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
 - **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
-- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después. Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la etapa, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
 - **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
 ### Cómo se verifica
 
 El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo solo contiene pruebas y que cada prueba nueva falla por una razón válida; el procedimiento está en `agents/test-reviewer.md`.
+
+Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez, en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
 
 ---
 

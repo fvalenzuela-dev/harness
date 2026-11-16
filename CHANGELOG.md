@@ -4,6 +4,15 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.7.0] - 2026-11-15
+
+### Cambiado
+- El `test-reviewer` corre la suite completa una sola vez por revisión, en `HEAD` y con cobertura; el verde de cada 🟢 se comprueba con las pruebas de su 🔴 y la cobertura global de referencia sale de la bitácora. Informa los tiempos de cada paso.
+- El `test-reviewer` reutiliza las dependencias del repo en las carpetas extraídas (enlace a `node_modules`, `.venv`, cachés offline de .NET, Maven, Gradle y Go) cuando los lockfiles no cambiaron, en lugar de reinstalarlas; la copia de mutación (`T-11`) usa el mismo procedimiento.
+- El `reviewer` no corre la suite ni compila cuando participa el `test-reviewer` (solo linter, formato y type-check sin emitir), para no chocar con su corrida; si el plan exige un build que las pruebas no cubren, lo corre el `test-reviewer` justo después de su corrida única.
+- Re-revisión acotada tras un rechazo: cada revisor recibe el último SHA revisado, sus observaciones y las combinadas, revisa el diff incremental y solo amplía a `<base>..HEAD` si se tocan archivos no observados o cambia el plan. El `test-reviewer` no repite la evidencia TDD original.
+- Aclaraciones de revisión: el `reviewer` asume que el `test-reviewer` participa si la etapa tiene código y el orquestador no lo indica (y corre la suite si se le dice que no participa); "si cambió el plan" no incluye marcas de estado ni bitácora; el build que las pruebas no cubren se corre sobre `HEAD` extraído si su salida no está ignorada por git.
+
 ## [0.6.0] - 2026-11-15
 
 ### Agregado

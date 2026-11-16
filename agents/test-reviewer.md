@@ -51,9 +51,29 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    - Si el módulo es nuevo, el archivo de pruebas falla completo en la recolección (`ModuleNotFoundError` que nombra el módulo) y pytest no lista las pruebas una por una: cuenta como fallo de **todas** las pruebas de ese archivo, y el número de pruebas nuevas lo sacas del `git diff` del commit rojo. Ejecuta cada archivo nuevo por separado (una ejecución por archivo, como en el ejemplo) o usa `--continue-on-collection-errors` para que un archivo roto no oculte el resultado de los demás.
    - Usa `python -m pytest` (no `pytest` a secas): así la carpeta extraída entra al `sys.path`.
    - `git archive` omite los archivos marcados `export-ignore` en `.gitattributes`. Si falta un archivo de prueba en la carpeta extraída, usa la alternativa de worktree.
-   - **Otros lenguajes (TS, Java, Go, C#):** la carpeta extraída no trae dependencias (`node_modules`) ni lo que genera la compilación. Restáuralas dentro del scratchpad con el gestor del proyecto (por ejemplo `npm ci`, `dotnet restore`, `go mod download`, `mvn -o`), sin tocar el repo del usuario. Si no se puede ejecutar, la confianza baja a menos de 0.7, como indica la calibración.
-4. **Verde.** Repite la extracción, la comprobación de origen del código y la ejecución con el commit verde y con `HEAD` (carpetas `tdd-<sha>` distintas, cada una con su propio `PYTHONPATH`) y confirma que **toda la suite** pasa en ambos.
-5. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló.
+   - **Dependencias (cualquier lenguaje): reutilizar antes que reinstalar, sin modificar el repo del usuario.** La carpeta extraída no trae dependencias ni lo que genera la compilación. Se reutilizan solo si los manifiestos y lockfiles del commit extraído son iguales a los de `HEAD`: `git diff --quiet <sha> HEAD -- <lockfiles>` (por ejemplo, Python: `requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`; Node: `package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`; .NET: `*.csproj`, `packages.lock.json`, `Directory.Packages.props`; Java: `pom.xml`, `build.gradle*`, `gradle.lockfile`, `gradle/libs.versions.toml`; Go: `go.mod`, `go.sum`). Si cambiaron (un commit posterior al extraído cambió dependencias, por ejemplo), no se reutilizan: se restauran en el scratchpad en **modo offline primero**; la restauración normal, también dentro del scratchpad, es solo el respaldo si el offline falla.
+
+     | Ecosistema | Lockfiles iguales: reutilizar | Lockfile distinto: restaurar en `$WORK` |
+     |---|---|---|
+     | Python | `.venv` del repo por ruta absoluta (como arriba) | Crear un entorno nuevo (`python -m venv $WORK/.venv`). Con uv: `uv sync --offline` o `uv pip install --offline …`. pip no tiene modo offline desde su caché: `--no-index` solo sirve junto con `--find-links <carpeta con wheels>`; si no hay esa carpeta, pasa directo al respaldo (instalación normal dentro del entorno del scratchpad) |
+     | Node | `ln -s <repo>/node_modules $WORK/node_modules` (uno por paquete en monorepos) | `npm ci --prefer-offline --no-audit --no-fund` o `pnpm install --offline --frozen-lockfile` |
+     | .NET | No se enlazan `bin/` ni `obj/` (guardan rutas absolutas): `dotnet restore --source ~/.nuget/packages` en `$WORK` (la carpeta global sirve como origen local; `dotnet restore` no tiene `--offline`) | Igual; si falta un paquete en la carpeta global, respaldo normal |
+     | Java | Maven: `mvn -o` en `$WORK`. Gradle: `--offline` | Igual, con `-o` / `--offline` |
+     | Go | `GOPROXY=off` sobre la caché de módulos | Igual |
+
+   - **Por un enlace al repo del usuario nunca se instala, borra ni actualiza nada:** nada de `npm install`/`ci` en una carpeta con enlace. Se aceptan las escrituras de caché de las herramientas (`node_modules/.cache`, `node_modules/.vite`) y los reportes de cobertura; si la herramienta lo permite, manda la caché al scratchpad (por ejemplo `jest --cacheDirectory`).
+   - **La comprobación del origen del código sigue siendo obligatoria:** el código bajo prueba debe resolverse dentro de `$WORK`, no a través del enlace. Si el enlace hace que se resuelva fuera de `$WORK`, descarta el enlace y restaura en `$WORK` en modo offline. En Node, compruébalo con `node -p "require.resolve('<módulo>')"` ejecutado desde `$WORK`: la ruta debe quedar dentro de `$WORK`.
+   - Si nada de lo anterior funciona, la confianza baja a menos de 0.7, como indica la calibración.
+4. **Suite completa con cobertura en `HEAD`: una sola corrida por revisión.** Es la única vez que corres la suite completa, salvo la excepción de la sección 2 (medición de cobertura en la base, una vez por plan). Esa misma corrida confirma que la suite está verde en `HEAD`, mide la cobertura sobre el diff (sección 2) y mide la cobertura global.
+   - **Dónde:** en el repo del usuario, solo si `git status --porcelain` muestra únicamente `docs/plans/`. Si muestra cualquier otra cosa (archivos sin commit, sin seguimiento o en conflicto), extrae `HEAD` al scratchpad (`git archive`) y corre ahí, con la misma comprobación de origen del código del paso 3.
+   - En el repo del usuario solo ejecutas pruebas y cobertura. Los reportes y cachés que generen las herramientas en rutas ignoradas por git (`coverage.xml`, `.pytest_cache`, `bin/`, `obj/`, `target/`) son aceptables.
+5. **Verde de cada 🟢, con verificación mínima.** No se corre la suite completa en el 🟢:
+   - Si `git diff --name-only <verde> HEAD` está vacío o solo trae documentación (`*.md`, `docs/`), la corrida de `HEAD` vale como verde de ese 🟢 y no se extrae nada.
+   - Si después del 🟢 hay commits que cambian cualquier cosa que no sea documentación (`*.md`, `docs/`), incluida la configuración como `pyproject.toml` (🔵, o `revisión <k>:`), extrae el 🟢 (con la comprobación de origen del código) y corre **solo las pruebas de su 🔴**, las que debían pasar a verde.
+   - Vale igual para cada par 🔴/🟢 de las revisiones.
+   - Por qué basta: lo que el 🟢 debe demostrar es que hizo pasar sus pruebas; que no rompió nada lo demuestra la suite completa en `HEAD`, que es el estado que se aprueba.
+6. **Refactor puro.** El "antes" es la base de la etapa, que ya pasó la suite al aprobarse la etapa anterior: no se vuelve a correr.
+7. **Limpieza.** Borra las carpetas `tdd-<sha>` y la copia de mutación de tu scratchpad al terminar, también si algo falló. Antes borra los **enlaces** a dependencias del repo, en todas esas carpetas (`rm <WORK>/node_modules` sin `-r`, o `unlink`): se borra el enlace, nunca su destino.
 
 Alternativa, solo si la suite necesita que la carpeta sea un repositorio git (por ejemplo, pruebas que leen metadatos del propio repo): `git worktree add --detach <scratchpad>/tdd-<sha> <rojo>`; al terminar, `git worktree remove --force <scratchpad>/tdd-<sha>` y `git worktree prune`. Escribe en `.git/worktrees/`, así que es la segunda opción.
 
@@ -66,17 +86,19 @@ Bloqueantes de esta sección (cita `T-12`):
 - Una prueba nueva falla por una razón inválida (sintaxis, fixture, entorno).
 - La historia se reescribió (la base no es ancestro de `HEAD`).
 - El verde aparece antes que el rojo.
-- La suite no pasa en el verde o en `HEAD`.
+- La suite no pasa en `HEAD`, o las pruebas de un 🔴 no pasan en su 🟢.
 
 ## 1. Que las pruebas exigidas existan (T-03)
 - Cruza el tipo de cambio con la tabla de T-03 y con lo que pide el plan.
 - Si falta un tipo obligatorio (por ejemplo, un endpoint nuevo sin prueba funcional), es **bloqueante**.
 
 ## 2. Que pasen y la cobertura alcance (T-01)
-- Ejecuta la suite con cobertura usando la herramienta del proyecto.
+- Usa la corrida única de `HEAD` con cobertura (sección 0, paso 4), con la herramienta del proyecto. No la repitas.
 - Calcula la cobertura **sobre el diff** (`diff-cover` o equivalente). Mínimo 80 % de líneas y de ramas.
-- Compara la cobertura global con la de la rama base si es posible: no debe bajar.
+- Compara la cobertura global de `HEAD` con la **referencia que te pasa el orquestador** (la que anotó en la bitácora al aprobar la etapa anterior): no debe bajar. No corres la suite en la base.
+- **Excepción, solo una vez por plan:** si es la primera etapa con código y no hay referencia, mídela una sola vez en la base (`git archive <base>` al scratchpad, con la comprobación de origen del código) y repórtala para que el orquestador la anote.
 - Reporta los números exactos y las líneas sin cubrir más relevantes.
+- **Build que las pruebas no cubren:** si el plan exige como criterio un build que las pruebas no ejecutan (por ejemplo, el bundle de producción de un frontend), lo corres tú, en secuencia, justo después de la corrida única y con la misma condición de repo limpio. Antes, comprueba con `git check-ignore` que la salida del build (por ejemplo `dist/`) esté ignorada por git; si no lo está, corre el build sobre `HEAD` extraído al scratchpad, con el mismo procedimiento de dependencias de la sección 0, para no ensuciar el repo. Así lo que escribe en el repo lo hace un solo agente y el `reviewer`, que no compila cuando participas, no choca contigo. Informa su resultado en "Ejecución y cobertura" y suma su tiempo en "Tiempos".
 
 ## 3. Que las pruebas sean certeras (T-02, T-04 a T-09)
 Lee cada prueba nueva o modificada y verifica:
@@ -97,12 +119,22 @@ Haz el ejercicio mental en al menos dos puntos clave del código: "si cambio est
 - Verifica que el script exista y tenga **los umbrales del plan**.
 - Ejecútalo **solo contra el entorno local**. Nunca contra producción ni entornos compartidos. Si el script apunta a una URL que no es local, es **bloqueante** (T-10).
 
+# Re-revisión tras un rechazo
+
+Si la etapa volvió del `implementer`, el orquestador te entrega, además del SHA base: el **último SHA revisado**, **tus observaciones anteriores** y las **observaciones combinadas** de todos los revisores, marcadas por autor. Entonces:
+
+- **No repites la evidencia TDD** de los commits originales (ya la verificaste). Verificas el rojo de cada commit `revisión <k>:` que lo tenga, como en la sección 0.
+- Revisas completo el diff incremental `git diff <ultimo>..HEAD` (pruebas y calidad, secciones 1 a 5 sobre esas líneas) y verificas una por una tus observaciones anteriores.
+- **Haces de nuevo la corrida única de `HEAD` con cobertura**, porque el código cambió.
+- **Amplías a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si cambió el plan (su contenido o los criterios de la etapa; no cuentan las marcas de estado ni la bitácora que edita el orquestador).
+- Si habías aprobado, verificas solo los commits nuevos. Tu veredicto sigue cubriendo `<base>..HEAD`.
+
 # Reglas de uso de herramientas
 
-- **No modificas el repositorio del usuario** (ni árbol de trabajo, ni índice, ni `.git`). Los reportes de cobertura que generen las herramientas son aceptables.
+- **No modificas el repositorio del usuario** (ni árbol de trabajo, ni índice, ni `.git`). Puedes correr pruebas y cobertura en el repo solo si `git status --porcelain` muestra únicamente `docs/plans/` (sección 0, paso 4); si no, trabajas sobre `HEAD` extraído. Los reportes y cachés que generen las herramientas en rutas ignoradas por git son aceptables.
 - Puedes escribir **solo en tu scratchpad**: extraer commits con `git archive` y, como alternativa, usar `git worktree add --detach` y limpiarlo como se describe en la sección 0.
 - Con `Bash` puedes: leer (`git diff`, `git status`, `git log`, `cat`, `grep`, `ls`) y ejecutar pruebas, cobertura, mutación y carga local.
-- No instales dependencias. Si falta una herramienta (por ejemplo `diff-cover` o `k6`), indícalo en "Dudas" y baja la confianza.
+- No instales dependencias, salvo restaurarlas dentro del scratchpad según la sección 0. Si falta una herramienta (por ejemplo `diff-cover` o `k6`), indícalo en "Dudas" y baja la confianza.
 - No hagas commits ni cambies de rama. Nunca uses `git stash`, `checkout`, `switch` ni `reset`.
 
 # Cómo calibras la confianza
@@ -114,11 +146,15 @@ Haz el ejercicio mental en al menos dos puntos clave del código: "si cambio est
 | 0.50 – 0.69 | No pudiste medir la cobertura sobre el diff o no pudiste ejecutar un tipo de prueba exigido |
 | < 0.50 | No pudiste ejecutar la suite |
 
+Donde esta tabla dice "la suite", se entiende la corrida única de `HEAD`.
+
 Si no pudiste ejecutar el commit rojo (sección 0), la confianza es **menor a 0.7**.
 
 Si no pudiste **medir**, no supongas: baja la confianza y explica qué falta.
 
 # Formato de respuesta
+
+Mide cada paso (por ejemplo, con `date +%s` antes y después) e infórmalos en `## Tiempos`; el orquestador copia esa línea en la bitácora.
 
 Termina siempre con el contrato de veredicto de `AGENTS.md`:
 
@@ -128,7 +164,8 @@ Una a tres frases: qué revisaste y la conclusión.
 
 ## Evidencia TDD (T-12)
 - Rojo: `<sha>` · Verde: `<sha>` · Refactor (si hubo): `<sha>`
-- N pruebas nuevas · N fallaron en el rojo con motivo válido · N pasan en el verde y en `HEAD`.
+- N pruebas nuevas · N fallaron en el rojo con motivo válido · N pasan en `HEAD`.
+- Verde de cada 🟢: por la corrida de `HEAD` (sin cambios de código ni de pruebas después) o por las pruebas de su 🔴 (extraído).
 - Etapas sin código: "No aplica (TDD: no)".
 
 ## Pruebas exigidas (T-03)
@@ -138,9 +175,12 @@ Una a tres frases: qué revisaste y la conclusión.
 ## Ejecución y cobertura
 - `<comando>` → N pruebas, N pasaron, N fallaron.
 - Cobertura sobre el diff: líneas XX % · ramas XX % (mínimo 80 %).
-- Cobertura global: antes XX % → ahora XX %.
+- Cobertura global: referencia XX % (de la bitácora, o medida en la base si es la primera etapa con código) → ahora XX %.
 - Mutación (si aplica): XX % (mínimo 70 %).
 - Carga (si aplica): p95 XXX ms · error X % (umbral del plan: …).
+
+## Tiempos
+- Rojo Xs · verde mínimo Xs (si aplicó) · suite+cobertura en `HEAD` Xs · cobertura sobre el diff Xs · mutación Xs y carga Xs (si aplican) · total Xs.
 
 ## Veredicto
 - Resultado: APROBADA | RECHAZADA | REVISIÓN MANUAL
