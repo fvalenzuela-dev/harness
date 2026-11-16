@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/revision-pruebas-agil` (ya creada desde `main` `15b3687`)
 **Fecha:** 2026-11-15
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado
 
 ## ¿Qué queremos lograr?
 Que la revisión de una etapa no tarde 20 minutos o más. En un proyecto Python real, el `reviewer` tardó 3 min y el `test-reviewer` 23 min en la misma etapa, y pasa igual en TS, .NET, Java y Go. Queremos ejecutar la suite completa **una sola vez** por revisión, dejar de reinstalar dependencias en cada carpeta extraída, que el `reviewer` no repita las pruebas y que, tras un rechazo, se revise solo lo corregido. Las verificaciones siguen siendo las mismas: rojo válido, verde, cobertura sobre el diff, calidad, mutación y carga.
@@ -133,7 +133,7 @@ Reglas nuevas del procedimiento:
 - `CHANGELOG.md` tiene la entrada en `[Sin publicar]`. Un único commit `docs(revision-pruebas-agil-E2): …` por iteración; `pytest` sigue verde.
 
 ### Etapa 3 — El reviewer no repite las pruebas y la re-revisión se acota; versión 0.7.0
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapa 1 (el `reviewer` deja las pruebas porque la corrida única del `test-reviewer` las cubre).
 
@@ -244,3 +244,8 @@ Reglas nuevas del procedimiento:
 - SHA base de la etapa 2: `539ac51`.
 - Etapa 2: rechazo 1 (reviewer RECHAZADA 0.82: comandos offline de pip y .NET inválidos, más 6 menores); corregido en `b4d7406`.
 - Etapa 2 ✅ aprobada (reviewer APROBADA 0.85, re-revisión acotada a `ca0e5e7..HEAD`; commits `ca0e5e7`, `b4d7406`; menores E1 corregidos en `c2edf22`). Sin menores pendientes. Duda: comandos de Node, .NET, Java y Go revisados sin ejecutar (no hay proyectos de esos ecosistemas en el repo).
+- SHA base de la etapa 3: `7b951d6`.
+- Etapa 3 ✅ aprobada (reviewer APROBADA 0.88; commit `71ffd8d`; incluye revisión de coherencia global del plan). Menores pendientes:
+  - `agents/reviewer.md:36-38`: falta regla por defecto si el orquestador no indica si participa el `test-reviewer`, o si hay código y no participa.
+  - `agents/reviewer.md:62` y `agents/test-reviewer.md:129`: "si cambió el plan" debe referirse al contenido o criterios de la etapa, no a marcas de estado ni bitácora.
+  - `agents/test-reviewer.md:101`: si la salida del build no cubierto por pruebas (por ejemplo `dist/`) no está en `.gitignore`, correrlo sobre `HEAD` extraído al scratchpad.
