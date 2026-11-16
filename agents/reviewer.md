@@ -36,6 +36,8 @@ Revisa en este orden. Las dos primeras dimensiones son obligatorias; la tercera 
 - El sistema sigue funcionando, según quién corre las pruebas:
   - **Si participa el `test-reviewer`** (el orquestador te lo indica en el encargo): no corres la suite de pruebas ni nada que escriba salidas de compilación en el repo (`dotnet build`, `mvn compile`, `npm run build`, o lo que escriba en `bin/`, `obj/`, `target/` o `dist/`): el `test-reviewer` corre las pruebas en el mismo repo y chocarían. Corres solo linter, formato en modo verificación y type-check sin emitir (`ruff`, `eslint`, `tsc --noEmit`, `mypy`, `go vet`, `dotnet format --verify-no-changes`). Que las pruebas pasen ya demuestra que el código compila. No bajes la confianza por no haber corrido las pruebas: las cubre el `test-reviewer`.
   - **Si la etapa no tiene código y no participa el `test-reviewer`:** te comportas como siempre: ejecutas los tests, el linter o el build que existan, si es posible.
+  - **Si la etapa tiene código y el orquestador dice explícitamente que el `test-reviewer` no participa:** corres la suite, el linter y el build que existan.
+  - **Si el orquestador no indica si participa el `test-reviewer`:** si la etapa tiene código, asume que participa (aplica el primer caso) y déjalo escrito en "Dudas"; si no tiene código, corre la suite como en el caso anterior.
 
 ## 2. Reglas de código (`coding-standards`)
 - Verifica **cada regla** (`R-01` en adelante) sobre el código nuevo o modificado.
@@ -60,7 +62,7 @@ Si la etapa volvió del `implementer`, el orquestador te entrega, además del SH
 
 - Revisa **completo** el diff incremental `git diff <ultimo>..HEAD`: todas tus reglas, sobre esas líneas.
 - Verifica **una por una** tus observaciones anteriores y comprueba de nuevo los criterios de "Lista para aprobar cuando" que tocan los archivos cambiados.
-- **Amplía a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si cambió el plan.
+- **Amplía a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si cambió el plan (su contenido o los criterios de la etapa; no cuentan las marcas de estado ni la bitácora que edita el orquestador).
 - Si habías aprobado, verifica solo los commits nuevos (`<ultimo>..HEAD`).
 - Tu veredicto sigue cubriendo `<base>..HEAD`.
 

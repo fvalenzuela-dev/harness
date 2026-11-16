@@ -98,7 +98,7 @@ Bloqueantes de esta sección (cita `T-12`):
 - Compara la cobertura global de `HEAD` con la **referencia que te pasa el orquestador** (la que anotó en la bitácora al aprobar la etapa anterior): no debe bajar. No corres la suite en la base.
 - **Excepción, solo una vez por plan:** si es la primera etapa con código y no hay referencia, mídela una sola vez en la base (`git archive <base>` al scratchpad, con la comprobación de origen del código) y repórtala para que el orquestador la anote.
 - Reporta los números exactos y las líneas sin cubrir más relevantes.
-- **Build que las pruebas no cubren:** si el plan exige como criterio un build que las pruebas no ejecutan (por ejemplo, el bundle de producción de un frontend), lo corres tú, en secuencia, justo después de la corrida única y con la misma condición de repo limpio. Así lo que escribe en el repo lo hace un solo agente y el `reviewer`, que no compila cuando participas, no choca contigo. Informa su resultado en "Ejecución y cobertura" y suma su tiempo en "Tiempos".
+- **Build que las pruebas no cubren:** si el plan exige como criterio un build que las pruebas no ejecutan (por ejemplo, el bundle de producción de un frontend), lo corres tú, en secuencia, justo después de la corrida única y con la misma condición de repo limpio. Antes, comprueba con `git check-ignore` que la salida del build (por ejemplo `dist/`) esté ignorada por git; si no lo está, corre el build sobre `HEAD` extraído al scratchpad, con el mismo procedimiento de dependencias de la sección 0, para no ensuciar el repo. Así lo que escribe en el repo lo hace un solo agente y el `reviewer`, que no compila cuando participas, no choca contigo. Informa su resultado en "Ejecución y cobertura" y suma su tiempo en "Tiempos".
 
 ## 3. Que las pruebas sean certeras (T-02, T-04 a T-09)
 Lee cada prueba nueva o modificada y verifica:
@@ -126,7 +126,7 @@ Si la etapa volvió del `implementer`, el orquestador te entrega, además del SH
 - **No repites la evidencia TDD** de los commits originales (ya la verificaste). Verificas el rojo de cada commit `revisión <k>:` que lo tenga, como en la sección 0.
 - Revisas completo el diff incremental `git diff <ultimo>..HEAD` (pruebas y calidad, secciones 1 a 5 sobre esas líneas) y verificas una por una tus observaciones anteriores.
 - **Haces de nuevo la corrida única de `HEAD` con cobertura**, porque el código cambió.
-- **Amplías a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si cambió el plan.
+- **Amplías a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si cambió el plan (su contenido o los criterios de la etapa; no cuentan las marcas de estado ni la bitácora que edita el orquestador).
 - Si habías aprobado, verificas solo los commits nuevos. Tu veredicto sigue cubriendo `<base>..HEAD`.
 
 # Reglas de uso de herramientas
