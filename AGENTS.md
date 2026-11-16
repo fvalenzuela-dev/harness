@@ -29,7 +29,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
 | [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
 | [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` y escribiendo la documentación de la etapa (`R-09`) | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
-| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + tests/linter) | opus | Borrador v1 |
+| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + linter/type-check; tests solo si no participa el `test-reviewer`) | opus | Borrador v1 |
 | [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
 
 ## Skills compartidas
@@ -133,7 +133,7 @@ Todo agente o skill de revisión debe terminar su respuesta con este bloque, par
 - Qué no pudo verificar y qué necesitaría decidir una persona.
 ```
 
-Al invocar a los revisores, el orquestador les entrega el **SHA base** de la etapa (el `HEAD` antes de empezarla): revisan `git diff <base>..HEAD`, no el árbol de trabajo.
+Al invocar a los revisores, el orquestador les entrega el **SHA base** de la etapa (el `HEAD` antes de empezarla): revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos y el **último SHA revisado**: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o cambió el plan. El veredicto sigue cubriendo `<base>..HEAD`.
 
 Reglas de combinación (las aplica el orquestador):
 
