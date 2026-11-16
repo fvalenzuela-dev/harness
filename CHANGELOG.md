@@ -6,6 +6,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ### Cambiado
 - El `test-reviewer` corre la suite completa una sola vez por revisión, en `HEAD` y con cobertura; el verde de cada 🟢 se comprueba con las pruebas de su 🔴 y la cobertura global de referencia sale de la bitácora. Informa los tiempos de cada paso.
+- El `test-reviewer` reutiliza las dependencias del repo en las carpetas extraídas (enlace a `node_modules`, `.venv`, cachés offline de .NET, Maven, Gradle y Go) cuando los lockfiles no cambiaron, en lugar de reinstalarlas; la copia de mutación (`T-11`) usa el mismo procedimiento.
 
 ## [0.6.0] - 2026-11-15
 

@@ -51,7 +51,19 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    - Si el módulo es nuevo, el archivo de pruebas falla completo en la recolección (`ModuleNotFoundError` que nombra el módulo) y pytest no lista las pruebas una por una: cuenta como fallo de **todas** las pruebas de ese archivo, y el número de pruebas nuevas lo sacas del `git diff` del commit rojo. Ejecuta cada archivo nuevo por separado (una ejecución por archivo, como en el ejemplo) o usa `--continue-on-collection-errors` para que un archivo roto no oculte el resultado de los demás.
    - Usa `python -m pytest` (no `pytest` a secas): así la carpeta extraída entra al `sys.path`.
    - `git archive` omite los archivos marcados `export-ignore` en `.gitattributes`. Si falta un archivo de prueba en la carpeta extraída, usa la alternativa de worktree.
-   - **Otros lenguajes (TS, Java, Go, C#):** la carpeta extraída no trae dependencias (`node_modules`) ni lo que genera la compilación. Restáuralas dentro del scratchpad con el gestor del proyecto (por ejemplo `npm ci`, `dotnet restore`, `go mod download`, `mvn -o`), sin tocar el repo del usuario. Si no se puede ejecutar, la confianza baja a menos de 0.7, como indica la calibración.
+   - **Dependencias (cualquier lenguaje): reutilizar antes que reinstalar, sin modificar el repo del usuario.** La carpeta extraída no trae dependencias ni lo que genera la compilación. Se reutilizan solo si los manifiestos y lockfiles del commit extraído son iguales a los de `HEAD`: `git diff --quiet <sha> HEAD -- <lockfiles>` (por ejemplo `package-lock.json`, `pnpm-lock.yaml`, `*.csproj`, `pom.xml`, `build.gradle*`, `go.sum`). Si cambiaron (el 🔴 agregó una dependencia de pruebas, por ejemplo), no se reutilizan: se restauran en el scratchpad en **modo offline primero**; la restauración normal, también dentro del scratchpad, es solo el respaldo si el offline falla.
+
+     | Ecosistema | Lockfiles iguales: reutilizar | Lockfile distinto: restaurar en `$WORK` |
+     |---|---|---|
+     | Python | `.venv` del repo por ruta absoluta (como arriba) | Instalar en un entorno nuevo dentro del scratchpad, con `pip install --no-index` desde la caché local |
+     | Node | `ln -s <repo>/node_modules $WORK/node_modules` (uno por paquete en monorepos) | `npm ci --prefer-offline --no-audit --no-fund` o `pnpm install --offline --frozen-lockfile` |
+     | .NET | No se enlazan `bin/` ni `obj/` (guardan rutas absolutas): `dotnet restore` en `$WORK` sobre `~/.nuget/packages` | Igual: `dotnet restore` offline en `$WORK` |
+     | Java | Maven: `mvn -o` en `$WORK`. Gradle: `--offline` | Igual, con `-o` / `--offline` |
+     | Go | `GOFLAGS=-mod=mod GOPROXY=off` sobre la caché de módulos | Igual |
+
+   - **Por un enlace al repo del usuario nunca se instala, borra ni actualiza nada:** nada de `npm install`/`ci` en una carpeta con enlace. Se aceptan las escrituras de caché de las herramientas (`node_modules/.cache`, `node_modules/.vite`) y los reportes de cobertura; si la herramienta lo permite, manda la caché al scratchpad (por ejemplo `jest --cacheDirectory`).
+   - **La comprobación del origen del código sigue siendo obligatoria:** el código bajo prueba debe resolverse dentro de `$WORK`, no a través del enlace. Si el enlace hace que se resuelva fuera de `$WORK`, descarta el enlace y restaura en `$WORK` en modo offline.
+   - Si nada de lo anterior funciona, la confianza baja a menos de 0.7, como indica la calibración.
 4. **Suite completa con cobertura en `HEAD`: una sola corrida por revisión.** Es la única vez que corres la suite completa, salvo la excepción de la sección 2 (medición de cobertura en la base, una vez por plan). Esa misma corrida confirma que la suite está verde en `HEAD`, mide la cobertura sobre el diff (sección 2) y mide la cobertura global.
    - **Dónde:** en el repo del usuario, solo si `git status --porcelain` muestra únicamente `docs/plans/`. Si muestra cualquier otra cosa (archivos sin commit, sin seguimiento o en conflicto), extrae `HEAD` al scratchpad (`git archive`) y corre ahí, con la misma comprobación de origen del código del paso 3.
    - En el repo del usuario solo ejecutas pruebas y cobertura. Los reportes y cachés que generen las herramientas en rutas ignoradas por git (`coverage.xml`, `.pytest_cache`, `bin/`, `obj/`, `target/`) son aceptables.
@@ -61,7 +73,7 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    - Vale igual para cada par 🔴/🟢 de las revisiones.
    - Por qué basta: lo que el 🟢 debe demostrar es que hizo pasar sus pruebas; que no rompió nada lo demuestra la suite completa en `HEAD`, que es el estado que se aprueba.
 6. **Refactor puro.** El "antes" es la base de la etapa, que ya pasó la suite al aprobarse la etapa anterior: no se vuelve a correr.
-7. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló.
+7. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló. Antes borra los **enlaces** a dependencias del repo (`rm <WORK>/node_modules` sin `-r`, o `unlink`): se borra el enlace, nunca su destino.
 
 Alternativa, solo si la suite necesita que la carpeta sea un repositorio git (por ejemplo, pruebas que leen metadatos del propio repo): `git worktree add --detach <scratchpad>/tdd-<sha> <rojo>`; al terminar, `git worktree remove --force <scratchpad>/tdd-<sha>` y `git worktree prune`. Escribe en `.git/worktrees/`, así que es la segunda opción.
 
