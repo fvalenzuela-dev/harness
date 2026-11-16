@@ -51,18 +51,18 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    - Si el módulo es nuevo, el archivo de pruebas falla completo en la recolección (`ModuleNotFoundError` que nombra el módulo) y pytest no lista las pruebas una por una: cuenta como fallo de **todas** las pruebas de ese archivo, y el número de pruebas nuevas lo sacas del `git diff` del commit rojo. Ejecuta cada archivo nuevo por separado (una ejecución por archivo, como en el ejemplo) o usa `--continue-on-collection-errors` para que un archivo roto no oculte el resultado de los demás.
    - Usa `python -m pytest` (no `pytest` a secas): así la carpeta extraída entra al `sys.path`.
    - `git archive` omite los archivos marcados `export-ignore` en `.gitattributes`. Si falta un archivo de prueba en la carpeta extraída, usa la alternativa de worktree.
-   - **Dependencias (cualquier lenguaje): reutilizar antes que reinstalar, sin modificar el repo del usuario.** La carpeta extraída no trae dependencias ni lo que genera la compilación. Se reutilizan solo si los manifiestos y lockfiles del commit extraído son iguales a los de `HEAD`: `git diff --quiet <sha> HEAD -- <lockfiles>` (por ejemplo `package-lock.json`, `pnpm-lock.yaml`, `*.csproj`, `pom.xml`, `build.gradle*`, `go.sum`). Si cambiaron (el 🔴 agregó una dependencia de pruebas, por ejemplo), no se reutilizan: se restauran en el scratchpad en **modo offline primero**; la restauración normal, también dentro del scratchpad, es solo el respaldo si el offline falla.
+   - **Dependencias (cualquier lenguaje): reutilizar antes que reinstalar, sin modificar el repo del usuario.** La carpeta extraída no trae dependencias ni lo que genera la compilación. Se reutilizan solo si los manifiestos y lockfiles del commit extraído son iguales a los de `HEAD`: `git diff --quiet <sha> HEAD -- <lockfiles>` (por ejemplo, Python: `requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`; Node: `package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`; .NET: `*.csproj`, `packages.lock.json`, `Directory.Packages.props`; Java: `pom.xml`, `build.gradle*`, `gradle.lockfile`, `gradle/libs.versions.toml`; Go: `go.mod`, `go.sum`). Si cambiaron (un commit posterior al extraído cambió dependencias, por ejemplo), no se reutilizan: se restauran en el scratchpad en **modo offline primero**; la restauración normal, también dentro del scratchpad, es solo el respaldo si el offline falla.
 
      | Ecosistema | Lockfiles iguales: reutilizar | Lockfile distinto: restaurar en `$WORK` |
      |---|---|---|
-     | Python | `.venv` del repo por ruta absoluta (como arriba) | Instalar en un entorno nuevo dentro del scratchpad, con `pip install --no-index` desde la caché local |
+     | Python | `.venv` del repo por ruta absoluta (como arriba) | Crear un entorno nuevo (`python -m venv $WORK/.venv`). Con uv: `uv sync --offline` o `uv pip install --offline …`. pip no tiene modo offline desde su caché: `--no-index` solo sirve junto con `--find-links <carpeta con wheels>`; si no hay esa carpeta, pasa directo al respaldo (instalación normal dentro del entorno del scratchpad) |
      | Node | `ln -s <repo>/node_modules $WORK/node_modules` (uno por paquete en monorepos) | `npm ci --prefer-offline --no-audit --no-fund` o `pnpm install --offline --frozen-lockfile` |
-     | .NET | No se enlazan `bin/` ni `obj/` (guardan rutas absolutas): `dotnet restore` en `$WORK` sobre `~/.nuget/packages` | Igual: `dotnet restore` offline en `$WORK` |
+     | .NET | No se enlazan `bin/` ni `obj/` (guardan rutas absolutas): `dotnet restore --source ~/.nuget/packages` en `$WORK` (la carpeta global sirve como origen local; `dotnet restore` no tiene `--offline`) | Igual; si falta un paquete en la carpeta global, respaldo normal |
      | Java | Maven: `mvn -o` en `$WORK`. Gradle: `--offline` | Igual, con `-o` / `--offline` |
-     | Go | `GOFLAGS=-mod=mod GOPROXY=off` sobre la caché de módulos | Igual |
+     | Go | `GOPROXY=off` sobre la caché de módulos | Igual |
 
    - **Por un enlace al repo del usuario nunca se instala, borra ni actualiza nada:** nada de `npm install`/`ci` en una carpeta con enlace. Se aceptan las escrituras de caché de las herramientas (`node_modules/.cache`, `node_modules/.vite`) y los reportes de cobertura; si la herramienta lo permite, manda la caché al scratchpad (por ejemplo `jest --cacheDirectory`).
-   - **La comprobación del origen del código sigue siendo obligatoria:** el código bajo prueba debe resolverse dentro de `$WORK`, no a través del enlace. Si el enlace hace que se resuelva fuera de `$WORK`, descarta el enlace y restaura en `$WORK` en modo offline.
+   - **La comprobación del origen del código sigue siendo obligatoria:** el código bajo prueba debe resolverse dentro de `$WORK`, no a través del enlace. Si el enlace hace que se resuelva fuera de `$WORK`, descarta el enlace y restaura en `$WORK` en modo offline. En Node, compruébalo con `node -p "require.resolve('<módulo>')"` ejecutado desde `$WORK`: la ruta debe quedar dentro de `$WORK`.
    - Si nada de lo anterior funciona, la confianza baja a menos de 0.7, como indica la calibración.
 4. **Suite completa con cobertura en `HEAD`: una sola corrida por revisión.** Es la única vez que corres la suite completa, salvo la excepción de la sección 2 (medición de cobertura en la base, una vez por plan). Esa misma corrida confirma que la suite está verde en `HEAD`, mide la cobertura sobre el diff (sección 2) y mide la cobertura global.
    - **Dónde:** en el repo del usuario, solo si `git status --porcelain` muestra únicamente `docs/plans/`. Si muestra cualquier otra cosa (archivos sin commit, sin seguimiento o en conflicto), extrae `HEAD` al scratchpad (`git archive`) y corre ahí, con la misma comprobación de origen del código del paso 3.
@@ -73,7 +73,7 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    - Vale igual para cada par 🔴/🟢 de las revisiones.
    - Por qué basta: lo que el 🟢 debe demostrar es que hizo pasar sus pruebas; que no rompió nada lo demuestra la suite completa en `HEAD`, que es el estado que se aprueba.
 6. **Refactor puro.** El "antes" es la base de la etapa, que ya pasó la suite al aprobarse la etapa anterior: no se vuelve a correr.
-7. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló. Antes borra los **enlaces** a dependencias del repo (`rm <WORK>/node_modules` sin `-r`, o `unlink`): se borra el enlace, nunca su destino.
+7. **Limpieza.** Borra las carpetas `tdd-<sha>` y la copia de mutación de tu scratchpad al terminar, también si algo falló. Antes borra los **enlaces** a dependencias del repo, en todas esas carpetas (`rm <WORK>/node_modules` sin `-r`, o `unlink`): se borra el enlace, nunca su destino.
 
 Alternativa, solo si la suite necesita que la carpeta sea un repositorio git (por ejemplo, pruebas que leen metadatos del propio repo): `git worktree add --detach <scratchpad>/tdd-<sha> <rojo>`; al terminar, `git worktree remove --force <scratchpad>/tdd-<sha>` y `git worktree prune`. Escribe en `.git/worktrees/`, así que es la segunda opción.
 
@@ -123,7 +123,7 @@ Haz el ejercicio mental en al menos dos puntos clave del código: "si cambio est
 - **No modificas el repositorio del usuario** (ni árbol de trabajo, ni índice, ni `.git`). Puedes correr pruebas y cobertura en el repo solo si `git status --porcelain` muestra únicamente `docs/plans/` (sección 0, paso 4); si no, trabajas sobre `HEAD` extraído. Los reportes y cachés que generen las herramientas en rutas ignoradas por git son aceptables.
 - Puedes escribir **solo en tu scratchpad**: extraer commits con `git archive` y, como alternativa, usar `git worktree add --detach` y limpiarlo como se describe en la sección 0.
 - Con `Bash` puedes: leer (`git diff`, `git status`, `git log`, `cat`, `grep`, `ls`) y ejecutar pruebas, cobertura, mutación y carga local.
-- No instales dependencias. Si falta una herramienta (por ejemplo `diff-cover` o `k6`), indícalo en "Dudas" y baja la confianza.
+- No instales dependencias, salvo restaurarlas dentro del scratchpad según la sección 0. Si falta una herramienta (por ejemplo `diff-cover` o `k6`), indícalo en "Dudas" y baja la confianza.
 - No hagas commits ni cambies de rama. Nunca uses `git stash`, `checkout`, `switch` ni `reset`.
 
 # Cómo calibras la confianza
