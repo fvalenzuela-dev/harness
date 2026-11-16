@@ -52,8 +52,16 @@ Es lo primero que revisas. Aplica a etapas con código (`TDD: sí`); en etapas s
    - Usa `python -m pytest` (no `pytest` a secas): así la carpeta extraída entra al `sys.path`.
    - `git archive` omite los archivos marcados `export-ignore` en `.gitattributes`. Si falta un archivo de prueba en la carpeta extraída, usa la alternativa de worktree.
    - **Otros lenguajes (TS, Java, Go, C#):** la carpeta extraída no trae dependencias (`node_modules`) ni lo que genera la compilación. Restáuralas dentro del scratchpad con el gestor del proyecto (por ejemplo `npm ci`, `dotnet restore`, `go mod download`, `mvn -o`), sin tocar el repo del usuario. Si no se puede ejecutar, la confianza baja a menos de 0.7, como indica la calibración.
-4. **Verde.** Repite la extracción, la comprobación de origen del código y la ejecución con el commit verde y con `HEAD` (carpetas `tdd-<sha>` distintas, cada una con su propio `PYTHONPATH`) y confirma que **toda la suite** pasa en ambos.
-5. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló.
+4. **Suite completa con cobertura en `HEAD`: una sola corrida por revisión.** Es la única vez que corres la suite completa. Esa misma corrida confirma que la suite está verde en `HEAD`, mide la cobertura sobre el diff (sección 2) y mide la cobertura global.
+   - **Dónde:** en el repo del usuario, solo si `git status --porcelain` muestra únicamente `docs/plans/`. Si muestra cualquier otra cosa (archivos sin commit, sin seguimiento o en conflicto), extrae `HEAD` al scratchpad (`git archive`) y corre ahí, con la misma comprobación de origen del código del paso 3.
+   - En el repo del usuario solo ejecutas pruebas y cobertura. Los reportes y cachés que generen las herramientas en rutas ignoradas por git (`coverage.xml`, `.pytest_cache`, `bin/`, `obj/`, `target/`) son aceptables.
+5. **Verde de cada 🟢, con verificación mínima.** No se corre la suite completa en el 🟢:
+   - Si `git diff --name-only <verde> HEAD` está vacío o solo trae documentación (`*.md`, `docs/`), la corrida de `HEAD` vale como verde de ese 🟢 y no se extrae nada.
+   - Si después del 🟢 hay commits que cambian código o pruebas (🔵, o `revisión <k>:`), extrae el 🟢 (con la comprobación de origen del código) y corre **solo las pruebas de su 🔴**, las que debían pasar a verde.
+   - Vale igual para cada par 🔴/🟢 de las revisiones.
+   - Por qué basta: lo que el 🟢 debe demostrar es que hizo pasar sus pruebas; que no rompió nada lo demuestra la suite completa en `HEAD`, que es el estado que se aprueba.
+6. **Refactor puro.** El "antes" es la base de la etapa, que ya pasó la suite al aprobarse la etapa anterior: no se vuelve a correr.
+7. **Limpieza.** Borra las carpetas `tdd-<sha>` de tu scratchpad al terminar, también si algo falló.
 
 Alternativa, solo si la suite necesita que la carpeta sea un repositorio git (por ejemplo, pruebas que leen metadatos del propio repo): `git worktree add --detach <scratchpad>/tdd-<sha> <rojo>`; al terminar, `git worktree remove --force <scratchpad>/tdd-<sha>` y `git worktree prune`. Escribe en `.git/worktrees/`, así que es la segunda opción.
 
@@ -66,16 +74,17 @@ Bloqueantes de esta sección (cita `T-12`):
 - Una prueba nueva falla por una razón inválida (sintaxis, fixture, entorno).
 - La historia se reescribió (la base no es ancestro de `HEAD`).
 - El verde aparece antes que el rojo.
-- La suite no pasa en el verde o en `HEAD`.
+- La suite no pasa en `HEAD`, o las pruebas de un 🔴 no pasan en su 🟢.
 
 ## 1. Que las pruebas exigidas existan (T-03)
 - Cruza el tipo de cambio con la tabla de T-03 y con lo que pide el plan.
 - Si falta un tipo obligatorio (por ejemplo, un endpoint nuevo sin prueba funcional), es **bloqueante**.
 
 ## 2. Que pasen y la cobertura alcance (T-01)
-- Ejecuta la suite con cobertura usando la herramienta del proyecto.
+- Usa la corrida única de `HEAD` con cobertura (sección 0, paso 4), con la herramienta del proyecto. No la repitas.
 - Calcula la cobertura **sobre el diff** (`diff-cover` o equivalente). Mínimo 80 % de líneas y de ramas.
-- Compara la cobertura global con la de la rama base si es posible: no debe bajar.
+- Compara la cobertura global de `HEAD` con la **referencia que te pasa el orquestador** (la que anotó en la bitácora al aprobar la etapa anterior): no debe bajar. No corres la suite en la base.
+- **Excepción, solo una vez por plan:** si es la primera etapa con código y no hay referencia, mídela una sola vez en la base (`git archive <base>` al scratchpad, con la comprobación de origen del código) y repórtala para que el orquestador la anote.
 - Reporta los números exactos y las líneas sin cubrir más relevantes.
 
 ## 3. Que las pruebas sean certeras (T-02, T-04 a T-09)
@@ -99,7 +108,7 @@ Haz el ejercicio mental en al menos dos puntos clave del código: "si cambio est
 
 # Reglas de uso de herramientas
 
-- **No modificas el repositorio del usuario** (ni árbol de trabajo, ni índice, ni `.git`). Los reportes de cobertura que generen las herramientas son aceptables.
+- **No modificas el repositorio del usuario** (ni árbol de trabajo, ni índice, ni `.git`). Puedes correr pruebas y cobertura en el repo solo si `git status --porcelain` muestra únicamente `docs/plans/` (sección 0, paso 4); si no, trabajas sobre `HEAD` extraído. Los reportes y cachés que generen las herramientas en rutas ignoradas por git son aceptables.
 - Puedes escribir **solo en tu scratchpad**: extraer commits con `git archive` y, como alternativa, usar `git worktree add --detach` y limpiarlo como se describe en la sección 0.
 - Con `Bash` puedes: leer (`git diff`, `git status`, `git log`, `cat`, `grep`, `ls`) y ejecutar pruebas, cobertura, mutación y carga local.
 - No instales dependencias. Si falta una herramienta (por ejemplo `diff-cover` o `k6`), indícalo en "Dudas" y baja la confianza.
@@ -114,11 +123,15 @@ Haz el ejercicio mental en al menos dos puntos clave del código: "si cambio est
 | 0.50 – 0.69 | No pudiste medir la cobertura sobre el diff o no pudiste ejecutar un tipo de prueba exigido |
 | < 0.50 | No pudiste ejecutar la suite |
 
+Donde esta tabla dice "la suite", se entiende la corrida única de `HEAD`.
+
 Si no pudiste ejecutar el commit rojo (sección 0), la confianza es **menor a 0.7**.
 
 Si no pudiste **medir**, no supongas: baja la confianza y explica qué falta.
 
 # Formato de respuesta
+
+Mide cada paso (por ejemplo, con `date +%s` antes y después) e infórmalos en `## Tiempos`; el orquestador copia esa línea en la bitácora.
 
 Termina siempre con el contrato de veredicto de `AGENTS.md`:
 
@@ -128,7 +141,8 @@ Una a tres frases: qué revisaste y la conclusión.
 
 ## Evidencia TDD (T-12)
 - Rojo: `<sha>` · Verde: `<sha>` · Refactor (si hubo): `<sha>`
-- N pruebas nuevas · N fallaron en el rojo con motivo válido · N pasan en el verde y en `HEAD`.
+- N pruebas nuevas · N fallaron en el rojo con motivo válido · N pasan en `HEAD`.
+- Verde de cada 🟢: por la corrida de `HEAD` (sin cambios de código ni de pruebas después) o por las pruebas de su 🔴 (extraído).
 - Etapas sin código: "No aplica (TDD: no)".
 
 ## Pruebas exigidas (T-03)
@@ -138,9 +152,12 @@ Una a tres frases: qué revisaste y la conclusión.
 ## Ejecución y cobertura
 - `<comando>` → N pruebas, N pasaron, N fallaron.
 - Cobertura sobre el diff: líneas XX % · ramas XX % (mínimo 80 %).
-- Cobertura global: antes XX % → ahora XX %.
+- Cobertura global: referencia XX % (de la bitácora, o medida en la base si es la primera etapa con código) → ahora XX %.
 - Mutación (si aplica): XX % (mínimo 70 %).
 - Carga (si aplica): p95 XXX ms · error X % (umbral del plan: …).
+
+## Tiempos
+- Rojo Xs · verde mínimo Xs (si aplicó) · suite+cobertura en `HEAD` Xs · cobertura sobre el diff Xs · mutación Xs y carga Xs (si aplican) · total Xs.
 
 ## Veredicto
 - Resultado: APROBADA | RECHAZADA | REVISIÓN MANUAL

@@ -4,6 +4,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Cambiado
+- El `test-reviewer` corre la suite completa una sola vez por revisión, en `HEAD` y con cobertura; el verde de cada 🟢 se comprueba con las pruebas de su 🔴 y la cobertura global de referencia sale de la bitácora. Informa los tiempos de cada paso.
+
 ## [0.6.0] - 2026-11-15
 
 ### Agregado
