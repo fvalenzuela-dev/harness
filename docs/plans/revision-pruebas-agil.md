@@ -22,7 +22,7 @@ Que la revisión de una etapa no tarde 20 minutos o más. En un proyecto Python 
 ## Etapas
 
 ### Etapa 1 — Una sola corrida completa de la suite, en `HEAD` y con cobertura
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Qué vamos a hacer:** cambiamos el procedimiento del `test-reviewer` para que corra la suite completa **una sola vez**, en `HEAD`, con cobertura. Esa corrida sirve para tres cosas: confirmar que la suite está verde, medir la cobertura sobre el diff y medir la cobertura global. El rojo se sigue verificando igual (solo los archivos de prueba nuevos, en una carpeta extraída y con la comprobación del origen del código). El verde de cada 🟢 se comprueba con lo mínimo suficiente. Agregamos además la medición del tiempo de cada paso.
 
@@ -171,11 +171,11 @@ Reglas nuevas del procedimiento:
   - "Reglas de uso de herramientas": refleja qué puede ejecutar en cada caso.
   - Calibración, fila 0.90: "los tests o el build corrieron bien" no se exige cuando participa el `test-reviewer`.
   - Nueva sección "Re-revisión tras un rechazo".
-- `agents/test-reviewer.md`: nueva sección "Re-revisión tras un rechazo" (punto 2, lo propio del `test-reviewer`).
+- `agents/test-reviewer.md`: nueva sección "Re-revisión tras un rechazo" (punto 2, lo propio del `test-reviewer`) y, después de la corrida única, la regla de la decisión 2: si el plan exige como criterio un build que las pruebas no cubren (por ejemplo, el bundle de un frontend), lo corre el `test-reviewer` en secuencia, justo después de su corrida única.
 - `agents/orchestrator.md`:
   - Paso 3 del ciclo: el encargo dice si participa el `test-reviewer`, para que el `reviewer` sepa si corre pruebas.
   - Paso 4, rama "RECHAZADA": guarda las observaciones y el último SHA revisado de cada revisor y los entrega en la siguiente ronda.
-  - Sección "Revisión": una línea sobre quién corre las pruebas.
+  - Sección "Revisión": una línea sobre quién corre las pruebas, y "verde con la suite pasando" se ajusta a la corrida única en `HEAD` (menor de la etapa 1, `agents/orchestrator.md:104`).
 - `AGENTS.md`:
   - Catálogo: en la columna "Herramientas" del `reviewer`, "(lectura + tests/linter)" pasa a "(lectura + linter/type-check; tests solo si no participa el `test-reviewer`)".
   - "Contrato de veredicto": la frase "Al invocar a los revisores…" agrega que, tras un rechazo, también reciben sus observaciones anteriores y el último SHA revisado, y que el veredicto sigue cubriendo `<base>..HEAD`.
@@ -208,6 +208,7 @@ Reglas nuevas del procedimiento:
   - diff incremental `<ultimo>..HEAD` revisado completo y verificación de cada observación anterior;
   - ampliación a `<base>..HEAD` si se tocan archivos fuera de las observaciones combinadas o cambió el plan;
   - veredicto final sobre `<base>..HEAD`.
+- `agents/test-reviewer.md` dice que, si el plan exige un build que las pruebas no cubren, lo corre él en secuencia tras su corrida única (decisión 2).
 - En la re-revisión, el `test-reviewer` no repite la evidencia TDD de los commits originales, verifica el rojo de los commits `revisión <k>:` y hace la corrida única de `HEAD` con cobertura.
 - Documentación al día: `AGENTS.md` refleja el cambio en la fila del `reviewer` y en "Contrato de veredicto". `README.md` queda sin cambios, con el motivo de arriba.
 - `.claude-plugin/plugin.json` dice `0.7.0` y `CHANGELOG.md` tiene `## [0.7.0] - <fecha>` con las tres mejoras; `[Sin publicar]` quedó vacío.
@@ -234,4 +235,9 @@ Reglas nuevas del procedimiento:
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
-- SHA base de la etapa 1: `15b3687` (o el commit del plan, si el orquestador lo commitea antes de empezar).
+- SHA base de la etapa 1: `f5cf277` (commit del plan inicial).
+- Etapa 1 ✅ aprobada (reviewer APROBADA 0.88; commit `5b1ccd4`). Menores:
+  - `agents/test-reviewer.md:55`: "Es la única vez que corres la suite completa" debe decir "salvo la excepción de la sección 2". → se corrige en la etapa 2 (commit con ámbito `revision-pruebas-agil-E1`).
+  - `agents/test-reviewer.md:59-60`: el verde mínimo debe tratar como código cualquier cambio posterior que no sea documentación (por ejemplo, `pyproject.toml`). → se corrige en la etapa 2 (ámbito `revision-pruebas-agil-E1`).
+  - `agents/orchestrator.md:104`: "verde con la suite pasando" → se ajusta en la etapa 3.
+  - Decisión 2 (builds no cubiertos por pruebas) faltaba en la etapa 3 → agregada al plan.
