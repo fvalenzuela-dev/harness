@@ -250,3 +250,4 @@ Reglas nuevas del procedimiento:
   - `agents/reviewer.md:62` y `agents/test-reviewer.md:129`: "si cambió el plan" debe referirse al contenido o criterios de la etapa, no a marcas de estado ni bitácora.
   - `agents/test-reviewer.md:101`: si la salida del build no cubierto por pruebas (por ejemplo `dist/`) no está en `.gitignore`, correrlo sobre `HEAD` extraído al scratchpad.
 - Menores de la etapa 3 corregidos en `a56341d` (reviewer APROBADA 0.90, re-revisión acotada a `c11b067..HEAD`). Queda un menor de redacción: `agents/reviewer.md:40` podría decir "como en una etapa sin código" en vez de "como en el caso anterior".
+- Menor de redacción de `agents/reviewer.md:40` corregido (remite al caso "etapa sin código").
