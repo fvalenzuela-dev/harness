@@ -32,7 +32,7 @@ Además, el tiempo que el plan espera a una persona (pausas por confianza baja, 
 ## Etapas
 
 ### Etapa 1 — Medición por etapa y reporte del plan
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Qué vamos a hacer:** creamos la skill `self-evaluation` con la plantilla del reporte y las reglas de medición, y conectamos al orquestador para que mida cada delegación y escriba el reporte al aprobar cada etapa.
 
@@ -154,3 +154,8 @@ Contenido de la retrospectiva (en la skill):
 <!-- Se completa a medida que se aprueban etapas -->
 - SHA base de la etapa 1: commit del plan inicial (`docs(auto-evaluacion): plan inicial`).
 - Tiempos (medidos a mano, antes de existir la skill): planner 138 s.
+- Etapa 1 ✅ aprobada (reviewer APROBADA 0.88; commit `496173f`). Tiempos en `docs/reports/auto-evaluacion.md`. Menores:
+  - `skills/self-evaluation/SKILL.md:12,48`: con ticket, el plan es `<TICKET>_<descripcion>.md`; la plantilla debe usar la ruta real del plan y aclarar el nombre del reporte.
+  - `agents/orchestrator.md:93` y `SKILL.md:40`: el reporte escrito al detenerse por 3 rechazos queda sin commitear y ensucia el árbol si se reanuda; commitearlo (`docs(<TICKET>): reporte — etapa N detenida`).
+  - `SKILL.md:32`: indicar `sin regla` si el revisor no citó una.
+  - → los tres se corrigen en la etapa 2 (commit con ámbito `auto-evaluacion-E1`).
