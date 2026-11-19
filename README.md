@@ -26,7 +26,7 @@ Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
 El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con un ámbito `<TICKET>-E<N>` por etapa. Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
 
-Cada plan deja un reporte en `docs/reports/<plan>.md` con los tiempos, rechazos y fricciones de cada etapa. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
+Cada plan deja un reporte en `docs/reports/<plan>.md` con los tiempos, los tokens por agente, los rechazos y las fricciones de cada etapa. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
 
 Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
 

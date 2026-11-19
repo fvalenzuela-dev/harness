@@ -1,6 +1,6 @@
 ---
 name: self-evaluation
-description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (`docs/reports/<plan>.md`) con tiempos, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
+description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (`docs/reports/<plan>.md`) con tiempos, tokens por agente, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
 ---
 
 # Autoevaluación del plan
@@ -19,6 +19,7 @@ Con `date +%s` antes y después de cada delegación, anotado en un registro **fu
 - Por etapa e iteración: el `implementer` y la **fase de revisión** completa.
 - Por revisor: el total que informa el `test-reviewer` en `## Tiempos` y, si la herramienta de delegación muestra duración o tokens de cada sub-agente, esos datos.
 - Total de la etapa: desde que se anota el SHA base hasta el commit de aprobación, **menos la espera de usuario**.
+- **Tokens por agente:** en cada delegación (`planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
 
 Reglas de medición:
 
@@ -47,15 +48,18 @@ Reglas de medición:
 
 - **Plan:** `docs/plans/<plan>.md`
 - **Rama:** `<rama de trabajo>`
-- **Planner:** <N> s (o `no medido`)
+- **Planner:** <N> s · <N> tokens (o `no medido`)
 
 ## Etapa <N> — <nombre>
 
-| Iteración | implementer | Revisión (pared) | test-reviewer | Resultado |
+| Iteración | Agente | Tiempo | Tokens | Resultado |
 |---|---|---|---|---|
-| 1 | <N> s | <N> s | <N> s o `no medido` | RECHAZADA / APROBADA |
+| 1 | implementer | <N> s | <N> | — |
+| 1 | reviewer | <N> s | <N> | APROBADA / RECHAZADA |
+| 1 | test-reviewer | <N> s | <N> | APROBADA / RECHAZADA (o fila omitida si no participó) |
+| 1 | Revisión (pared) | <N> s | — | — |
 
-- **Total de la etapa:** <N> s (sin espera de usuario).
+- **Total de la etapa:** <N> s · <N> tokens de sub-agentes (sin espera de usuario).
 - **Espera de usuario:** <N> s (o "ninguna").
 - **Rechazos:** <N>. <causa en una línea> (`R-XX` / `T-XX`).
 - **Fricciones:** <hook `S-XX`, comando fallido, revisor fuera de formato, pausa> o "ninguna".
@@ -70,8 +74,8 @@ Reglas de medición:
 
 Al terminar todas las etapas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte y la commitea (`docs(<TICKET>): reporte — autoevaluación final`, solo el reporte). Contenido:
 
-1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo por tipo de agente y nº de iteraciones por etapa.
-2. **Cuello de botella:** dónde se fue la mayor parte del tiempo, con cifras del propio reporte.
+1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo y tokens por tipo de agente (con su porcentaje) y nº de iteraciones por etapa.
+2. **Cuello de botella:** dónde se fue la mayor parte del tiempo y de los tokens, con cifras del propio reporte.
 3. **Causas raíz de los rechazos:** agrupadas por regla o por tipo (plan ambiguo, regla mal entendida, error de implementación).
 4. **Propuestas de mejora:** como máximo cinco, priorizadas por impacto. Cada una dice qué archivo o regla del harness cambiar (`agents/…`, `skills/…`, `R-XX` / `T-XX`), qué cambio y qué dato del reporte la justifica.
 5. **Solo propuesta:** el orquestador **no aplica** las propuestas por su cuenta; las muestra al usuario en el resumen final, una línea cada una.
