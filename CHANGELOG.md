@@ -4,8 +4,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.8.0] - 2026-11-19
+
 ### Agregado
 - Skill `self-evaluation`: el orquestador mide el `planner`, el `implementer` y la revisión de cada etapa y escribe al aprobarla un reporte en `docs/reports/<plan>.md` (tiempos, rechazos y fricciones), que se commitea junto con el plan. Los tiempos del `test-reviewer` pasan de la bitácora al reporte.
+- Retrospectiva al cerrar el plan: antes del push y del PR el orquestador completa en el reporte un resumen numérico, el cuello de botella, las causas raíz de los rechazos y hasta cinco propuestas de mejora (solo propuestas, no las aplica), y la commitea.
 
 ## [0.7.0] - 2026-11-15
 

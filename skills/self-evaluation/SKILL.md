@@ -63,5 +63,15 @@ Reglas de medición:
 
 ## Retrospectiva
 
-(Reservada: se completa al cerrar el plan.)
+(Se completa al cerrar el plan; ver la sección 6.)
 ```
+
+## 6. Retrospectiva al cerrar el plan
+
+Al terminar todas las etapas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte y la commitea (`docs(<TICKET>): reporte — autoevaluación final`, solo el reporte). Contenido:
+
+1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo por tipo de agente y nº de iteraciones por etapa.
+2. **Cuello de botella:** dónde se fue la mayor parte del tiempo, con cifras del propio reporte.
+3. **Causas raíz de los rechazos:** agrupadas por regla o por tipo (plan ambiguo, regla mal entendida, error de implementación).
+4. **Propuestas de mejora:** como máximo cinco, priorizadas por impacto. Cada una dice qué archivo o regla del harness cambiar (`agents/…`, `skills/…`, `R-XX` / `T-XX`), qué cambio y qué dato del reporte la justifica.
+5. **Solo propuesta:** el orquestador **no aplica** las propuestas por su cuenta; las muestra al usuario en el resumen final, una línea cada una.

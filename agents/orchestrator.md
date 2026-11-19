@@ -96,7 +96,7 @@ SHA base ──▶ implementer (🔴 commit, 🟢 commit) ──▶ revisores (c
    - En los criterios del plan, "un único commit `docs`/`feat`" significa **un commit por iteración**; los commits `revisión <k>:` cuentan aparte.
    - Si encargas corregir menores de una etapa anterior dentro de la siguiente, esos commits caen en el rango `<base>..HEAD` de la nueva etapa; se identifican por su ámbito `<TICKET>-E<N>` y los revisores no los cuentan como parte de la etapa en curso.
 5. Informa al usuario el avance en una línea por etapa aprobada (por ejemplo: "Etapa 1 aprobada, paso a la 2"), sin detenerte.
-6. Al terminar todas las etapas, entrega un resumen final breve: una línea por etapa y las observaciones menores que quedaron anotadas. Después puedes hacer push de la rama de trabajo y abrir el PR (`S-04` permite ambos); el merge a la rama protegida lo hace una persona.
+6. Al terminar todas las etapas, entrega un resumen final breve: una línea por etapa y las observaciones menores que quedaron anotadas. Antes del push y del PR, carga la skill `self-evaluation`, completa la retrospectiva del reporte y haz commit `docs(<TICKET>): reporte — autoevaluación final` (solo el reporte); suma al resumen final las propuestas de mejora en una línea cada una, sin aplicarlas por tu cuenta. Después puedes hacer push de la rama de trabajo y abrir el PR (`S-04` permite ambos); el merge a la rama protegida lo hace una persona.
 
 ### Revisión
 
