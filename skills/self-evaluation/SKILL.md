@@ -1,6 +1,6 @@
 ---
 name: self-evaluation
-description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (`docs/reports/<TICKET>.md`) con tiempos, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
+description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (`docs/reports/<plan>.md`) con tiempos, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
 ---
 
 # Autoevaluación del plan
@@ -9,7 +9,7 @@ Cada plan ejecutado por etapas deja un reporte con lo que tardó y lo que costó
 
 ## 1. Ubicación
 
-`docs/reports/<TICKET>.md`, con el mismo identificador que el plan (con o sin ticket; ver "Identificador de trabajo" en `AGENTS.md`). Se commitea en el repo del proyecto, igual que `docs/plans/`.
+`docs/reports/<plan>.md`, donde `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Se commitea en el repo del proyecto, igual que `docs/plans/`.
 
 ## 2. Qué se mide
 
@@ -29,7 +29,7 @@ Reglas de medición:
 ## 3. Qué se anota por etapa
 
 - Tabla de tiempos por agente e iteración.
-- Nº de rechazos, cada uno con su causa en una línea y la regla citada (`R-XX`, `T-XX`).
+- Nº de rechazos, cada uno con su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
 - Fricciones: hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
 - La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la etapa siguiente) y remite a este reporte.
 
@@ -37,15 +37,15 @@ Reglas de medición:
 
 - **Durante la etapa:** los datos viven en el registro fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
 - **Al aprobar cada etapa:** justo antes del commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`), que incluye el plan y su reporte.
-- **Si la etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido, para no perder los datos.
+- **Si la etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido, y se commitea (`docs(<TICKET>): reporte — etapa N detenida`, solo el reporte) para no perder los datos ni dejar el árbol sucio si se reanuda.
 - Si la sesión se cortó y el registro se perdió, la sección se escribe con `no medido`.
 
 ## 5. Plantilla
 
 ```markdown
-# Reporte — <TICKET>
+# Reporte — <plan>
 
-- **Plan:** `docs/plans/<TICKET>.md`
+- **Plan:** `docs/plans/<plan>.md`
 - **Rama:** `<rama de trabajo>`
 - **Planner:** <N> s (o `no medido`)
 
