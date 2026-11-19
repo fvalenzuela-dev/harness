@@ -4,6 +4,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.9.0] - 2026-11-19
+
+### Cambiado
+- Si la carpeta no es un repo git, el orquestador ya no se salta el flujo: propone al usuario crear un repo local (con `.gitignore` que excluya secretos), que nace en la rama de trabajo (`git init -b <rama>`, porque `S-04` impide commitear en una protegida). Sin remoto, el resumen final indica que no hubo push ni PR.
+
 ## [0.8.0] - 2026-11-19
 
 ### Agregado

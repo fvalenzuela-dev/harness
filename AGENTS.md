@@ -53,7 +53,7 @@ Nunca se inventa un código de ticket ni se detiene el trabajo por no tenerlo.
 
 Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills/testing-standards/SKILL.md): la prueba se escribe primero y debe fallar por la razón correcta.
 
-1. El orquestador asegura la rama de trabajo y anota el SHA base de la etapa.
+1. El orquestador asegura la rama de trabajo y anota el SHA base de la etapa. Si la carpeta no es un repo git, propone al usuario crear uno local que nace en la rama de trabajo (`git init -b <rama>`); la falta de git nunca es motivo para saltarse el flujo.
 2. El `implementer` hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional).
 3. Los revisores reciben el SHA base y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD y corre la suite completa una sola vez, en `HEAD` y con cobertura (`T-12`).
 4. Si la etapa se aprueba, el orquestador escribe la sección de la etapa en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y hace commit solo del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.

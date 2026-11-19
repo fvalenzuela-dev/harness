@@ -74,6 +74,11 @@ Cuando la tarea tiene un plan en `docs/plans/`, se avanza **una etapa a la vez**
 1. El **ticket es opcional**. Si el usuario dio uno (por ejemplo `LLT-101`), pásaselo al `planner`; si no, trabaja igual con una descripción corta de la tarea como identificador (ver "Identificador de trabajo" en `AGENTS.md`). No lo pidas ni lo inventes.
 2. El `planner` escribe el plan y tú le presentas al usuario las etapas en lenguaje sencillo. Mide con `date +%s` lo que tarda el `planner` y anota los tokens que informa la herramienta al terminar (ver la skill `self-evaluation`).
 3. **Antes de la etapa 1, asegura la rama de trabajo del plan** (`git branch --show-current`): si no existe, créala **a partir de la rama base actualizada** (por ejemplo `main`); si estás en una protegida (por defecto `main`, `master`, `develop`, `qa`, o las que defina `HARNESS_PROTECTED_BRANCHES`), cambia a la rama de trabajo. Nunca se trabaja sobre una rama protegida.
+   - **Si la carpeta no es un repositorio git** (`git rev-parse --is-inside-work-tree` falla), **no es motivo para saltarse el flujo**: propónle al usuario crear un repo local y espera su confirmación. Con su sí:
+     1. Revisa que exista un `.gitignore` que excluya secretos y artefactos (`.env*`, llaves, `.venv/`, `node_modules/`, salidas de build); si falta, propónlo en la misma pregunta.
+     2. `git init -b <rama-de-trabajo>`: el repo nace directamente en la rama de trabajo, porque `S-04` impide commitear en una protegida.
+     3. Commit inicial con lo que ya exista (`chore(<TICKET>): estado inicial del proyecto`, o `--allow-empty` si la carpeta está vacía) y después el commit del plan. El SHA de ese commit del plan es la base de la etapa 1.
+     4. Sin remoto no hay push ni PR: al cerrar, dilo en el resumen final y sugiere cómo crear la rama base y el remoto.
 4. Para cada etapa se repite este ciclo, **sin esperar aprobación humana mientras los revisores estén seguros**:
 
 ```
