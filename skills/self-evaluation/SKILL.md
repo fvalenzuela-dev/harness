@@ -11,7 +11,7 @@ Cada plan ejecutado por etapas deja un reporte con lo que tardó y lo que costó
 
 - **Carpeta raíz `<dir>`:** la variable de entorno `HARNESS_TELEMETRY_DIR`; si no está definida o está vacía, `~/.harness/telemetria`. El orquestador la resuelve con `echo "${HARNESS_TELEMETRY_DIR:-$HOME/.harness/telemetria}"` (nunca `printenv` ni `env`, prohibidos por `S-02`).
 - **Proyecto `<proyecto>`:** el `basename` de `git rev-parse --show-toplevel`.
-- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada etapa.
+- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada etapa, relativa a `<dir>` (por ejemplo `<dir>/harness/20261119_auto-evaluacion.md`), nunca expandida con el nombre de usuario local.
 - **Datos para análisis:** `<dir>/<proyecto>/eventos.jsonl` (ver la sección 5).
 - El reporte **no se commitea** ni vive en el repo. La primera escritura fuera del proyecto puede pedir permiso al usuario.
 
@@ -21,7 +21,7 @@ Con `date +%s` antes y después de cada delegación, anotado en un registro **fu
 
 - `planner`: una vez, al crear el plan. Va en la cabecera del reporte.
 - Por etapa e iteración: el `implementer` y la **fase de revisión** completa.
-- Por revisor: el total que informa el `test-reviewer` en `## Tiempos` y, si la herramienta de delegación muestra duración o tokens de cada sub-agente, esos datos.
+- Por revisor: sus tokens y duración (ver "Tokens por agente") y, si participó, el total que informa el `test-reviewer` en `## Tiempos`.
 - Total de la etapa: desde que se anota el SHA base hasta el commit de aprobación, **menos la espera de usuario**.
 - **Tokens por agente:** en cada delegación (`planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
 
@@ -59,8 +59,8 @@ Reglas de medición:
 | Iteración | Agente | Tiempo | Tokens | Resultado |
 |---|---|---|---|---|
 | 1 | implementer | <N> s | <N> | — |
-| 1 | reviewer | <N> s | <N> | APROBADA / RECHAZADA |
-| 1 | test-reviewer | <N> s | <N> | APROBADA / RECHAZADA (o fila omitida si no participó) |
+| 1 | reviewer | <N> s | <N> | APROBADA / RECHAZADA (<confianza>) |
+| 1 | test-reviewer | <N> s | <N> | APROBADA / RECHAZADA (<confianza>) (o fila omitida si no participó) |
 | 1 | Revisión (pared) | <N> s | — | — |
 
 - **Total de la etapa:** <N> s · <N> tokens de sub-agentes (sin espera de usuario).
@@ -74,7 +74,7 @@ Reglas de medición:
 (Se completa al cerrar el plan; ver la sección 6.)
 ```
 
-`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `etapa` (número; `0` para el `planner`), `iteracion`, `agente` (`planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Ejemplo:
+`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `etapa` (número; `0` para el `planner`), `iteracion` (`1` para el `planner`), `agente` (`planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. Ejemplo:
 
 ```json
 {"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","etapa":1,"iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}

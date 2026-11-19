@@ -164,3 +164,4 @@ Contenido de la retrospectiva (en la skill):
   - Este plan sigue diciendo `docs/reports/<TICKET>.md` en la etapa 1; el harness usa ahora `docs/reports/<plan>.md` (ver menor E1 resuelto).
   - `agents/orchestrator.md:99`: redactar el paso 6 en orden cronológico (retrospectiva y commit → resumen con propuestas → push y PR).
   - La comprobación manual de la retrospectiva se hace con este mismo plan (`docs/reports/auto-evaluacion.md`).
+- Después del cierre (commits `1d0e90a` y `e63a596`, reviewer APROBADA 0.88): el reporte registra tokens por agente y sale del repo a la telemetría global. El reporte de este plan está ahora en `<dir>/harness/20261119_auto-evaluacion.md` (con `eventos.jsonl`); las rutas `docs/reports/…` de esta bitácora son históricas.
