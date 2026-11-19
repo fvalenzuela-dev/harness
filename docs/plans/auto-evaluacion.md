@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/auto-evaluacion` (ya creada desde `main` `e01c57b`)
 **Fecha:** 2026-11-19
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado
 
 ## ¿Qué queremos lograr?
 Que cada plan que ejecuta el harness deje un reporte con tiempos, rechazos y fricciones de cada etapa, y al final una retrospectiva con propuestas concretas de mejora. Así optimizamos el harness con datos y no con impresiones. Hoy solo el `test-reviewer` informa tiempos; no sabemos cuánto tardan el `implementer`, el `reviewer`, el `planner` ni el ciclo completo de una etapa.
@@ -87,7 +87,7 @@ Reglas que define la skill:
 - Un único commit `docs(auto-evaluacion-E1): …` por iteración; `pytest` sigue verde.
 
 ### Etapa 2 — Retrospectiva al cerrar el plan; versión 0.8.0
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapa 1 (la retrospectiva se escribe sobre el reporte que ella crea).
 
@@ -159,3 +159,8 @@ Contenido de la retrospectiva (en la skill):
   - `agents/orchestrator.md:93` y `SKILL.md:40`: el reporte escrito al detenerse por 3 rechazos queda sin commitear y ensucia el árbol si se reanuda; commitearlo (`docs(<TICKET>): reporte — etapa N detenida`).
   - `SKILL.md:32`: indicar `sin regla` si el revisor no citó una.
   - → los tres se corrigen en la etapa 2 (commit con ámbito `auto-evaluacion-E1`).
+- SHA base de la etapa 2: `cfb7633`.
+- Etapa 2 ✅ aprobada (reviewer APROBADA 0.92; commits `92cd7d4` (menores E1, resueltos) y `2e0b177`). Menores pendientes:
+  - Este plan sigue diciendo `docs/reports/<TICKET>.md` en la etapa 1; el harness usa ahora `docs/reports/<plan>.md` (ver menor E1 resuelto).
+  - `agents/orchestrator.md:99`: redactar el paso 6 en orden cronológico (retrospectiva y commit → resumen con propuestas → push y PR).
+  - La comprobación manual de la retrospectiva se hace con este mismo plan (`docs/reports/auto-evaluacion.md`).
