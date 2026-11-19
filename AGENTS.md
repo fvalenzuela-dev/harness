@@ -25,7 +25,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 
 | Agente | Rol | Herramientas | Modelo | Estado |
 |---|---|---|---|---|
-| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden | Todas | opus | Borrador v1 |
+| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden. Al cerrar un plan deja una retrospectiva con propuestas de mejora en el reporte, sin aplicarlas | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
 | [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
 | [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` y escribiendo la documentación de la etapa (`R-09`) | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
@@ -38,6 +38,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 |---|---|---|
 | [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código y de documentación obligatorias (`R-01` a `R-09`, ampliable) | `planner` (define), `implementer` (aplica), `reviewer` (verifica) |
 | [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+| [`self-evaluation`](./skills/self-evaluation/SKILL.md) | Medición de tiempos, tokens por agente, rechazos y fricciones de cada etapa y plantilla del reporte, guardado fuera del repo en `$HARNESS_TELEMETRY_DIR/<proyecto>/<yyyymmdd>_<plan>.md` (por defecto `~/.harness/telemetria`), y datos en `eventos.jsonl` | `orchestrator` |
 
 ## Identificador de trabajo (`<TICKET>`)
 
@@ -55,7 +56,7 @@ Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills
 1. El orquestador asegura la rama de trabajo y anota el SHA base de la etapa.
 2. El `implementer` hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional).
 3. Los revisores reciben el SHA base y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD y corre la suite completa una sola vez, en `HEAD` y con cobertura (`T-12`).
-4. Si la etapa se aprueba, el orquestador hace commit del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.
+4. Si la etapa se aprueba, el orquestador escribe la sección de la etapa en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y hace commit solo del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.
 
 Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`.
 
@@ -106,6 +107,13 @@ Para ampliar la lista, agrega el patrón en el script correspondiente y documén
   - Alias o funciones de `gh` y de git en la shell.
   - `curl -d @archivo` (el cuerpo de la petición no se lee) y `hub`.
 - **Merge desde la web:** el merge que alguien haga en la interfaz de GitHub o GitLab no pasa por el agente ni por ningún hook.
+
+## Variables de entorno
+
+| Variable | Uso | Por defecto |
+|---|---|---|
+| `HARNESS_PROTECTED_BRANCHES` | Ramas protegidas para `S-04` (ver arriba) | `main,master,develop,qa` |
+| `HARNESS_TELEMETRY_DIR` | Carpeta global donde el orquestador guarda los reportes de autoevaluación y `eventos.jsonl`, separados por proyecto (skill `self-evaluation`) | `~/.harness/telemetria` |
 
 ## Hooks informativos
 

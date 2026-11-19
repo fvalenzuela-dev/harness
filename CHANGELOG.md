@@ -4,6 +4,12 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.8.0] - 2026-11-19
+
+### Agregado
+- Skill `self-evaluation`: el orquestador mide el `planner`, el `implementer` y la revisión de cada etapa y escribe al aprobarla un reporte en una carpeta global fuera del repo, `<HARNESS_TELEMETRY_DIR>/<proyecto>/<yyyymmdd>_<plan>.md` (por defecto `~/.harness/telemetria`), con tiempos, rechazos y fricciones, más una línea por medición en `eventos.jsonl` para analizar todos los proyectos juntos. El reporte no se commitea. Registra también los tokens y la duración de cada sub-agente que informa la herramienta de delegación. Los tiempos del `test-reviewer` pasan de la bitácora al reporte.
+- Retrospectiva al cerrar el plan: antes del push y del PR el orquestador completa en el reporte global un resumen numérico, el cuello de botella, las causas raíz de los rechazos y hasta cinco propuestas de mejora (solo propuestas, no las aplica), e incluye las propuestas en la descripción del PR.
+
 ## [0.7.0] - 2026-11-15
 
 ### Cambiado

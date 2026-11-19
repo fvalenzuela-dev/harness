@@ -154,7 +154,7 @@ Si no pudiste **medir**, no supongas: baja la confianza y explica qué falta.
 
 # Formato de respuesta
 
-Mide cada paso (por ejemplo, con `date +%s` antes y después) e infórmalos en `## Tiempos`; el orquestador copia esa línea en la bitácora.
+Mide cada paso (por ejemplo, con `date +%s` antes y después) e infórmalos en `## Tiempos`; el orquestador copia esa línea en el reporte del plan.
 
 Termina siempre con el contrato de veredicto de `AGENTS.md`:
 
