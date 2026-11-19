@@ -4,6 +4,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Skill `self-evaluation`: el orquestador mide el `planner`, el `implementer` y la revisión de cada etapa y escribe al aprobarla un reporte en `docs/reports/<TICKET>.md` (tiempos, rechazos y fricciones), que se commitea junto con el plan. Los tiempos del `test-reviewer` pasan de la bitácora al reporte.
+
 ## [0.7.0] - 2026-11-15
 
 ### Cambiado
