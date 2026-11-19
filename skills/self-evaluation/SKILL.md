@@ -1,15 +1,19 @@
 ---
 name: self-evaluation
-description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (`docs/reports/<plan>.md`) con tiempos, tokens por agente, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
+description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (carpeta global de telemetría, fuera del repo) con tiempos, tokens por agente, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
 ---
 
 # Autoevaluación del plan
 
-Cada plan ejecutado por etapas deja un reporte con lo que tardó y lo que costó cada etapa, para optimizar el harness con datos y no con impresiones. Lo crea y edita **solo el orquestador**; los sub-agentes no lo tocan.
+Cada plan ejecutado por etapas deja un reporte con lo que tardó y lo que costó cada etapa, para optimizar el harness con datos y no con impresiones. Lo crea y edita **solo el orquestador**; los sub-agentes no lo tocan. El reporte vive fuera del repo, en una carpeta global separada por proyecto, para analizar los datos de todos los proyectos juntos.
 
 ## 1. Ubicación
 
-`docs/reports/<plan>.md`, donde `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Se commitea en el repo del proyecto, igual que `docs/plans/`.
+- **Carpeta raíz `<dir>`:** la variable de entorno `HARNESS_TELEMETRY_DIR`; si no está definida o está vacía, `~/.harness/telemetria`. El orquestador la resuelve con `echo "${HARNESS_TELEMETRY_DIR:-$HOME/.harness/telemetria}"` (nunca `printenv` ni `env`, prohibidos por `S-02`).
+- **Proyecto `<proyecto>`:** el `basename` de `git rev-parse --show-toplevel`.
+- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada etapa.
+- **Datos para análisis:** `<dir>/<proyecto>/eventos.jsonl` (ver la sección 5).
+- El reporte **no se commitea** ni vive en el repo. La primera escritura fuera del proyecto puede pedir permiso al usuario.
 
 ## 2. Qué se mide
 
@@ -36,12 +40,12 @@ Reglas de medición:
 
 ## 4. Cuándo se escribe
 
-- **Durante la etapa:** los datos viven en el registro fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
-- **Al aprobar cada etapa:** justo antes del commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`), que incluye el plan y su reporte.
-- **Si la etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido, y se commitea (`docs(<TICKET>): reporte — etapa N detenida`, solo el reporte) para no perder los datos ni dejar el árbol sucio si se reanuda.
+- **Durante la etapa:** los datos viven en un registro temporal fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
+- **Al aprobar cada etapa:** justo antes del commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`), que incluye solo el plan. En ese momento se escribe la sección de la etapa en el reporte global y se agregan las líneas de `eventos.jsonl`.
+- **Si la etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido, en el reporte global. No hay commit.
 - Si la sesión se cortó y el registro se perdió, la sección se escribe con `no medido`.
 
-## 5. Plantilla
+## 5. Plantilla y esquema de `eventos.jsonl`
 
 ```markdown
 # Reporte — <plan>
@@ -70,12 +74,18 @@ Reglas de medición:
 (Se completa al cerrar el plan; ver la sección 6.)
 ```
 
+`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `etapa` (número; `0` para el `planner`), `iteracion`, `agente` (`planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Ejemplo:
+
+```json
+{"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","etapa":1,"iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}
+```
+
 ## 6. Retrospectiva al cerrar el plan
 
-Al terminar todas las etapas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte y la commitea (`docs(<TICKET>): reporte — autoevaluación final`, solo el reporte). Contenido:
+Al terminar todas las etapas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte global (sin commit: está fuera del repo). Contenido:
 
 1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo y tokens por tipo de agente (con su porcentaje) y nº de iteraciones por etapa.
 2. **Cuello de botella:** dónde se fue la mayor parte del tiempo y de los tokens, con cifras del propio reporte.
 3. **Causas raíz de los rechazos:** agrupadas por regla o por tipo (plan ambiguo, regla mal entendida, error de implementación).
 4. **Propuestas de mejora:** como máximo cinco, priorizadas por impacto. Cada una dice qué archivo o regla del harness cambiar (`agents/…`, `skills/…`, `R-XX` / `T-XX`), qué cambio y qué dato del reporte la justifica.
-5. **Solo propuesta:** el orquestador **no aplica** las propuestas por su cuenta; las muestra al usuario en el resumen final, una línea cada una.
+5. **Solo propuesta:** el orquestador **no aplica** las propuestas por su cuenta; las muestra al usuario en el resumen final, una línea cada una, y las incluye en la descripción del PR junto con la ruta del reporte.
