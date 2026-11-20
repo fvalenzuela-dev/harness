@@ -19,6 +19,7 @@ No se repiten aquí; se cumplen tal como están en `coding-standards`:
 - `R-03`: sin código comentado.
 - `R-04`: comentarios solo de documentación y en inglés; en Python el formato es el de `PY-03`.
 - `R-05`, `R-06` y `R-07`: sin textos ni números en duro en comparaciones y retornos; constantes con nombre a nivel de módulo.
+- `R-10`: sin código duplicado; la lógica repetida se extrae a una función o constante compartida.
 
 ```python
 # Mal
