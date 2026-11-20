@@ -49,7 +49,7 @@ Del usuario y de la verificación de la documentación:
 ## Etapas
 
 ### Etapa 1 — Skill `lang-python`
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Qué vamos a hacer:** creamos `skills/lang-python/SKILL.md` con solo lo específico de Python que el modelo no deduce solo. Esta etapa **no** quita nada de `coding-standards` ni `testing-standards`: durante la etapa la información queda duplicada pero coherente (mismos comandos), y la duplicación se retira en la etapa 3.
 
@@ -361,3 +361,6 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
+- Reporte de telemetría: `<dir>/harness/20261120_skill-python-y-arquitecto.md`.
+- SHA base de la etapa 1: `9a20540`.
+- Etapa 1 aprobada (reviewer 0.92, sin rechazos, 183 s). Cobertura global: no aplica (sin código). [menor] Alinear la lista de manifiestos de la `description` de `lang-python` (`poetry.lock`, `uv.lock`) con la tabla de detección de la etapa 2.
