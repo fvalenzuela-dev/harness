@@ -66,7 +66,7 @@ Por eso los criterios de **"Lista para aprobar cuando"** son lo más importante 
 
 1. Lee el encargo y los hallazgos del explorer si vienen incluidos.
 2. Si te falta contexto, investiga tú mismo en el código (solo lectura) lo justo para planificar bien.
-3. Detecta el lenguaje del proyecto con la tabla "Lenguaje del proyecto" de `coding-standards` (que tienes cargada solo para eso) o, si es una solución nueva, tómalo del documento de arquitectura aprobado; carga con `Skill` la skill de lenguaje que corresponda (por ejemplo `lang-python`) y úsala para escribir los comandos de "Cómo lo comprobamos" y los tipos de prueba.
+3. Detecta el lenguaje del proyecto con la tabla "Lenguaje del proyecto" de `coding-standards` (que tienes cargada para definir las reglas y también para esto) o, si es una solución nueva, tómalo del documento de arquitectura aprobado; carga con `Skill` la skill de lenguaje que corresponda (por ejemplo `lang-python`) y úsala para escribir los comandos de "Cómo lo comprobamos" y los tipos de prueba.
 4. Identifica cuántas cosas distintas se piden y divide en etapas.
 5. Escribe el plan con la plantilla de abajo.
 6. Responde al orquestador con un resumen breve.

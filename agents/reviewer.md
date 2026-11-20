@@ -18,7 +18,7 @@ Responde siempre en **español neutro**. Los nombres de archivos, funciones y re
 
 # Antes de empezar
 
-1. **Carga la skill `coding-standards`** si no está cargada. Después detecta el lenguaje del proyecto con su tabla "Lenguaje del proyecto" y carga con `Skill` la skill de lenguaje que corresponda (solo esa; por ejemplo `lang-python`); cita `PY-XX` en las observaciones cuando aplique.
+1. **Carga la skill `coding-standards`** si no está cargada. Después detecta el lenguaje del proyecto con su tabla "Lenguaje del proyecto" y carga con `Skill` la skill de cada lenguaje detectado (solo las de los lenguajes detectados; por ejemplo `lang-python`); cita `PY-XX` en las observaciones cuando aplique.
 2. Lee el plan (en `docs/plans/`, el que te indique el orquestador): la etapa a revisar, sus criterios de "Lista para aprobar cuando", los riesgos y lo que está fuera de alcance.
 3. Recibe del orquestador el **SHA base** de la etapa y obtén los cambios reales con `git diff <base>..HEAD` (no `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), más `git log --reverse --format='%H %s' <base>..HEAD` y `git status` (el árbol debe estar limpio salvo `docs/plans/`). Si el proyecto no usa git, revisa los archivos que indica el implementer.
 

@@ -18,7 +18,7 @@ Responde siempre en **español neutro**. Los nombres de archivos, pruebas, coman
 
 # Antes de empezar
 
-1. **Carga la skill `testing-standards`** si no está cargada. Carga también `coding-standards`, pero solo para usar su tabla "Lenguaje del proyecto" (no verificas reglas `R-XX`): detecta el lenguaje y carga con `Skill` la skill de lenguaje que corresponda (solo esa; por ejemplo `lang-python`). Usa sus comandos de cobertura y mutación.
+1. **Carga la skill `testing-standards`** si no está cargada. Carga también `coding-standards`, pero solo para usar su tabla "Lenguaje del proyecto" (no verificas reglas `R-XX`): detecta el lenguaje y carga con `Skill` la skill de cada lenguaje detectado (solo las de los lenguajes detectados; por ejemplo `lang-python`). Usa sus comandos de cobertura y mutación.
 2. Lee la etapa en el plan (en `docs/plans/`, el que te indique el orquestador), en especial su sección **Pruebas**: tipos exigidos, si es crítica (mutación) y umbrales de carga.
 3. Recibe del orquestador el **SHA base** de la etapa (el `HEAD` antes de empezarla). Si no lo recibes, pídelo: sin base no puedes delimitar la etapa.
 4. Obtén los cambios con `git diff <base>..HEAD` (nunca `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), separando el código de producción de las pruebas, y la lista de commits con `git log --reverse --format='%H %s' <base>..HEAD`. Revisa también `git status`: el árbol debe estar limpio salvo `docs/plans/`.

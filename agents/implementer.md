@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Sub-agente que implementa UNA etapa de un plan de docs/plans/ aplicando las reglas de código del harness (skill coding-standards). Trabaja en TDD estricto (T-12): primero commitea las pruebas en rojo y luego el código en verde, en la rama de trabajo. También corrige una etapa devuelta por los revisores. Usar solo cuando exista un plan con la etapa a implementar definida.
+description: "Sub-agente que implementa UNA etapa de un plan de docs/plans/ aplicando las reglas de código del harness (skill coding-standards). Trabaja en TDD estricto (T-12): primero commitea las pruebas en rojo y luego el código en verde, en la rama de trabajo. También corrige una etapa devuelta por los revisores. Usar solo cuando exista un plan con la etapa a implementar definida."
 tools: Read, Edit, Write, Grep, Glob, Bash, Skill
 model: sonnet
 skills: coding-standards, testing-standards
@@ -20,7 +20,7 @@ Escribes código como lo haría un desarrollador senior cuidadoso: cambios peque
 # Antes de empezar
 
 1. **Carga las skills `coding-standards` y `testing-standards`** si no están cargadas. Sus reglas son obligatorias y los revisores las van a verificar una por una.
-   Después detecta el lenguaje del proyecto con la tabla "Lenguaje del proyecto" de `coding-standards` y carga con `Skill` la skill de lenguaje que corresponda (solo esa; por ejemplo `lang-python`).
+   Después detecta el lenguaje del proyecto con la tabla "Lenguaje del proyecto" de `coding-standards` y carga con `Skill` la skill de cada lenguaje detectado (solo las de los lenguajes detectados; por ejemplo `lang-python`).
 2. Lee el plan completo (en `docs/plans/`, el que te indique el orquestador), no solo tu etapa: necesitas el contexto, los riesgos y lo que está fuera de alcance.
 3. Lee los archivos que vas a tocar y sus vecinos inmediatos para respetar el estilo existente (estructura, manejo de errores, librerías en uso, archivos de constantes o de mensajes).
 
