@@ -241,7 +241,7 @@ Cambios en los agentes (un paso corto, sin copiar la tabla):
 - Documentación al día: `AGENTS.md` dice "`R-01` a `R-10`"; `lang-python` cita `R-10`; `README.md` sin cambios de documentación — no lista reglas.
 
 ### Etapa 5 — Agente `architect-howard` y convención `<rol>-<persona>`
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** nada de las etapas anteriores en su contenido; el `planner` también se toca en la etapa 2, en otra sección.
 
@@ -370,3 +370,5 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 - Etapa 3 aprobada tras 1 rechazo (reviewer 0.90, 508 s). Incluye los menores de la etapa 2 (commit 94e2228). Cobertura global: no aplica. [menor] planner.md:69: 'úsala' debe concordar en plural ('úsalas'). [menor] coding-standards:164: al quitar la tabla de R-08 se perdieron las convenciones concretas de otros lenguajes (cubiertas por 'convención oficial' hasta que tengan skill).
 - SHA base de la etapa 4: `82a46c3`.
 - Etapa 4 aprobada (reviewer 0.92, sin rechazos, 108 s). Incluye el menor de la etapa 3 (commit 1c6b56a). Cobertura global: no aplica. [menor] coding-standards:197: el ejemplo de R-10 usa el literal '@' en una comparación (contraejemplo de R-05); pasarlo a constante. [menor] coding-standards:222: el umbral 'una o dos líneas' de coincidencias triviales deja margen de criterio.
+- SHA base de la etapa 5: `d72d16c`.
+- Etapa 5 aprobada (reviewer 0.87, sin rechazos, 186 s). Incluye el menor de la etapa 4 (commit e84fe7b). Cobertura global: no aplica. [menor] README.md:168: el roadmap de hooks de escritura debe nombrar también docs/architecture/ (architect-howard). [menor] architect-howard.md:4: Bash sobra para su propósito y amplía la superficie ante inyección web; quitarlo. [menor] architect-howard.md:41: remite a PY-04 sin tener Skill; basta con el dato en línea. [menor] architect-howard.md:39,42,88 y orchestrator.md:76: falta definir el camino cuando faltan requisitos (escribir con ❓ o devolver preguntas). [menor] orchestrator.md:76-77: medir tiempo y tokens del arquitecto (self-evaluation). [menor] orchestrator.md:78: caso repo vacío sin rama base.
