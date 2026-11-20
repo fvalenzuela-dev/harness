@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/skill-python-y-arquitecto` (ya creada desde `main` 44ca4b6)
 **Fecha:** 2026-11-20
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado
 
 ## ¿Qué queremos lograr?
 Sacamos lo específico de Python de las skills generales y lo llevamos a una skill propia, `lang-python`, que los agentes cargan solo cuando el proyecto es Python. Para eso dejamos una tabla única de detección de lenguaje (manifiesto → skill) y un paso explícito en cada agente que la usa. Sumamos una regla general nueva, `R-10 · Sin código duplicado`. Además agregamos un agente nuevo, `architect-howard`, que propone arquitectura y stack cuando se crea una solución nueva, antes de que el `planner` arme el plan, y fijamos la convención de nombres `<rol>-<persona>` para agentes nuevos.
@@ -306,7 +306,7 @@ Integración:
 - Documentación al día: `AGENTS.md` (catálogo, modelo de orquestación, campos) y `README.md` (estructura con `docs/architecture/`, roadmap) describen el agente y la convención.
 
 ### Etapa 6 — Versión 0.10.0
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapas 1 a 5 aprobadas.
 
@@ -355,7 +355,6 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 - Renombrar los agentes existentes a `<rol>-<persona>`.
 - Skills para otros lenguajes (JS/TS, Java, C#, Go, …).
 - Mover los ejemplos Python de `T-12` y el procedimiento Python de `agents/test-reviewer.md` (sección 0) a `lang-python`; queda como propuesta para un plan futuro.
-- Medir al `architect-howard` en la telemetría de `self-evaluation`.
 - Hooks que impongan la escritura solo en `docs/architecture/` (como el ítem pendiente del roadmap para el `planner`).
 - Corregir código existente que no cumpla `R-10` o las reglas `PY-XX` (solo se informa como `[menor]`, según "Alcance").
 
@@ -372,3 +371,5 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 - Etapa 4 aprobada (reviewer 0.92, sin rechazos, 108 s). Incluye el menor de la etapa 3 (commit 1c6b56a). Cobertura global: no aplica. [menor] coding-standards:197: el ejemplo de R-10 usa el literal '@' en una comparación (contraejemplo de R-05); pasarlo a constante. [menor] coding-standards:222: el umbral 'una o dos líneas' de coincidencias triviales deja margen de criterio.
 - SHA base de la etapa 5: `d72d16c`.
 - Etapa 5 aprobada (reviewer 0.87, sin rechazos, 186 s). Incluye el menor de la etapa 4 (commit e84fe7b). Cobertura global: no aplica. [menor] README.md:168: el roadmap de hooks de escritura debe nombrar también docs/architecture/ (architect-howard). [menor] architect-howard.md:4: Bash sobra para su propósito y amplía la superficie ante inyección web; quitarlo. [menor] architect-howard.md:41: remite a PY-04 sin tener Skill; basta con el dato en línea. [menor] architect-howard.md:39,42,88 y orchestrator.md:76: falta definir el camino cuando faltan requisitos (escribir con ❓ o devolver preguntas). [menor] orchestrator.md:76-77: medir tiempo y tokens del arquitecto (self-evaluation). [menor] orchestrator.md:78: caso repo vacío sin rama base.
+- SHA base de la etapa 6: `0049a85`.
+- Etapa 6 aprobada (reviewer 0.88, sin rechazos, 139 s). Incluye los menores de la etapa 5 (commit ae6db10). Cobertura global: no aplica. [menor] self-evaluation:22 y plantilla (~55): falta la línea **Arquitecto:** en la cabecera del reporte. [menor] self-evaluation:78: numerar la iteracion por cada delegación del architect-howard. [menor] CHANGELOG [0.10.0]: no menciona que planner y test-reviewer precargan coding-standards ni que el planner recibe el documento de arquitectura.
