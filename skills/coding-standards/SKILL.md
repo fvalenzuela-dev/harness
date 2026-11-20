@@ -193,18 +193,20 @@ AGENTS.md  → en "Comandos": "- `npm run seed`: carga datos de ejemplo."
 La lógica repetida se extrae a una función, método o constante compartida. Cuenta como duplicado el mismo bloque de lógica (cálculo, validación, transformación, armado de mensajes o consultas) en dos o más lugares del código nuevo o modificado, o el código nuevo que repite lógica que ya existe en el proyecto en vez de reutilizarla.
 
 ```python
+EMAIL_SEPARATOR = "@"
+
 # Mal: la misma validación copiada en dos funciones
 def create_user(email):
-    if "@" not in email or len(email) > MAX_EMAIL_LENGTH:
+    if EMAIL_SEPARATOR not in email or len(email) > MAX_EMAIL_LENGTH:
         raise ValueError(INVALID_EMAIL_MESSAGE)
 
 def update_user(email):
-    if "@" not in email or len(email) > MAX_EMAIL_LENGTH:
+    if EMAIL_SEPARATOR not in email or len(email) > MAX_EMAIL_LENGTH:
         raise ValueError(INVALID_EMAIL_MESSAGE)
 
 # Bien
 def validate_email(email):
-    if "@" not in email or len(email) > MAX_EMAIL_LENGTH:
+    if EMAIL_SEPARATOR not in email or len(email) > MAX_EMAIL_LENGTH:
         raise ValueError(INVALID_EMAIL_MESSAGE)
 
 def create_user(email):
