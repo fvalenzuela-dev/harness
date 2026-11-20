@@ -1,11 +1,11 @@
 ---
 name: self-evaluation
-description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (carpeta global de telemetría, fuera del repo) con tiempos, tokens por agente, rechazos y fricciones de cada etapa. Cargar al aprobar una etapa o al detenerse por 3 rechazos, cuando el orquestador ejecuta un plan por etapas. La usa el orquestador.
+description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (carpeta global de telemetría, fuera del repo) con tiempos, tokens por agente, rechazos y fricciones de cada tanda de etapas. Cargar al aprobar una tanda o al detenerse por 3 rechazos de una etapa, cuando el orquestador ejecuta un plan por tandas (un plan sin tandas es una tanda por etapa). La usa el orquestador.
 ---
 
 # Autoevaluación del plan
 
-Cada plan ejecutado por etapas deja un reporte con lo que tardó y lo que costó cada etapa, para optimizar el harness con datos y no con impresiones. Lo crea y edita **solo el orquestador**; los sub-agentes no lo tocan. El reporte vive fuera del repo, en una carpeta global separada por proyecto, para analizar los datos de todos los proyectos juntos.
+Cada plan ejecutado por tandas deja un reporte con lo que tardó y lo que costó cada tanda (grupo de 1 a 3 etapas consecutivas que se implementan y revisan juntas; ver "Ejecución por tandas" en `AGENTS.md`), para optimizar el harness con datos y no con impresiones. Lo crea y edita **solo el orquestador**; los sub-agentes no lo tocan. El reporte vive fuera del repo, en una carpeta global separada por proyecto, para analizar los datos de todos los proyectos juntos.
 
 ## 1. Ubicación
 
@@ -21,9 +21,9 @@ Con `date +%s` antes y después de cada delegación, anotado en un registro **fu
 
 - `architect-howard`: una vez por delegación, solo en soluciones nuevas (antes del `planner`). Va en la cabecera del reporte.
 - `planner`: una vez, al crear el plan. Va en la cabecera del reporte.
-- Por etapa e iteración: el `implementer` y la **fase de revisión** completa.
+- Por tanda e iteración: el `implementer` y la **fase de revisión** completa.
 - Por revisor: sus tokens y duración (ver "Tokens por agente") y, si participó, el total que informa el `test-reviewer` en `## Tiempos`.
-- Total de la etapa: desde que se anota el SHA base hasta el commit de aprobación, **menos la espera de usuario**.
+- Total de la tanda: desde que se anota el SHA base de la tanda hasta el commit de aprobación, **menos la espera de usuario**.
 - **Tokens por agente:** en cada delegación (`architect-howard`, `planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
 
 Reglas de medición:
@@ -32,18 +32,19 @@ Reglas de medición:
 - **Espera de usuario:** el tiempo que el plan espera a una persona (pausas por confianza baja, decisiones) se anota aparte y **no cuenta** como tiempo del harness.
 - **Sin datos inventados:** lo que no se midió se escribe `no medido`, nunca se estima.
 
-## 3. Qué se anota por etapa
+## 3. Qué se anota por tanda
 
-- Tabla de tiempos por agente e iteración.
-- Nº de rechazos, cada uno con su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
-- Fricciones: hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
+- Tabla de tiempos por agente e iteración, y el total de la tanda.
+- Por cada etapa de la tanda: su resultado final y su nº de rechazos (los rechazos se cuentan por etapa).
+- Cada rechazo, con su etapa, su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
+- Fricciones: tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
 - La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la etapa siguiente) y remite a este reporte.
 
 ## 4. Cuándo se escribe
 
 - **Durante la etapa:** los datos viven en un registro temporal fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
-- **Al aprobar cada etapa:** justo antes del commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`), que incluye solo el plan. En ese momento se escribe la sección de la etapa en el reporte global y se agregan las líneas de `eventos.jsonl`.
-- **Si la etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido, en el reporte global. No hay commit.
+- **Al aprobar cada tanda:** justo antes de su commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`, `etapas N y M aprobadas` o `etapas N a M aprobadas`), que incluye solo el plan. En ese momento se escribe la sección de la tanda en el reporte global y se agregan las líneas de `eventos.jsonl`.
+- **Si una etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido de la tanda, en el reporte global. No hay commit; las etapas ya aprobadas conservan su marca.
 - Si la sesión se cortó y el registro se perdió, la sección se escribe con `no medido`.
 
 ## 5. Plantilla y esquema de `eventos.jsonl`
@@ -55,7 +56,7 @@ Reglas de medición:
 - **Rama:** `<rama de trabajo>`
 - **Planner:** <N> s · <N> tokens (o `no medido`)
 
-## Etapa <N> — <nombre>
+## Tanda <T> — etapas <lista>
 
 | Iteración | Agente | Tiempo | Tokens | Resultado |
 |---|---|---|---|---|
@@ -64,9 +65,12 @@ Reglas de medición:
 | 1 | test-reviewer | <N> s | <N> | APROBADA / RECHAZADA (<confianza>) (o fila omitida si no participó) |
 | 1 | Revisión (pared) | <N> s | — | — |
 
-- **Total de la etapa:** <N> s · <N> tokens de sub-agentes (sin espera de usuario).
+Con varias etapas, la columna Resultado de cada revisor lista el resultado de cada etapa (por ejemplo `E2 APROBADA (0.9) · E3 RECHAZADA (0.8)`).
+
+- **Total de la tanda:** <N> s · <N> tokens de sub-agentes (sin espera de usuario).
+- **Etapas:** una línea por etapa con su resultado final y sus rechazos (`E<N>: APROBADA, <k> rechazos`).
 - **Espera de usuario:** <N> s (o "ninguna").
-- **Rechazos:** <N>. <causa en una línea> (`R-XX` / `T-XX`).
+- **Rechazos:** <N> en total. <etapa> · <causa en una línea> (`R-XX` / `T-XX`).
 - **Fricciones:** <hook `S-XX`, comando fallido, revisor fuera de formato, pausa> o "ninguna".
 - **Tiempos del test-reviewer:** <línea `## Tiempos` copiada> o "no participó".
 
@@ -75,17 +79,34 @@ Reglas de medición:
 (Se completa al cerrar el plan; ver la sección 6.)
 ```
 
-`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `etapa` (número; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para ambos), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. Ejemplo:
+`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `tanda` (número; `0` para el `architect-howard` y el `planner`), `etapas` (lista de números de etapa de la iteración; `[0]` para ambos), `etapa` (ver reglas abajo; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para ambos), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `tanda_total` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. `tanda` y `etapas` van en **todas** las líneas. Reglas por tipo de línea:
+
+- **Delegación** (`implementer`, `reviewer`, `test-reviewer`, `revision_pared`) y `tanda_total`: llevan `segundos` y `tokens` (el costo de la tanda va en `tanda_total`). `etapa` es el número de etapa si la tanda tiene una sola y `null` si tiene varias; en tandas de varias etapas, los revisores llevan `resultado` y `confianza` en `null` en esta línea.
+- **Veredicto por etapa** (solo en tandas de varias etapas): una línea por revisor y etapa, con `agente` igual al revisor, `etapa` = N, `segundos` y `tokens` en `null`, y su `resultado` y `confianza`. El `test-reviewer` solo aparece en las etapas con código.
+- **`etapa_total`:** una línea por etapa con su `resultado` final; `segundos` y `tokens` en `null` si la tanda tiene varias etapas (no se pueden separar; el costo está en `tanda_total`).
+- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`.
+- Una tanda de una etapa produce las mismas líneas de antes más `tanda`, `etapas` y una línea `tanda_total`; los `null` no suman, así que las sumas de tokens por agente siguen siendo comparables.
+
+Ejemplo de una tanda de una etapa:
 
 ```json
-{"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","etapa":1,"iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}
+{"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","tanda":1,"etapas":[1],"etapa":1,"iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}
+```
+
+Ejemplo de una tanda de tres etapas (delegación del revisor, veredicto de la etapa 2, total de etapa y total de tanda):
+
+```json
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":null,"iteracion":1,"agente":"reviewer","segundos":251,"tokens":61000,"resultado":null,"confianza":null}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":2,"iteracion":1,"agente":"reviewer","segundos":null,"tokens":null,"resultado":"APROBADA","confianza":0.9}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":2,"iteracion":1,"agente":"etapa_total","segundos":null,"tokens":null,"resultado":"APROBADA","confianza":null}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":null,"iteracion":1,"agente":"tanda_total","segundos":600,"tokens":180000,"resultado":null,"confianza":null}
 ```
 
 ## 6. Retrospectiva al cerrar el plan
 
-Al terminar todas las etapas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte global (sin commit: está fuera del repo). Contenido:
+Al terminar todas las tandas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte global (sin commit: está fuera del repo). Contenido:
 
-1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo y tokens por tipo de agente (con su porcentaje) y nº de iteraciones por etapa.
+1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo y tokens por tipo de agente (con su porcentaje) y nº de iteraciones por etapa y por tanda.
 2. **Cuello de botella:** dónde se fue la mayor parte del tiempo y de los tokens, con cifras del propio reporte.
 3. **Causas raíz de los rechazos:** agrupadas por regla o por tipo (plan ambiguo, regla mal entendida, error de implementación).
 4. **Propuestas de mejora:** como máximo cinco, priorizadas por impacto. Cada una dice qué archivo o regla del harness cambiar (`agents/…`, `skills/…`, `R-XX` / `T-XX`), qué cambio y qué dato del reporte la justifica.
