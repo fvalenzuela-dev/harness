@@ -154,7 +154,7 @@ Cambios en los agentes (un paso corto, sin copiar la tabla):
 - Documentación al día: `AGENTS.md` refleja quién usa la tabla, cuándo se carga `lang-python`, las herramientas nuevas en el catálogo y los campos `skills`/`Skill` en "Campos"; `README.md` sin cambios de documentación — detección interna de los agentes.
 
 ### Etapa 3 — `R-08` sin tabla y `testing-standards` sin lo Python
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapas 1 y 2 (el contenido ya vive en `lang-python` y los agentes la cargan; la prueba de humo de la etapa 2 confirmó la carga).
 
@@ -366,3 +366,5 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 - SHA base de la etapa 2: `b534122`.
 - Etapa 1 aprobada (reviewer 0.92, sin rechazos, 183 s). Cobertura global: no aplica (sin código). [menor] Alinear la lista de manifiestos de la `description` de `lang-python` (`poetry.lock`, `uv.lock`) con la tabla de detección de la etapa 2.
 - Etapa 2 aprobada (reviewer 0.82, sin rechazos, 531 s). Prueba de humo 2026-11-20: en un repo temporal con pyproject.toml, el sub-agente harness:reviewer leyó el manifiesto e invocó Skill con harness:lang-python (plugin cargado con --plugin-dir desde esta rama, el instalado desactivado). Cobertura global: no aplica. [menor] AGENTS.md:39 y planner.md:69: coding-standards se usa también (no solo) para la tabla de detección. [menor] implementer/reviewer/test-reviewer: 'solo esa' skill puede leerse como una sola; mejor 'solo las de los lenguajes detectados'. [menor] agents/implementer.md:3: la description sin comillas no es YAML estricto (preexistente).
+- SHA base de la etapa 3: `5372130`.
+- Etapa 3 aprobada tras 1 rechazo (reviewer 0.90, 508 s). Incluye los menores de la etapa 2 (commit 94e2228). Cobertura global: no aplica. [menor] planner.md:69: 'úsala' debe concordar en plural ('úsalas'). [menor] coding-standards:164: al quitar la tabla de R-08 se perdieron las convenciones concretas de otros lenguajes (cubiertas por 'convención oficial' hasta que tengan skill).
