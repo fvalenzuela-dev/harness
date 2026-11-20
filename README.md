@@ -45,7 +45,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── docs/                  # Decisiones de diseño, diagramas, notas
+├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
 ```
@@ -163,6 +163,7 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 - [x] Aviso de actualización del plugin (FV_02)
 - [x] Skill de lenguaje `lang-python`
 - [ ] Publicar el repositorio git e instalarlo en el equipo
+- [x] Agente `architect-howard` para soluciones nuevas
 - [ ] Prueba de punta a punta con un ticket de ejemplo
 - [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner)
 - [ ] Documentar convenciones de contribución

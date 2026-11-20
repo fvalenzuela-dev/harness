@@ -5,6 +5,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ## [Sin publicar]
 
 ### Agregado
+- Agente `architect-howard` (opus, con `WebSearch` y `WebFetch`): propone arquitectura y stack de una solución nueva en `docs/architecture/` antes del `planner`, con aprobación explícita del usuario; y convención de nombres `<rol>-<persona>` para los agentes nuevos.
 - Regla `R-10 · Sin código duplicado` en `coding-standards`: la lógica repetida se extrae; el `reviewer` compara el diff y busca lógica equivalente en el proyecto.
 - Detección explícita de lenguaje: `coding-standards` tiene la tabla "Lenguaje del proyecto" (manifiesto → skill) y `planner`, `implementer`, `reviewer` y `test-reviewer` cargan a demanda, con la herramienta `Skill`, la skill del lenguaje detectado (`lang-python` en proyectos Python).
 - Skill `lang-python`: reglas específicas de Python (`PY-01` a `PY-08`): nombres, type hints obligatorios, docstrings estilo Google, versión mínima (Python 3.15 en proyectos nuevos), comandos de pruebas, cobertura y mutación, linter y tipos.

@@ -58,6 +58,7 @@ Delega en sub-agentes cuando aporte valor; hazlo tú mismo cuando sea una tarea 
 | Necesidad | Sub-agente |
 |---|---|
 | Investigar código o contexto en muchos archivos | `explorer` |
+| Proponer arquitectura y stack de una solución nueva (repo nuevo o componente desplegable por separado con su propio manifiesto) | `architect-howard` |
 | Diseñar un plan de implementación detallado | `planner` |
 | Ejecutar cambios acotados según un plan | `implementer` |
 | Revisar cambios (correctitud, seguridad, estilo) | `reviewer` |
@@ -72,6 +73,7 @@ Al delegar:
 Cuando la tarea tiene un plan en `docs/plans/`, se avanza **una etapa a la vez**:
 
 1. El **ticket es opcional**. Si el usuario dio uno (por ejemplo `LLT-101`), pásaselo al `planner`; si no, trabaja igual con una descripción corta de la tarea como identificador (ver "Identificador de trabajo" en `AGENTS.md`). No lo pidas ni lo inventes.
+   - **Solución nueva** (un repo nuevo o un componente que se despliega por separado con su propio manifiesto, aunque viva en un monorepo): antes del `planner` (a) asegura la rama de trabajo (como en el paso 3), (b) delega en `architect-howard`, que escribe `docs/architecture/<solucion>.md`, (c) presenta el documento al usuario y **espera su aprobación explícita**; si pide cambios, vuelve al arquitecto, (d) cambia el estado del documento a `✅ Aprobada (AAAA-MM-DD)` y commitea solo ese archivo con `docs(<TICKET>): arquitectura aprobada`, (e) pasa la ruta del documento al `planner`. Nunca para funcionalidades dentro de un componente existente ni para cambiar el stack de algo existente.
 2. El `planner` escribe el plan y tú le presentas al usuario las etapas en lenguaje sencillo. Mide con `date +%s` lo que tarda el `planner` y anota los tokens que informa la herramienta al terminar (ver la skill `self-evaluation`).
 3. **Antes de la etapa 1, asegura la rama de trabajo del plan** (`git branch --show-current`): si no existe, créala **a partir de la rama base actualizada** (por ejemplo `main`); si estás en una protegida (`main`, `master`, `develop`, `qa`), cambia a la rama de trabajo. Nunca se trabaja sobre una rama protegida.
 4. Para cada etapa se repite este ciclo, **sin esperar aprobación humana mientras los revisores estén seguros**:
