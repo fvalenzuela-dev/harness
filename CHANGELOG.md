@@ -5,6 +5,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ## [Sin publicar]
 
 ### Agregado
+- Detección explícita de lenguaje: `coding-standards` tiene la tabla "Lenguaje del proyecto" (manifiesto → skill) y `planner`, `implementer`, `reviewer` y `test-reviewer` cargan a demanda, con la herramienta `Skill`, la skill del lenguaje detectado (`lang-python` en proyectos Python).
 - Skill `lang-python`: reglas específicas de Python (`PY-01` a `PY-08`): nombres, type hints obligatorios, docstrings estilo Google, versión mínima (Python 3.15 en proyectos nuevos), comandos de pruebas, cobertura y mutación, linter y tipos.
 
 ## [0.9.0] - 2026-11-20

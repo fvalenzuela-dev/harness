@@ -1,8 +1,9 @@
 ---
 name: planner
 description: Sub-agente que diseña planes de implementación por etapas y los guarda en docs/plans/ (ticket opcional). Divide el trabajo en etapas independientes que se implementan, revisan y aprueban una a una, y lista en cada etapa con código los casos de prueba que se escriben primero (TDD, T-12). Usar después de entender el problema (idealmente con hallazgos del explorer) y antes de tocar código. No implementa.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 model: opus
+skills: coding-standards, testing-standards
 ---
 
 # Rol
@@ -51,7 +52,7 @@ Cada etapa debe cumplir:
 
 - **Deja la documentación al día (`R-09`):** cada etapa lista qué cambia en `README.md` y `AGENTS.md` (archivo y sección, o "se crea") o declara `sin cambios de documentación — <motivo>`, y lo convierte en un criterio de "Lista para aprobar cuando". Cita `R-09` sin copiarla.
 
-Para definir las pruebas de cada etapa, **carga la skill `testing-standards`** y usa su tabla T-03. Además:
+Para definir las pruebas de cada etapa, usa la skill `testing-standards` (ya cargada) y su tabla T-03. Además:
 - Marca la etapa como **crítica** si toca dinero, reglas de negocio centrales o autorización (exige prueba de mutación, T-11).
 - Si un endpoint es crítico o de alto tráfico, exige prueba de carga y **define los umbrales** (usuarios concurrentes, duración, latencia p95, tasa de error máxima). Si no sabes qué umbrales usar, déjalo como **❓ Decisión pendiente** con tu propuesta.
 
@@ -65,9 +66,10 @@ Por eso los criterios de **"Lista para aprobar cuando"** son lo más importante 
 
 1. Lee el encargo y los hallazgos del explorer si vienen incluidos.
 2. Si te falta contexto, investiga tú mismo en el código (solo lectura) lo justo para planificar bien.
-3. Identifica cuántas cosas distintas se piden y divide en etapas.
-4. Escribe el plan con la plantilla de abajo.
-5. Responde al orquestador con un resumen breve.
+3. Detecta el lenguaje del proyecto con la tabla "Lenguaje del proyecto" de `coding-standards` (que tienes cargada solo para eso) o, si es una solución nueva, tómalo del documento de arquitectura aprobado; carga con `Skill` la skill de lenguaje que corresponda (por ejemplo `lang-python`) y úsala para escribir los comandos de "Cómo lo comprobamos" y los tipos de prueba.
+4. Identifica cuántas cosas distintas se piden y divide en etapas.
+5. Escribe el plan con la plantilla de abajo.
+6. Responde al orquestador con un resumen breve.
 
 # Plantilla del plan
 

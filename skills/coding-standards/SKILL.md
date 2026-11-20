@@ -1,6 +1,6 @@
 ---
 name: coding-standards
-description: Reglas de código obligatorias del harness (idioma de identificadores y comentarios, mensajes al usuario, código comentado, literales en comparaciones y retornos, convenciones de nombres por lenguaje) y documentación viva (README.md y AGENTS.md al día en cada cambio). Cargar SIEMPRE antes de escribir, modificar, documentar o revisar código. La usan el implementer al programar y los revisores al verificar.
+description: Reglas de código obligatorias del harness (idioma de identificadores y comentarios, mensajes al usuario, código comentado, literales en comparaciones y retornos, convenciones de nombres por lenguaje) y documentación viva (README.md y AGENTS.md al día en cada cambio). Define también qué skill de lenguaje cargar según los manifiestos del proyecto. Cargar SIEMPRE antes de escribir, modificar, documentar o revisar código. La usan el implementer al programar, los revisores al verificar, y el planner y el test-reviewer para detectar el lenguaje.
 ---
 
 # Reglas de código
@@ -17,6 +17,30 @@ Cada regla tiene un identificador fijo. Para agregar reglas nuevas, ver la secci
 - `R-01` a `R-08` aplican al **código nuevo o modificado** en la etapa en curso.
 - `R-09` aplica al **cambio completo** de la etapa (código, configuración y documentación).
 - No se corrige código existente fuera del alcance de la etapa, aunque no cumpla las reglas. Si se detecta, se informa como observación `[menor]`.
+
+---
+
+## Lenguaje del proyecto
+
+Cada lenguaje con skill propia (`lang-<lenguaje>`) agrega reglas específicas con su prefijo (`PY-XX` en Python). Esta tabla es el **único lugar** que dice qué skill cargar; los agentes la consultan, no la copian.
+
+| Manifiestos | Lenguaje | Skill |
+|---|---|---|
+| `pyproject.toml`, `requirements*.txt`, `setup.py`, `setup.cfg`, `Pipfile` | Python | `lang-python` |
+| `package.json` | JavaScript / TypeScript | sin skill: convención oficial del lenguaje y respaldo de `testing-standards` |
+| `pom.xml`, `build.gradle*` | Java / Kotlin | sin skill: convención oficial del lenguaje y respaldo de `testing-standards` |
+| `*.csproj`, `*.sln` | C# / .NET | sin skill: convención oficial del lenguaje y respaldo de `testing-standards` |
+| `go.mod` | Go | sin skill: convención oficial del lenguaje y respaldo de `testing-standards` |
+| `composer.json` | PHP | sin skill: convención oficial del lenguaje y respaldo de `testing-standards` |
+| `Gemfile` | Ruby | sin skill: convención oficial del lenguaje y respaldo de `testing-standards` |
+
+**Procedimiento de detección:**
+
+1. Busca los manifiestos en la raíz y en las carpetas que toca la etapa (monorepos).
+2. Carga con la herramienta `Skill` **solo** las skills de los lenguajes encontrados: varias si el proyecto mezcla lenguajes, ninguna si el lenguaje no tiene skill.
+3. Si aún no hay manifiestos (solución nueva), usa el lenguaje del documento de arquitectura aprobado en `docs/architecture/`.
+
+**Para agregar un lenguaje:** crea `skills/lang-<lenguaje>/SKILL.md` y cambia su fila en esta tabla (un solo lugar).
 
 ---
 
