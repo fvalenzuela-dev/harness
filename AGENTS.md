@@ -38,6 +38,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 |---|---|---|
 | [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código y de documentación obligatorias (`R-01` a `R-09`, ampliable) | `planner` (define), `implementer` (aplica), `reviewer` (verifica) |
 | [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
+| [`lang-python`](./skills/lang-python/SKILL.md) | Reglas específicas de Python (`PY-01` a `PY-08`, ampliable): nombres, type hints, docstrings estilo Google, versión mínima y comandos de pruebas, cobertura, mutación, linter y tipos. Complementa a `coding-standards` y `testing-standards` | `planner`, `implementer`, `reviewer` y `test-reviewer`, cuando el proyecto es Python |
 | [`self-evaluation`](./skills/self-evaluation/SKILL.md) | Medición de tiempos, tokens por agente, rechazos y fricciones de cada etapa y plantilla del reporte, guardado fuera del repo en `$HARNESS_TELEMETRY_DIR/<proyecto>/<yyyymmdd>_<plan>.md` (por defecto `~/.harness/telemetria`), y datos en `eventos.jsonl` | `orchestrator` |
 
 ## Identificador de trabajo (`<TICKET>`)

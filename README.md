@@ -161,6 +161,7 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 - [x] Crear `plugin.json`
 - [x] Probar la carga local (agentes, skills, hooks y orchestrator como agente principal)
 - [x] Aviso de actualización del plugin (FV_02)
+- [x] Skill de lenguaje `lang-python`
 - [ ] Publicar el repositorio git e instalarlo en el equipo
 - [ ] Prueba de punta a punta con un ticket de ejemplo
 - [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner)
