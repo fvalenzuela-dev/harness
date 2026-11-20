@@ -98,7 +98,7 @@ El orquestador puede ejecutar este plan por tandas desde ya, siguiendo "Decision
 ## Etapas
 
 ### Etapa 1 — El `planner` agrupa en tandas
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** enseñamos al `planner` a agrupar etapas en tandas con D1, D2 y D3, y lo reflejamos en su plantilla y su respuesta. Agregamos en `AGENTS.md` una sección breve que define la tanda para personas.
@@ -131,7 +131,7 @@ El orquestador puede ejecutar este plan por tandas desde ya, siguiendo "Decision
 - Un único commit `docs(ejecucion-por-tandas-E1): …` por iteración.
 
 ### Etapa 2 — Contrato de veredicto por etapa y `reviewer` por tanda
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** extendemos el contrato de veredicto con D6 y la tabla de combinación con D7 en `AGENTS.md`, y adaptamos el `reviewer` para revisar una tanda: SHA base de la tanda, lista de etapas, un resultado y una confianza por etapa, y observaciones con prefijo `E<N>`.
@@ -161,7 +161,7 @@ El orquestador puede ejecutar este plan por tandas desde ya, siguiendo "Decision
 - Un único commit `docs(ejecucion-por-tandas-E2): …` por iteración.
 
 ### Etapa 3 — `test-reviewer` por tanda y ajustes de `T-12`
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** el `test-reviewer` revisa una tanda: evidencia TDD por etapa con código dentro del rango, una sola corrida de la suite en `HEAD`, cobertura sobre el diff atribuida por archivo (D8) y un veredicto por etapa con código (D6). Ajustamos `T-12` para el refactor puro y la verificación por tanda.
@@ -313,3 +313,6 @@ Ninguna.
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
+- Reporte de telemetría: `<dir>/harness/20261120_ejecucion-por-tandas.md`.
+- SHA base de la tanda 1: `1e4ae99`.
+- Tanda 1 (etapas 1, 2 y 3) aprobada (reviewer: E1 0.92, E2 0.90, E3 0.90; sin rechazos; 251 s). Cobertura global: no aplica. [menor] E1 planner.md:83: el paso 5 debe decir que después se agrupan en tandas. [menor] E2 reviewer.md:42: decidir por tanda si corre pruebas (si alguna etapa tiene código, asume test-reviewer). [menor] E2/E3 reviewer.md:28, test-reviewer.md:30,98 y D7 del plan: cerrar el patrón de grep con el paréntesis del ámbito ('<TICKET>-E<N>)') para no confundir E1 con E10–E19. [menor] E3 test-reviewer.md:99-100,161,181: formato por etapa siempre que la tanda tenga varias etapas, y cobertura de referencia 'de la tanda anterior'.
