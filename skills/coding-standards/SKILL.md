@@ -1,6 +1,6 @@
 ---
 name: coding-standards
-description: Reglas de código obligatorias del harness (idioma de identificadores y comentarios, mensajes al usuario, código comentado, literales en comparaciones y retornos, convenciones de nombres por lenguaje) y documentación viva (README.md y AGENTS.md al día en cada cambio). Define también qué skill de lenguaje cargar según los manifiestos del proyecto. Cargar SIEMPRE antes de escribir, modificar, documentar o revisar código. La usan el implementer al programar, los revisores al verificar, y el planner y el test-reviewer para detectar el lenguaje.
+description: Reglas de código obligatorias del harness (idioma de identificadores y comentarios, mensajes al usuario, código comentado, literales en comparaciones y retornos, convenciones de nombres, que remite a la skill del lenguaje) y documentación viva (README.md y AGENTS.md al día en cada cambio). Define también qué skill de lenguaje cargar según los manifiestos del proyecto. Cargar SIEMPRE antes de escribir, modificar, documentar o revisar código. La usan el implementer al programar, los revisores al verificar, y el planner y el test-reviewer para detectar el lenguaje.
 ---
 
 # Reglas de código
@@ -161,20 +161,7 @@ return USER_CREATED_MESSAGE;
 
 ## R-08 · Convenciones de nombres según el lenguaje
 
-Se sigue la convención oficial o más aceptada de cada lenguaje. Si el proyecto tiene un linter o formateador configurado, **manda la configuración del proyecto**.
-
-| Lenguaje | Variables y funciones | Clases y tipos | Constantes | Archivos |
-|---|---|---|---|---|
-| Python | `snake_case` | `PascalCase` | `UPPER_SNAKE_CASE` | `snake_case.py` |
-| JavaScript / TypeScript | `camelCase` | `PascalCase` | `UPPER_SNAKE_CASE` | `kebab-case` o `camelCase` según el proyecto; componentes `PascalCase` |
-| Java / Kotlin | `camelCase` | `PascalCase` | `UPPER_SNAKE_CASE` | `PascalCase.java` / `.kt` |
-| C# | `camelCase` (locales), `PascalCase` (métodos y propiedades) | `PascalCase` (interfaces con prefijo `I`) | `PascalCase` | `PascalCase.cs` |
-| Go | `camelCase` (privado), `PascalCase` (exportado) | `PascalCase` / `camelCase` según visibilidad | igual que variables | `snake_case.go` |
-| PHP | `camelCase` | `PascalCase` | `UPPER_SNAKE_CASE` | `PascalCase.php` (PSR-4) |
-| Ruby | `snake_case` | `PascalCase` | `UPPER_SNAKE_CASE` | `snake_case.rb` |
-| SQL | `snake_case` (tablas y columnas) | — | — | — |
-
-Para lenguajes que no estén en la tabla, se usa la guía de estilo oficial del lenguaje.
+Se sigue la skill del lenguaje detectado (sección "Lenguaje del proyecto"). Si el lenguaje no tiene skill, se usa la convención oficial o más aceptada del lenguaje. Si el proyecto tiene un linter o formateador configurado, **manda la configuración del proyecto**. En SQL, tablas y columnas van en `snake_case`.
 
 ## R-09 · Documentación viva
 

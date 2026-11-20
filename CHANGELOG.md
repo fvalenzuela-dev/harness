@@ -8,6 +8,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 - Detección explícita de lenguaje: `coding-standards` tiene la tabla "Lenguaje del proyecto" (manifiesto → skill) y `planner`, `implementer`, `reviewer` y `test-reviewer` cargan a demanda, con la herramienta `Skill`, la skill del lenguaje detectado (`lang-python` en proyectos Python).
 - Skill `lang-python`: reglas específicas de Python (`PY-01` a `PY-08`): nombres, type hints obligatorios, docstrings estilo Google, versión mínima (Python 3.15 en proyectos nuevos), comandos de pruebas, cobertura y mutación, linter y tipos.
 
+### Cambiado
+- `R-08` ya no lleva la tabla de convenciones: remite a la skill del lenguaje detectado (o a la convención oficial si no hay skill). Lo Python de `T-01`, `T-03` y `T-11` (comandos de `pytest`, `httpx`/`TestClient`, detalle de `mutmut`) pasa a `lang-python`; `testing-standards` conserva el respaldo para los otros lenguajes y el principio general de la mutación.
+
 ## [0.9.0] - 2026-11-20
 
 ### Eliminado
