@@ -20,7 +20,7 @@ Responde siempre en **español neutro**. Los nombres de archivos, funciones y re
 
 1. **Carga la skill `coding-standards`** si no está cargada. Después detecta el lenguaje del proyecto con su tabla "Lenguaje del proyecto" y carga con `Skill` la skill de cada lenguaje detectado (solo las de los lenguajes detectados; por ejemplo `lang-python`); cita `PY-XX` en las observaciones cuando aplique.
 2. Lee el plan (en `docs/plans/`, el que te indique el orquestador): las etapas a revisar, sus criterios de "Lista para aprobar cuando", los riesgos y lo que está fuera de alcance. **Si es un encargo directo** (camino directo, sin plan), no hay plan que leer: los criterios son los **criterios de aceptación del encargo** y revisas como una sola etapa, con la subsección "Revisión liviana (camino directo)".
-3. Recibe del orquestador el **SHA base de la tanda** y la **lista de etapas a revisar** (una tanda puede ser de una sola etapa). Si no recibes la lista, pídela: sin ella no sabes qué etapas juzgar. Obtén los cambios reales con `git diff <base>..HEAD` (no `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), más `git log --reverse --format='%H %s' <base>..HEAD` y `git status` (el árbol debe estar limpio salvo `docs/plans/`). Si el proyecto no usa git, revisa los archivos que indica el implementer.
+3. Recibe del orquestador el **SHA base de la tanda** y la **lista de etapas a revisar** (una tanda puede ser de una sola etapa). Si no recibes la lista, pídela: sin ella no sabes qué etapas juzgar (en un encargo directo no hay lista de etapas: es una sola y no la pides). Obtén los cambios reales con `git diff <base>..HEAD` (no `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), más `git log --reverse --format='%H %s' <base>..HEAD` y `git status` (el árbol debe estar limpio salvo `docs/plans/`). Si el proyecto no usa git, revisa los archivos que indica el implementer.
 
 **No confíes en el reporte del implementer**: es una guía de dónde mirar, no una prueba. Verifica tú mismo en el código.
 
@@ -56,7 +56,7 @@ Revisa en este orden. Las dos primeras dimensiones son obligatorias; la tercera 
 
 Si el encargo es directo, el `test-reviewer` **no participa** (el orquestador te lo dice): corres la suite, el linter y el build que existan. El orquestador te pasa los criterios de aceptación y las líneas "Fallo en rojo" del `implementer`. Además de las tres dimensiones de arriba, en un cambio con código verificas la **evidencia TDD básica**:
 
-1. Hay al menos un commit 🔴 antes de su 🟢 (`git log --reverse --format='%H %s' <base>..HEAD`).
+1. Hay al menos un commit 🔴 antes de su 🟢 (`git log --reverse --format='%H %s' <base>..HEAD`), salvo los casos especiales de `T-12` (refactor puro, prueba de caracterización), que no llevan rojo y debes confirmar que están justificados.
 2. El 🔴 contiene solo pruebas (`git show --name-only <sha>`, según la lista "solo pruebas" de `T-12`).
 3. Las pruebas del 🔴 ejercitan el comportamiento pedido con aserciones reales (`T-02`).
 4. La suite pasa en `HEAD`.

@@ -31,7 +31,7 @@ Reglas de medición:
 - **Revisión en paralelo:** con `date +%s` solo se mide el **tiempo de pared** de la fase. El desglose por revisor se anota solo cuando hay datos fiables (el `## Tiempos` del `test-reviewer` o los datos de la herramienta); no se inventa.
 - **Espera de usuario:** el tiempo que el plan espera a una persona (pausas por confianza baja, decisiones) se anota aparte y **no cuenta** como tiempo del harness.
 - **Sin datos inventados:** lo que no se midió se escribe `no medido`, nunca se estima.
-- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se hace el commit de aprobación y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y en `eventos.jsonl`; ambos están fuera del repo, así que no hay commit.
+- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se hace el commit de aprobación y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y se **reescribe la línea** correspondiente de `eventos.jsonl` (no se agrega una línea de corrección); ambos están fuera del repo, así que no hay commit.
 
 ## 3. Qué se anota por tanda
 
@@ -93,16 +93,16 @@ Con varias etapas, la columna Resultado de cada revisor lista el resultado de ca
 Ejemplo de una tanda de una etapa:
 
 ```json
-{"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","tanda":1,"etapas":[1],"etapa":1,"iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}
+{"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","tanda":1,"etapas":[1],"etapa":1,"camino":"completo","iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}
 ```
 
 Ejemplo de una tanda de tres etapas (delegación del revisor, veredicto de la etapa 2, total de etapa y total de tanda):
 
 ```json
-{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":null,"iteracion":1,"agente":"reviewer","segundos":251,"tokens":61000,"resultado":null,"confianza":null}
-{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":2,"iteracion":1,"agente":"reviewer","segundos":null,"tokens":null,"resultado":"APROBADA","confianza":0.9}
-{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":2,"iteracion":1,"agente":"etapa_total","segundos":null,"tokens":null,"resultado":"APROBADA","confianza":null}
-{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":null,"iteracion":1,"agente":"tanda_total","segundos":600,"tokens":180000,"resultado":null,"confianza":null}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":null,"camino":"completo","iteracion":1,"agente":"reviewer","segundos":251,"tokens":61000,"resultado":null,"confianza":null}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":2,"camino":"completo","iteracion":1,"agente":"reviewer","segundos":null,"tokens":null,"resultado":"APROBADA","confianza":0.9}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":2,"camino":"completo","iteracion":1,"agente":"etapa_total","segundos":null,"tokens":null,"resultado":"APROBADA","confianza":null}
+{"fecha":"2026-11-20T10:15:00Z","proyecto":"harness","plan":"ejecucion-por-tandas","reporte":"20261120_ejecucion-por-tandas","tanda":1,"etapas":[1,2,3],"etapa":null,"camino":"completo","iteracion":1,"agente":"tanda_total","segundos":600,"tokens":180000,"resultado":null,"confianza":null}
 ```
 
 ## 6. Retrospectiva al cerrar el plan
@@ -123,7 +123,9 @@ Los cambios chicos que el orquestador resuelve por el camino directo (un solo `i
 - **Cuándo se escribe:** al terminar el trabajo directo, sea cual sea el final: aprobado, escalado al flujo completo o detenido por 3 rechazos. Sin commit (está fuera del repo).
 - **Valores:** `camino` = `"directo"`, `plan` = `<id>` (el ticket o la descripción corta en kebab-case), y `reporte`, `tanda`, `etapas` y `etapa` en `null`. `directo_total` lleva el `resultado` `APROBADA`, `RECHAZADA` (3 rechazos) o `ESCALADO`.
 - **`camino` en toda línea nueva**, también las del flujo completo (`"completo"`); así las sumas por agente siguen siendo comparables y se filtran por camino.
-- **Si se escala:** las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre.
+- **`directo_total`:** `segundos` va desde la hora de inicio (anotada junto al SHA base) hasta el último commit del encargo o el veredicto final, menos la espera de usuario; `iteracion` es la de la última ronda (1 si no hubo rechazos).
+- **No frenar el flujo por la telemetría:** también al cerrar un cambio directo; si falta el aviso de tokens de una delegación, va `null` y se completa después reescribiendo la línea.
+- **Si se escala:** las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre. El tiempo y los tokens ya registrados como directos **no se vuelven a contar** en el total de la tanda 1: esta mide desde que empieza su propio trabajo.
 
 Ejemplo de la delegación del `implementer` y del cierre de un cambio directo aprobado:
 

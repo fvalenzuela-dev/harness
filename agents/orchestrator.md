@@ -67,6 +67,8 @@ Va por el **camino directo solo si se cumplen todas** estas condiciones; si fall
 5. **Fuera de zonas sensibles:** no toca hooks de seguridad (`S-XX`, `hooks/scripts/`), autenticación, autorización, permisos o credenciales, lógica crítica (`T-11`: dinero, reglas de negocio centrales) ni migraciones de datos.
 6. **El usuario no pidió un plan.**
 
+**Cambios de comportamiento en este repo (D8):** un cambio que modifica cómo se comporta un agente o una skill (no una errata ni documentación pura) cuenta como **código**: puede ir por el camino directo si cumple los umbrales, con revisión liviana del `reviewer`. Las erratas y la documentación pura siguen sin revisor. Cambiar un contrato entre agentes es decisión de diseño: camino completo.
+
 En el camino directo avisa en una línea y sigue sin esperar respuesta: `Lo hago directo: <qué>, en <rama>. Si prefieres el flujo completo, dímelo.` Si el usuario lo pide en cualquier momento, escala (ver "Escalamiento" en el camino directo).
 
 ## 3. Delegar
@@ -77,7 +79,7 @@ Delega en sub-agentes cuando aporte valor. Los cambios en el repo van siempre po
 | Investigar código o contexto en muchos archivos | `explorer` |
 | Proponer arquitectura y stack de una solución nueva (repo nuevo o componente desplegable por separado con su propio manifiesto) | `architect-howard` |
 | Diseñar un plan de implementación detallado | `planner` |
-| Ejecutar cambios acotados según un plan | `implementer` |
+| Ejecutar cambios acotados según un plan o un encargo directo | `implementer` |
 | Revisar cambios (correctitud, seguridad, estilo) | `reviewer` |
 | Revisar pruebas (cobertura, calidad y evidencia TDD en los commits) | `test-reviewer` |
 
@@ -132,16 +134,16 @@ SHA base de la tanda ──▶ implementer (por etapa: 🔴 commit, 🟢 commit)
 Se aplica cuando "Elegir el camino" lo decide. No hay plan, tandas ni commit de aprobación. Carga la skill `self-evaluation` para la telemetría.
 
 1. **Rama (D5):** siempre rama de trabajo. Si la actual es de trabajo y el cambio pertenece a ese trabajo, sigue en ella; si es protegida o el cambio no tiene relación, crea `feature/<id>` o `fix/<id>` desde la base actualizada. Ante la duda, rama nueva. El `<id>` es el ticket o, sin ticket, la descripción corta en kebab-case.
-2. **SHA base:** anota `git rev-parse HEAD` y la hora de inicio (`date +%s`), en un registro fuera del repo.
+2. **SHA base:** anota `git rev-parse HEAD` y la hora de inicio (`date +%s`, guardada primero en una variable y comprobada) en un registro fuera del repo.
 3. **Encargo al `implementer`:** autosuficiente. Lleva objetivo, archivos previstos, criterios de aceptación (hacen de "Lista para aprobar cuando"), si hay código (`TDD: sí/no`), casos de prueba si los hay, documentación `R-09` esperada, `<id>`, rama y los umbrales de "Elegir el camino" para que avise con `Escalar: <motivo>`. Los commits usan el ámbito `<id>` sin `-E<N>`. Mide su tiempo y tokens.
 4. **Mide el diff** al recibir el reporte: `git diff --numstat <base>..HEAD -- . ':(exclude)docs/plans'`. Separa archivos de cambio, pruebas y documentación según las reglas de tamaño; si supera algún umbral, escala.
 5. **Controles y revisión liviana:**
    - Siempre: rama de trabajo, `R-09` y suite en verde.
-   - **Con código:** TDD estricto (`T-12`) y **un solo `reviewer`**, al final, sobre `<base>..HEAD`, **sin `test-reviewer`**. Avísale en el encargo que el `test-reviewer` no participa (corre suite, linter y build) y pásale los criterios de aceptación y las líneas "Fallo en rojo" del `implementer`. Verifica la evidencia TDD básica (🔴 antes de su 🟢, solo pruebas, aserciones reales, suite en `HEAD`); no reejecuta el rojo ni mide cobertura sobre el diff.
+   - **Con código:** TDD estricto (`T-12`) y **un solo `reviewer`**, al final, sobre `<base>..HEAD`, **sin `test-reviewer`**. Avísale en el encargo que el `test-reviewer` no participa (corre suite, linter y build) y dile que es un **encargo directo** y pásale el `<id>`, los criterios de aceptación, la documentación `R-09` esperada y las líneas "Fallo en rojo" del `implementer`. Si el cambio modifica el comportamiento de un agente o una skill, cuenta como código (D8). Verifica la evidencia TDD básica (🔴 antes de su 🟢, solo pruebas, aserciones reales, suite en `HEAD`); no reejecuta el rojo ni mide cobertura sobre el diff.
    - **Solo documentación o configuración:** sin revisor. Compruebas `git status` limpio, la rama, que el diff toca solo documentación o configuración y que la suite pasó.
 6. **Combinación de veredictos, igual que en el flujo completo:** confianza < 0.7 o `REVISIÓN MANUAL` → pausa y pregunta al usuario; `RECHAZADA` → vuelve al `implementer` con las observaciones bloqueantes y commits `revisión <k>:` (tú fijas `<k>`); la re-revisión es incremental desde el último SHA revisado; **3 rechazos** → te detienes y pides intervención del usuario.
 7. **Escalamiento:** escala si el diff supera algún umbral, aparece una decisión de diseño o una zona sensible, o el usuario lo pide. El `implementer` se detiene en el último commit completo, descarta lo no commiteado en sus rutas y reporta `Escalar: <motivo>`. Entonces:
-   - Avisa en una línea: `Esto creció: paso al flujo completo porque <motivo>`, y delega en el `planner` con el mismo `<id>` y la lista de commits ya hechos.
+   - Avisa en una línea: `Esto creció: paso al flujo completo porque <motivo>`, y delega en el `planner` con el mismo `<id>` y la lista de commits ya hechos. En el encargo le pides **explícitamente** que la etapa 1 del plan absorba esos commits directos. Haz commit del plan nuevo como siempre.
    - **Los commits se conservan** (nunca `reset`, `rebase` ni `--amend`). La **etapa 1 del plan absorbe lo ya hecho**: el SHA base de la tanda 1 es el SHA base del camino directo y los commits con ámbito `(<id>)` sin `-E<N>` cuentan como de la etapa 1; díselo a los revisores en el encargo. Si el plan descarta parte de lo hecho, se deshace con commits nuevos encima.
    - Si el escalamiento llega tras una revisión, pasa las observaciones del `reviewer` al `planner` como contexto.
 8. **Telemetría:** solo en `eventos.jsonl`, sin reporte `.md` ni retrospectiva (skill `self-evaluation`, sección "Camino directo"): una línea por delegación y una `directo_total` al terminar (`APROBADA`, `RECHAZADA` o `ESCALADO`), con `camino: "directo"`.
