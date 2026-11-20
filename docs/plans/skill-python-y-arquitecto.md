@@ -102,7 +102,7 @@ Contenido de la skill:
 - Documentación al día: `AGENTS.md` lista `lang-python` en "Skills compartidas"; `README.md` la registra en "Roadmap"; `CHANGELOG.md` la tiene en `[Sin publicar]`.
 
 ### Etapa 2 — Detección de lenguaje y carga de la skill en los agentes
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapa 1 (la tabla apunta a `lang-python`).
 
@@ -363,4 +363,6 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 <!-- Se completa a medida que se aprueban etapas -->
 - Reporte de telemetría: `<dir>/harness/20261120_skill-python-y-arquitecto.md`.
 - SHA base de la etapa 1: `9a20540`.
+- SHA base de la etapa 2: `b534122`.
 - Etapa 1 aprobada (reviewer 0.92, sin rechazos, 183 s). Cobertura global: no aplica (sin código). [menor] Alinear la lista de manifiestos de la `description` de `lang-python` (`poetry.lock`, `uv.lock`) con la tabla de detección de la etapa 2.
+- Etapa 2 aprobada (reviewer 0.82, sin rechazos, 531 s). Prueba de humo 2026-11-20: en un repo temporal con pyproject.toml, el sub-agente harness:reviewer leyó el manifiesto e invocó Skill con harness:lang-python (plugin cargado con --plugin-dir desde esta rama, el instalado desactivado). Cobertura global: no aplica. [menor] AGENTS.md:39 y planner.md:69: coding-standards se usa también (no solo) para la tabla de detección. [menor] implementer/reviewer/test-reviewer: 'solo esa' skill puede leerse como una sola; mejor 'solo las de los lenguajes detectados'. [menor] agents/implementer.md:3: la description sin comillas no es YAML estricto (preexistente).
