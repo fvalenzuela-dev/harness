@@ -198,14 +198,14 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
   - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.
   - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
 - **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
-- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la etapa, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la tanda, o de la etapa si va sola, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
 - **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
 ### Cómo se verifica
 
 El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo solo contiene pruebas y que cada prueba nueva falla por una razón válida; el procedimiento está en `agents/test-reviewer.md`.
 
-Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez, en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
+Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez por ronda de revisión de la tanda (o de la etapa, si va sola), en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
 
 ---
 
