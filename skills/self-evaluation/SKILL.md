@@ -11,15 +11,15 @@ Cada plan ejecutado por tandas deja un reporte con lo que tardó y lo que costó
 
 - **Carpeta raíz `<dir>`:** la variable de entorno `HARNESS_TELEMETRY_DIR`; si no está definida o está vacía, `~/.harness/telemetria`. El orquestador la resuelve con `echo "${HARNESS_TELEMETRY_DIR:-$HOME/.harness/telemetria}"` (nunca `printenv` ni `env`, prohibidos por `S-02`).
 - **Proyecto `<proyecto>`:** el `basename` de `git rev-parse --show-toplevel`.
-- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada etapa, relativa a `<dir>` (por ejemplo `<dir>/harness/20261119_auto-evaluacion.md`), nunca expandida con el nombre de usuario local.
+- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada tanda, relativa a `<dir>` (por ejemplo `<dir>/harness/20261119_auto-evaluacion.md`), nunca expandida con el nombre de usuario local.
 - **Datos para análisis:** `<dir>/<proyecto>/eventos.jsonl` (ver la sección 5).
 - El reporte **no se commitea** ni vive en el repo. La primera escritura fuera del proyecto puede pedir permiso al usuario.
 
 ## 2. Qué se mide
 
-Con `date +%s` antes y después de cada delegación, anotado en un registro **fuera del repo** (scratchpad de la sesión o `$TMPDIR`):
+Con `date +%s` antes y después de cada delegación, anotado en un registro **fuera del repo** (scratchpad de la sesión o `$TMPDIR`). Guarda primero el valor en una variable (`NOW=$(date +%s)`) y escríbelo desde ahí, comprobando que la línea quedó con un número: un inicio perdido deja la tanda sin total.
 
-- `architect-howard`: una vez por delegación, solo en soluciones nuevas (antes del `planner`). Va en la cabecera del reporte.
+- `architect-howard`: una vez por delegación, solo en soluciones nuevas (antes del `planner`). Si el orquestador lo vuelve a delegar (por ejemplo, con las respuestas del usuario), cada delegación es una iteración nueva (1, 2…). Va en la cabecera del reporte.
 - `planner`: una vez, al crear el plan. Va en la cabecera del reporte.
 - Por tanda e iteración: el `implementer` y la **fase de revisión** completa.
 - Por revisor: sus tokens y duración (ver "Tokens por agente") y, si participó, el total que informa el `test-reviewer` en `## Tiempos`.
@@ -31,6 +31,7 @@ Reglas de medición:
 - **Revisión en paralelo:** con `date +%s` solo se mide el **tiempo de pared** de la fase. El desglose por revisor se anota solo cuando hay datos fiables (el `## Tiempos` del `test-reviewer` o los datos de la herramienta); no se inventa.
 - **Espera de usuario:** el tiempo que el plan espera a una persona (pausas por confianza baja, decisiones) se anota aparte y **no cuenta** como tiempo del harness.
 - **Sin datos inventados:** lo que no se midió se escribe `no medido`, nunca se estima.
+- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se hace el commit de aprobación y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y en `eventos.jsonl`; ambos están fuera del repo, así que no hay commit.
 
 ## 3. Qué se anota por tanda
 
@@ -38,11 +39,11 @@ Reglas de medición:
 - Por cada etapa de la tanda: su resultado final y su nº de rechazos (los rechazos se cuentan por etapa).
 - Cada rechazo, con su etapa, su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
 - Fricciones: tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
-- La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la etapa siguiente) y remite a este reporte.
+- La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la tanda siguiente) y remite a este reporte.
 
 ## 4. Cuándo se escribe
 
-- **Durante la etapa:** los datos viven en un registro temporal fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
+- **Durante la tanda:** los datos viven en un registro temporal fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
 - **Al aprobar cada tanda:** justo antes de su commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`, `etapas N y M aprobadas` o `etapas N a M aprobadas`), que incluye solo el plan. En ese momento se escribe la sección de la tanda en el reporte global y se agregan las líneas de `eventos.jsonl`.
 - **Si una etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido de la tanda, en el reporte global. No hay commit; las etapas ya aprobadas conservan su marca.
 - Si la sesión se cortó y el registro se perdió, la sección se escribe con `no medido`.
@@ -54,6 +55,7 @@ Reglas de medición:
 
 - **Plan:** `docs/plans/<plan>.md`
 - **Rama:** `<rama de trabajo>`
+- **Arquitecto:** <N> s · <N> tokens por delegación (o `no medido`; o `no aplica` si no es una solución nueva)
 - **Planner:** <N> s · <N> tokens (o `no medido`)
 
 ## Tanda <T> — etapas <lista>
@@ -79,11 +81,12 @@ Con varias etapas, la columna Resultado de cada revisor lista el resultado de ca
 (Se completa al cerrar el plan; ver la sección 6.)
 ```
 
-`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `tanda` (número; `0` para el `architect-howard` y el `planner`), `etapas` (lista de números de etapa de la iteración; `[0]` para ambos), `etapa` (ver reglas abajo; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para ambos), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `tanda_total` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. `tanda` y `etapas` van en **todas** las líneas. Reglas por tipo de línea:
+`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `tanda` (número; `0` para el `architect-howard` y el `planner`), `etapas` (lista de números de etapa de la iteración; `[0]` para ambos), `etapa` (ver reglas abajo; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para el `planner`; para el `architect-howard`, el número de su delegación: 1, 2…), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `tanda_total` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. `tanda` y `etapas` van en **todas** las líneas. Reglas por tipo de línea:
 
 - **Delegación** (`implementer`, `reviewer`, `test-reviewer`, `revision_pared`) y `tanda_total`: llevan `segundos` y `tokens` (el costo de la tanda va en `tanda_total`). `etapa` es el número de etapa si la tanda tiene una sola y `null` si tiene varias; en tandas de varias etapas, los revisores llevan `resultado` y `confianza` en `null` en esta línea.
 - **Veredicto por etapa** (solo en tandas de varias etapas): una línea por revisor y etapa, con `agente` igual al revisor, `etapa` = N, `segundos` y `tokens` en `null`, y su `resultado` y `confianza`. El `test-reviewer` solo aparece en las etapas con código.
 - **`etapa_total`:** una línea por etapa con su `resultado` final; `segundos` y `tokens` en `null` si la tanda tiene varias etapas (no se pueden separar; el costo está en `tanda_total`).
+- **Plan sin `## Tandas`:** cada etapa es su propia tanda y el número de tanda es el número de etapa (`tanda` = N, `etapas` = [N]).
 - **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`.
 - Una tanda de una etapa produce las mismas líneas de antes más `tanda`, `etapas` y una línea `tanda_total`; los `null` no suman, así que las sumas de tokens por agente siguen siendo comparables.
 

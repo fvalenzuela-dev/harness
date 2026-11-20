@@ -17,6 +17,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 - Contrato de veredicto por etapa: con varias etapas, cada revisor da un resultado y una confianza por etapa y prefija sus observaciones con `E<N>`; el orquestador combina por etapa (pausa de toda la tanda ante cualquier duda, vuelve solo la etapa rechazada, 3 rechazos por etapa). `implementer`, `reviewer` y `test-reviewer` trabajan por tanda, y `T-12` fija que el "antes" de un refactor puro es la base de la tanda.
 - Telemetría por tanda (`self-evaluation`): el reporte pasa a `## Tanda <T> — etapas <lista>` y `eventos.jsonl` agrega `tanda` y `etapas` a todas las líneas, más el agente `tanda_total`; las líneas viejas se leen como `tanda = etapa`.
 - `R-08` ya no lleva la tabla de convenciones: remite a la skill del lenguaje detectado (o a la convención oficial si no hay skill). Lo Python de `T-01`, `T-03` y `T-11` (comandos de `pytest`, `httpx`/`TestClient`, detalle de `mutmut`) pasa a `lang-python`; `testing-standards` conserva el respaldo para los otros lenguajes y el principio general de la mutación.
+- Telemetría (`self-evaluation`): la tanda se cierra sin esperar el aviso de tokens de un revisor (se escribe `no medido` y se completa después, fuera del repo); el inicio de cada tanda se guarda en una variable y se comprueba; en un plan sin `## Tandas` el número de tanda es el de la etapa; la cabecera del reporte suma la línea **Arquitecto:** y cada delegación del `architect-howard` es una iteración nueva.
 
 ## [0.9.0] - 2026-11-20
 
