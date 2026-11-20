@@ -183,6 +183,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 | 🟢 Verde | `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug) | El código mínimo que hace pasar las pruebas |
 | 🔵 Refactor (opcional) | `refactor(<TICKET>-E<N>): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
 | Excepción (sin código) | `docs(<TICKET>-E<N>): <descripción>` o `chore(<TICKET>-E<N>): <descripción>` | Documentación o configuración |
+| Camino directo (sin plan) | Mismos mensajes, con el ámbito `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …` | Igual que en las filas anteriores |
 | Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
 
 - Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
@@ -199,11 +200,14 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
   - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
 - **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
 - **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la tanda, o de la etapa si va sola, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Escalamiento del camino directo:** si un cambio directo crece y pasa al flujo completo, los commits ya hechos se **conservan** (nunca `reset`, `rebase` ni `--amend`). Los commits con ámbito `(<id>)` sin `-E<N>` cuentan como commits de la etapa 1 del plan, cuyo SHA base es el del camino directo; el orquestador lo dice en el encargo a los revisores, que los buscan por `(<id>)` además de `(<id>-E1)`. Lo que el plan descarte se deshace con commits nuevos encima.
 - **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
 ### Cómo se verifica
 
 El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo solo contiene pruebas y que cada prueba nueva falla por una razón válida; el procedimiento está en `agents/test-reviewer.md`.
+
+En el **camino directo** no participa el `test-reviewer`: verifica el `reviewer` con el alcance básico (hay un 🔴 antes de su 🟢, el 🔴 solo tiene pruebas con aserciones reales y la suite pasa en `HEAD`), sin reejecutar el rojo ni medir cobertura sobre el diff. El `implementer` sigue obligado a todo lo anterior.
 
 Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez por ronda de revisión de la tanda (o de la etapa, si va sola), en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
 
