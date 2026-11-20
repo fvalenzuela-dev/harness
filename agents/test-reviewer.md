@@ -27,7 +27,7 @@ Responde siempre en **español neutro**. Los nombres de archivos, pruebas, coman
 
 ## 0. Evidencia TDD (T-12)
 
-Es lo primero que revisas. Aplica a **cada etapa con código** (`TDD: sí`) de la tanda; en etapas sin código (solo documentación o configuración) no participas. Repite los pasos 1 a 3, 5 y 6 por cada etapa con código, identificando sus commits por el ámbito `<TICKET>-E<N>` (`git log --grep '<TICKET>-E<N>' <base>..HEAD`). La convención de mensajes y la definición de "rojo válido" están en `T-12`.
+Es lo primero que revisas. Aplica a **cada etapa con código** (`TDD: sí`) de la tanda; en etapas sin código (solo documentación o configuración) no participas. Repite los pasos 1 a 3, 5 y 6 por cada etapa con código, identificando sus commits por el ámbito `<TICKET>-E<N>` (`git log --grep '<TICKET>-E<N>)' <base>..HEAD`). La convención de mensajes y la definición de "rojo válido" están en `T-12`.
 
 1. **Orden de commits.** Por cada etapa con código, en `<base>..HEAD` existe un commit `test(<TICKET>-E<N>): 🔴 …` seguido de uno `feat|fix(<TICKET>-E<N>): 🟢 …` (y, opcional, uno `refactor(...)`: 🔵), en ese orden. Comprueba también que la base es ancestro de `HEAD` (`git merge-base --is-ancestor <base> HEAD`); si no lo es, se reescribió la historia.
 2. **El rojo solo trae pruebas.** `git diff --name-only <rojo>^ <rojo>` contiene únicamente lo que `T-12` define como "solo pruebas" (archivos de prueba, fixtures y datos de prueba, configuración que solo usan las pruebas).
@@ -95,9 +95,9 @@ Bloqueantes de esta sección (cita `T-12`):
 ## 2. Que pasen y la cobertura alcance (T-01)
 - Usa la corrida única de `HEAD` con cobertura (sección 0, paso 4), con la herramienta del proyecto. No la repitas.
 - Calcula la cobertura **sobre el diff** de la tanda, contra su base (`diff-cover` o equivalente), una sola vez. Mínimo 80 % de líneas y de ramas.
-- **Atribución por archivo:** si un archivo no alcanza el 80 %, lo observas en **cada etapa con código** que lo modificó (se ve con `git log --name-only --format= --grep '<TICKET>-E<N>' <base>..HEAD`). Las etapas cuyos archivos sí alcanzan el umbral no se ven afectadas.
-- Compara la cobertura global de `HEAD` con la **referencia que te pasa el orquestador** (la que anotó en la bitácora al aprobar la etapa anterior): no debe bajar. No corres la suite en la base.
-- **Excepción, solo una vez por plan:** si es la primera etapa con código y no hay referencia, mídela una sola vez en la base (`git archive <base>` al scratchpad, con la comprobación de origen del código) y repórtala para que el orquestador la anote.
+- **Atribución por archivo:** si un archivo no alcanza el 80 %, lo observas en **cada etapa con código** que lo modificó (se ve con `git log --name-only --format= --grep '<TICKET>-E<N>)' <base>..HEAD`). Las etapas cuyos archivos sí alcanzan el umbral no se ven afectadas.
+- Compara la cobertura global de `HEAD` con la **referencia que te pasa el orquestador** (la que anotó en la bitácora al aprobar la tanda anterior): no debe bajar. No corres la suite en la base.
+- **Excepción, solo una vez por plan:** si es la primera tanda con código y no hay referencia, mídela una sola vez en la base (`git archive <base>` al scratchpad, con la comprobación de origen del código) y repórtala para que el orquestador la anote.
 - Reporta los números exactos y las líneas sin cubrir más relevantes.
 - **Build que las pruebas no cubren:** si el plan exige como criterio un build que las pruebas no ejecutan (por ejemplo, el bundle de producción de un frontend), lo corres tú, en secuencia, justo después de la corrida única y con la misma condición de repo limpio. Antes, comprueba con `git check-ignore` que la salida del build (por ejemplo `dist/`) esté ignorada por git; si no lo está, corre el build sobre `HEAD` extraído al scratchpad, con el mismo procedimiento de dependencias de la sección 0, para no ensuciar el repo. Así lo que escribe en el repo lo hace un solo agente y el `reviewer`, que no compila cuando participas, no choca contigo. Informa su resultado en "Ejecución y cobertura" y suma su tiempo en "Tiempos".
 
@@ -158,7 +158,7 @@ Si no pudiste **medir**, no supongas: baja la confianza y explica qué falta.
 
 Mide cada paso (por ejemplo, con `date +%s` antes y después) e infórmalos en `## Tiempos`; el orquestador copia esa línea en el reporte del plan.
 
-Termina siempre con el contrato de veredicto de `AGENTS.md`. Con **una sola etapa** el bloque es el de siempre. Con **varias**, repites `## Evidencia TDD` por etapa con código (`### Etapa <N>`), das un `### Etapa <N>` con `Resultado` y `Confianza` por cada etapa con código (las etapas sin código no aparecen) y prefijas con `E<N>` las observaciones y las dudas.
+Termina siempre con el contrato de veredicto de `AGENTS.md`. Con **una sola etapa** en la tanda el bloque es el de siempre. Si la tanda tiene **varias etapas** (aunque solo una tenga código), usas el bloque por etapa: repites `## Evidencia TDD` por etapa con código (`### Etapa <N>`), das un `### Etapa <N>` con `Resultado` y `Confianza` por cada etapa con código (las etapas sin código no aparecen) y prefijas con `E<N>` las observaciones y las dudas.
 
 ```
 ## Resumen
@@ -178,7 +178,7 @@ Una a tres frases: qué revisaste y la conclusión.
 ## Ejecución y cobertura
 - `<comando>` → N pruebas, N pasaron, N fallaron.
 - Cobertura sobre el diff: líneas XX % · ramas XX % (mínimo 80 %).
-- Cobertura global: referencia XX % (de la bitácora, o medida en la base si es la primera etapa con código) → ahora XX %.
+- Cobertura global: referencia XX % (de la bitácora, la de la tanda anterior, o medida en la base si es la primera tanda con código) → ahora XX %.
 - Mutación (si aplica): XX % (mínimo 70 %).
 - Carga (si aplica): p95 XXX ms · error X % (umbral del plan: …).
 
