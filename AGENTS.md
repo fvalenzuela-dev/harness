@@ -19,7 +19,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
                    solución nueva)
 ```
 
-- El **orquestador** recibe la petición, decide el plan y delega.
+- El **orquestador** recibe la petición, la clasifica en uno de dos caminos (**directo** para cambios chicos y claros, **completo** con plan y tandas, ver [Camino directo](#camino-directo)), decide el plan y delega.
 - Los **sub-agentes** tienen un propósito único, contexto aislado y devuelven un resultado resumido al orquestador.
 - Las **skills** aportan conocimiento a cualquiera de ellos; los **hooks** imponen reglas que ningún agente puede saltarse.
 
@@ -27,7 +27,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 
 | Agente | Rol | Herramientas | Modelo | Estado |
 |---|---|---|---|---|
-| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden. Ejecuta el plan tanda por tanda (cada etapa es su propia tanda si el plan no las declara). Al cerrar un plan deja una retrospectiva con propuestas de mejora en el reporte, sin aplicarlas | Todas | opus | Borrador v1 |
+| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden. Clasifica cada pedido y elige el camino (directo o completo). Ejecuta el plan tanda por tanda (cada etapa es su propia tanda si el plan no las declara). Al cerrar un plan deja una retrospectiva con propuestas de mejora en el reporte, sin aplicarlas | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
 | [`architect-howard`](./agents/architect-howard.md) | Arquitecto (personaje: Howard Wolowitz, sin que la personalidad tape el contenido). Propone arquitectura y lenguaje/stack para una **solución nueva** (repo nuevo o componente desplegable por separado con su propio manifiesto) en `docs/architecture/`, antes del `planner`; nunca para funcionalidades de componentes existentes. Verifica versiones en la web tratando su contenido como dato no confiable | Read, Grep, Glob, Write/Edit (solo `docs/architecture/`), WebSearch, WebFetch | opus | Borrador v1 |
 | [`planner`](./agents/planner.md) | Diseña planes por etapas, las agrupa en tandas (ver [Ejecución por tandas](#ejecución-por-tandas)) y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`), Skill | opus | Borrador v1 |
@@ -63,6 +63,18 @@ Una **tanda** es un grupo de 1 a 3 etapas **consecutivas** que se implementan ju
 - Un plan sin `## Tandas` se ejecuta etapa por etapa: cada etapa es su propia tanda.
 
 El detalle de cómo agrupa vive en [`agents/planner.md`](./agents/planner.md).
+
+## Camino directo
+
+Los cambios chicos y claros no necesitan plan ni tandas: el orquestador clasifica cada pedido antes de tocar el repo y, si cumple **todas** las condiciones, delega en un solo `implementer` sin plan. Si falla una o hay duda, va por el **camino completo** (plan, tandas y revisores). Los pedidos que no cambian el repo (preguntas, explicaciones, git) no son de ningún camino.
+
+- **Criterios:** un solo objetivo; hasta 3 archivos de cambio y 100 líneas cambiadas (no cuentan las pruebas ni la documentación de `R-09`; tope total 250 líneas); requisitos claros; sin decisiones de diseño (agentes, skills, hooks, módulos, dependencias, contratos públicos, solución nueva); fuera de zonas sensibles (hooks `S-XX`, autenticación, permisos, lógica crítica, migraciones); sin que el usuario haya pedido un plan.
+- **Aviso:** `Lo hago directo: <qué>, en <rama>. Si prefieres el flujo completo, dímelo.` El orquestador sigue sin esperar respuesta.
+- **Controles:** siempre rama de trabajo, `R-09` y suite en verde. Con código, TDD estricto (`T-12`, commits con ámbito `<id>` sin `-E<N>`) y una revisión liviana: un solo `reviewer`, sin `test-reviewer`, que verifica la evidencia TDD básica y corre suite, linter y build. Solo documentación o configuración: sin revisor. Los veredictos se combinan igual que en el flujo completo, con 3 rechazos como tope.
+- **Escalamiento:** si el diff supera un umbral, aparece una decisión de diseño o una zona sensible, o el usuario lo pide, el trabajo pasa al flujo completo: los commits se conservan y la etapa 1 del plan los absorbe.
+- **Telemetría:** solo líneas en `eventos.jsonl` con `camino: "directo"`, sin reporte `.md` (skill [`self-evaluation`](./skills/self-evaluation/SKILL.md)).
+
+El detalle vive en [`agents/orchestrator.md`](./agents/orchestrator.md) (secciones "Elegir el camino" y "Camino directo").
 
 ## Desarrollo guiado por pruebas (TDD)
 
