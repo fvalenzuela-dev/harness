@@ -123,7 +123,7 @@ Los cambios chicos que el orquestador resuelve por el camino directo (un solo `i
 - **Cuándo se escribe:** al terminar el trabajo directo, sea cual sea el final: aprobado, escalado al flujo completo o detenido por 3 rechazos. Sin commit (está fuera del repo).
 - **Valores:** `camino` = `"directo"`, `plan` = `<id>` (el ticket o la descripción corta en kebab-case), y `reporte`, `tanda`, `etapas` y `etapa` en `null`. `directo_total` lleva el `resultado` `APROBADA`, `RECHAZADA` (3 rechazos) o `ESCALADO`.
 - **`camino` en toda línea nueva**, también las del flujo completo (`"completo"`); así las sumas por agente siguen siendo comparables y se filtran por camino.
-- **`directo_total`:** `segundos` va desde la hora de inicio (anotada junto al SHA base) hasta el último commit del encargo o el veredicto final, menos la espera de usuario; `iteracion` es la de la última ronda (1 si no hubo rechazos).
+- **`directo_total`:** `segundos` va desde la hora de inicio (anotada junto al SHA base) hasta el último commit del encargo cuando no hay revisor, o hasta el veredicto final cuando lo hay, menos la espera de usuario; `iteracion` es la de la última ronda (1 si no hubo rechazos).
 - **No frenar el flujo por la telemetría:** también al cerrar un cambio directo; si falta el aviso de tokens de una delegación, va `null` y se completa después reescribiendo la línea.
 - **Si se escala:** las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre. El tiempo y los tokens ya registrados como directos **no se vuelven a contar** en el total de la tanda 1: esta mide desde que empieza su propio trabajo.
 
