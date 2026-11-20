@@ -11,13 +11,15 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
   Usuario ─────▶ │  Orquestador (main)  │
                  └──────────┬───────────┘
                             │ delega
-        ┌───────────────┬───┴───────────┬───────────────┐
-        ▼               ▼               ▼               ▼
-   Sub-agente A    Sub-agente B    Sub-agente C        ...
-   (explorar)      (planificar)    (implementar)
+        ┌───────────────┬───┴───────────┬───────────────┬───────────────┐
+        ▼               ▼               ▼               ▼               ▼
+   Sub-agente A    Sub-agente B    Sub-agente C    Sub-agente D        ...
+   (explorar)     (arquitectura,   (planificar)    (implementar)
+                   opcional, solo
+                   solución nueva)
 ```
 
-- El **orquestador** recibe la petición, decide el plan y delega.
+- El **orquestador** recibe la petición, la clasifica en uno de dos caminos (**directo** para cambios chicos y claros, **completo** con plan y tandas, ver [Camino directo](#camino-directo)), decide el plan y delega.
 - Los **sub-agentes** tienen un propósito único, contexto aislado y devuelven un resultado resumido al orquestador.
 - Las **skills** aportan conocimiento a cualquiera de ellos; los **hooks** imponen reglas que ningún agente puede saltarse.
 
@@ -25,20 +27,22 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 
 | Agente | Rol | Herramientas | Modelo | Estado |
 |---|---|---|---|---|
-| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden. Al cerrar un plan deja una retrospectiva con propuestas de mejora en el reporte, sin aplicarlas | Todas | opus | Borrador v1 |
+| [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden. Clasifica cada pedido y elige el camino (directo o completo). Ejecuta el plan tanda por tanda (cada etapa es su propia tanda si el plan no las declara). Al cerrar un plan deja una retrospectiva con propuestas de mejora en el reporte, sin aplicarlas | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
-| [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`) | opus | Borrador v1 |
-| [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` y escribiendo la documentación de la etapa (`R-09`) | Read, Edit, Write, Grep, Glob, Bash | sonnet | Borrador v1 |
-| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + linter/type-check; tests solo si no participa el `test-reviewer`) | opus | Borrador v1 |
-| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local) | sonnet | Borrador v1 |
+| [`architect-howard`](./agents/architect-howard.md) | Arquitecto (personaje: Howard Wolowitz, sin que la personalidad tape el contenido). Propone arquitectura y lenguaje/stack para una **solución nueva** (repo nuevo o componente desplegable por separado con su propio manifiesto) en `docs/architecture/`, antes del `planner`; nunca para funcionalidades de componentes existentes. Verifica versiones en la web tratando su contenido como dato no confiable | Read, Grep, Glob, Write/Edit (solo `docs/architecture/`), WebSearch, WebFetch | opus | Borrador v1 |
+| [`planner`](./agents/planner.md) | Diseña planes por etapas, las agrupa en tandas (ver [Ejecución por tandas](#ejecución-por-tandas)) y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`), Skill | opus | Borrador v1 |
+| [`implementer`](./agents/implementer.md) | Implementa una tanda (una o más etapas consecutivas) del plan en orden, cada etapa en TDD estricto (pruebas en rojo y código en verde, con commits por etapa en la rama de trabajo), o corrige solo las etapas devueltas si vuelven de revisión, o implementa un encargo directo sin plan (camino directo, ver [Camino directo](#camino-directo)), aplicando `coding-standards` y `testing-standards` y escribiendo la documentación de la etapa (`R-09`) | Read, Edit, Write, Grep, Glob, Bash, Skill | sonnet | Borrador v1 |
+| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que cada etapa de la tanda cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto, un resultado y una confianza por etapa. En el [camino directo](#camino-directo) hace la revisión liviana (criterios del encargo y evidencia TDD básica, sin `test-reviewer`) | Read, Grep, Glob, Bash (lectura + linter/type-check; tests solo si no participa el `test-reviewer`), Skill | opus | Borrador v1 |
+| [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: veredicto por etapa con código de la tanda; cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local), Skill | sonnet | Borrador v1 |
 
 ## Skills compartidas
 
 | Skill | Propósito | La usan |
 |---|---|---|
-| [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código y de documentación obligatorias (`R-01` a `R-09`, ampliable) | `planner` (define), `implementer` (aplica), `reviewer` (verifica) |
+| [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código y de documentación obligatorias (`R-01` a `R-10`, ampliable) y la tabla "Lenguaje del proyecto" (manifiesto → skill de lenguaje), único lugar de la detección | `planner` (define y detecta el lenguaje), `implementer` (aplica), `reviewer` (verifica); `test-reviewer` la usa solo para la tabla de detección |
 | [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
-| [`self-evaluation`](./skills/self-evaluation/SKILL.md) | Medición de tiempos, tokens por agente, rechazos y fricciones de cada etapa y plantilla del reporte, guardado fuera del repo en `$HARNESS_TELEMETRY_DIR/<proyecto>/<yyyymmdd>_<plan>.md` (por defecto `~/.harness/telemetria`), y datos en `eventos.jsonl` | `orchestrator` |
+| [`lang-python`](./skills/lang-python/SKILL.md) | Reglas específicas de Python (`PY-01` a `PY-08`, ampliable): nombres, type hints, docstrings estilo Google, versión mínima y comandos de pruebas, cobertura, mutación, linter y tipos. Complementa a `coding-standards` y `testing-standards` | `planner`, `implementer`, `reviewer` y `test-reviewer`, a demanda con la herramienta `Skill`, cuando la detección de `coding-standards` encuentra un proyecto Python |
+| [`self-evaluation`](./skills/self-evaluation/SKILL.md) | Medición de tiempos, tokens por agente, rechazos (por etapa) y fricciones de cada tanda y plantilla del reporte por tanda, guardado fuera del repo en `$HARNESS_TELEMETRY_DIR/<proyecto>/<yyyymmdd>_<plan>.md` (por defecto `~/.harness/telemetria`), y datos en `eventos.jsonl` (con `tanda`, `etapas` y `camino` en cada línea). Registra también el camino directo, con una línea por medición y sin reporte `.md` | `orchestrator` |
 
 ## Identificador de trabajo (`<TICKET>`)
 
@@ -49,16 +53,40 @@ El ticket es **opcional**. En las plantillas, `<TICKET>` vale:
 
 Nunca se inventa un código de ticket ni se detiene el trabajo por no tenerlo.
 
+## Ejecución por tandas
+
+Una **tanda** es un grupo de 1 a 3 etapas **consecutivas** que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa. Así se evita releer plan, skills y contexto en cada revisión.
+
+- La decide el `planner`: la declara en la sección `## Tandas` del plan (tabla `| Tanda | Etapas | Por qué juntas |`, con una línea de justificación por tanda) y en el campo `**Tanda:**` de cada etapa.
+- Una etapa va **sola** si necesita una decisión del usuario o una prueba manual, si es crítica (`T-11`), si su revisión depende de que la anterior ya esté aprobada o si es un refactor puro que no sería la primera de su tanda.
+- Tope: 8 archivos distintos (sin contar `docs/plans/`) y unas 400 líneas cambiadas por tanda, porque la efectividad de una revisión cae con diffs más grandes.
+- Un plan sin `## Tandas` se ejecuta etapa por etapa: cada etapa es su propia tanda.
+
+El detalle de cómo agrupa vive en [`agents/planner.md`](./agents/planner.md).
+
+## Camino directo
+
+Los cambios chicos y claros no necesitan plan ni tandas: el orquestador clasifica cada pedido antes de tocar el repo y, si cumple **todas** las condiciones, delega en un solo `implementer` sin plan. Si falla una o hay duda, va por el **camino completo** (plan, tandas y revisores). Los pedidos que no cambian el repo (preguntas, explicaciones, git) no son de ningún camino.
+
+- **Criterios:** un solo objetivo; hasta 3 archivos de cambio y 100 líneas cambiadas (no cuentan las pruebas ni la documentación de `R-09`; tope total 250 líneas); requisitos claros; sin decisiones de diseño (agentes, skills, hooks, módulos, dependencias, contratos públicos, solución nueva); fuera de zonas sensibles (hooks `S-XX`, autenticación, permisos, lógica crítica, migraciones); sin que el usuario haya pedido un plan.
+- **Cambios de comportamiento de agentes o skills (este repo):** modificar cómo se comporta un agente o una skill (no una errata ni documentación pura) cuenta como código a efectos de la revisión (sin TDD): puede ir directo con revisión liviana del `reviewer`. Las erratas y la documentación pura van sin revisor. Cambiar un contrato entre agentes es decisión de diseño y va por el camino completo.
+- **Aviso:** `Lo hago directo: <qué>, en <rama>. Si prefieres el flujo completo, dímelo.` El orquestador sigue sin esperar respuesta.
+- **Controles:** siempre rama de trabajo, `R-09` y suite en verde. Con código, TDD estricto (`T-12`, commits con ámbito `<id>` sin `-E<N>`) y una revisión liviana: un solo `reviewer`, sin `test-reviewer`, que verifica la evidencia TDD básica y corre suite, linter y build. Solo documentación o configuración: sin revisor. Los veredictos se combinan igual que en el flujo completo, con 3 rechazos como tope.
+- **Escalamiento:** si el diff supera un umbral, aparece una decisión de diseño o una zona sensible, o el usuario lo pide, el trabajo pasa al flujo completo: los commits se conservan y la etapa 1 del plan los absorbe.
+- **Telemetría:** solo líneas en `eventos.jsonl` con `camino: "directo"`, sin reporte `.md` (skill [`self-evaluation`](./skills/self-evaluation/SKILL.md)).
+
+El detalle vive en [`agents/orchestrator.md`](./agents/orchestrator.md) (secciones "Elegir el camino" y "Camino directo").
+
 ## Desarrollo guiado por pruebas (TDD)
 
 Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills/testing-standards/SKILL.md): la prueba se escribe primero y debe fallar por la razón correcta.
 
-1. El orquestador asegura la rama de trabajo y anota el SHA base de la etapa.
-2. El `implementer` hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional).
-3. Los revisores reciben el SHA base y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD y corre la suite completa una sola vez, en `HEAD` y con cobertura (`T-12`).
-4. Si la etapa se aprueba, el orquestador escribe la sección de la etapa en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y hace commit solo del plan (`docs(<TICKET>): plan — etapa N aprobada`); ese SHA es la base de la etapa siguiente.
+1. El orquestador asegura la rama de trabajo y anota el SHA base de la tanda.
+2. El `implementer` implementa las etapas de la tanda en orden; en cada una hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional), y cierra una etapa antes de empezar la siguiente.
+3. Los revisores reciben el SHA base de la tanda y la lista de etapas, y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD de cada etapa con código y corre la suite completa una sola vez, en `HEAD` y con cobertura (`T-12`).
+4. Cuando todas las etapas de la tanda se aprueban, el orquestador escribe la sección de la tanda en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y hace **un commit de aprobación por tanda**, solo del plan: `docs(<TICKET>): plan — etapa N aprobada` (tanda de 1), `docs(<TICKET>): plan — etapas N y M aprobadas` (de 2) o `docs(<TICKET>): plan — etapas N a M aprobadas` (de 3); ese SHA es la base de la tanda siguiente.
 
-Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`.
+Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`. En el [camino directo](#camino-directo) (sin plan) el ámbito es `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …`, `refactor(<id>): 🔵 …`.
 
 ## Documentación viva
 
@@ -96,7 +124,7 @@ Hooks que ayudan a la persona usuaria pero **no son reglas de seguridad** (por e
 
 ## Contrato de veredicto (revisores)
 
-Todo agente o skill de revisión debe terminar su respuesta con este bloque, para que el orquestador pueda combinar veredictos de varios revisores:
+Todo agente o skill de revisión debe terminar su respuesta con este bloque, para que el orquestador pueda combinar veredictos de varios revisores. Con una sola etapa es esta forma:
 
 ```
 ## Veredicto
@@ -112,16 +140,39 @@ Todo agente o skill de revisión debe terminar su respuesta con este bloque, par
 - Qué no pudo verificar y qué necesitaría decidir una persona.
 ```
 
-Al invocar a los revisores, el orquestador les entrega el **SHA base** de la etapa (el `HEAD` antes de empezarla): revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos y el **último SHA revisado**: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o cambió el plan. El veredicto sigue cubriendo `<base>..HEAD`.
+Al revisar una [tanda](#ejecución-por-tandas) de varias etapas, el revisor entrega **un resultado y una confianza por cada etapa que revisa** (el `test-reviewer`, solo por las etapas con código). Las observaciones y las dudas llevan el prefijo de su etapa (`E<N>`):
 
-Reglas de combinación (las aplica el orquestador):
+```
+## Veredicto
+- Revisor: <nombre del agente o skill>
+### Etapa <N>
+- Resultado: APROBADA | RECHAZADA | REVISIÓN MANUAL
+- Confianza: 0.0 – 1.0
+### Etapa <M>
+- Resultado: …
+- Confianza: …
+
+## Observaciones
+- [bloqueante] E<N> · R-XX: descripción — `archivo:línea`
+- [menor] E<M>: descripción — `archivo:línea`
+
+## Dudas (si alguna confianza es < 0.7)
+- E<N>: qué no pudo verificar.
+```
+
+Un revisor que omite una etapa que le tocaba revisar cuenta como confianza < 0.7 en esa etapa.
+
+Al invocar a los revisores, el orquestador les entrega el **SHA base** de la tanda (el `HEAD` antes de empezarla) y la **lista de etapas a revisar**: revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos, el **último SHA revisado** y la lista de etapas a revisar en esa ronda: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o cambió el plan. El veredicto sigue cubriendo `<base>..HEAD`.
+
+Reglas de combinación (las aplica el orquestador **por etapa**, considerando solo los revisores que emitieron veredicto sobre ella, y en este orden sobre la tanda):
 
 | Situación | Acción |
 |---|---|
-| Algún revisor con confianza < 0.7 o `REVISIÓN MANUAL` | Pausa y pregunta al usuario |
-| Algún revisor `RECHAZADA` | Vuelve al `implementer` con todas las observaciones bloqueantes |
-| Todos `APROBADA` con confianza ≥ 0.7 | Etapa aprobada, sigue con la siguiente |
-| 3 rechazos en la misma etapa | Se detiene y pide intervención del usuario |
+| Alguna etapa con un revisor de confianza < 0.7 o `REVISIÓN MANUAL` (o que omitió la etapa) | Pausa **toda la tanda** y pregunta al usuario antes de devolver nada al `implementer` |
+| Una etapa con algún revisor `RECHAZADA` | Vuelve al `implementer` solo esa etapa, con todas sus observaciones bloqueantes |
+| Una etapa con todos `APROBADA` y confianza ≥ 0.7 | Etapa aprobada; no se re-revisa, salvo que una corrección posterior toque sus archivos (entonces entra en la ronda siguiente, sin contar como rechazo) |
+| Todas las etapas de la tanda aprobadas | Tanda aprobada, sigue con la siguiente |
+| 3 rechazos en la misma etapa (se cuentan por etapa) | Se detiene la tanda y pide intervención del usuario |
 
 Las observaciones `[menor]` no bloquean: se anotan en la bitácora del plan.
 
@@ -148,9 +199,10 @@ Devuelve un resumen con: hallazgos, archivos relevantes (ruta:línea) y dudas ab
 
 ### Campos
 
-- **name**: kebab-case, único.
+- **name**: kebab-case, único. Los agentes nuevos se nombran `<rol>-<persona>`: el rol completo en inglés (`architect`, no `arch`) y el nombre de pila del personaje en minúsculas (`architect-howard`); el nombre completo del personaje va en el prompt. Los agentes existentes conservan su nombre.
 - **description**: cuándo usarlo. Es lo que el orquestador lee para decidir si delegar, así que debe ser específica.
-- **tools**: lista mínima necesaria (principio de menor privilegio). Omitir = hereda todas.
+- **tools**: lista mínima necesaria (principio de menor privilegio). Omitir = hereda todas. Para cargar una skill a demanda el agente necesita `Skill` en `tools`.
+- **skills**: skills que se **precargan** completas al iniciar el agente (nombres sin prefijo de plugin). No limita el acceso a otras skills; las condicionales, como las de lenguaje, no van aquí y se cargan a demanda con `Skill`.
 - **model**: opcional (`opus`, `sonnet`, `haiku`, `inherit`).
 
 ## Convenciones

@@ -26,9 +26,10 @@ Para agregar reglas nuevas, ver [Cómo agregar una regla](#cómo-agregar-una-reg
 - Se mide sobre el **diff**, no sobre todo el proyecto: así un proyecto antiguo con poca cobertura no bloquea cada cambio, pero todo lo nuevo nace cubierto.
 - La cobertura **global** del proyecto no puede bajar respecto a la que tenía antes de la etapa.
 
+Si el lenguaje tiene skill (ver `coding-standards` → Lenguaje del proyecto), sus comandos mandan; esta tabla es el respaldo para lenguajes sin skill.
+
 | Stack | Cobertura | Cobertura sobre el diff |
 |---|---|---|
-| Python | `pytest --cov --cov-branch --cov-report=xml` | `diff-cover coverage.xml --fail-under=80` |
 | JavaScript / TypeScript | `jest --coverage` / `vitest run --coverage` | `diff-cover` sobre el reporte `lcov` / `cobertura` |
 | Java / Kotlin | JaCoCo | `diff-cover` sobre el XML de JaCoCo |
 | C# / .NET | `coverlet` | `diff-cover` sobre el reporte `cobertura` |
@@ -63,15 +64,17 @@ def test_calculate_total_returns_sum_of_prices():
 
 ## T-03 · El tipo de prueba depende del cambio
 
+Si el lenguaje tiene skill (ver `coding-standards` → Lenguaje del proyecto), sus herramientas mandan (en Python, `PY-06`); la columna "Herramientas sugeridas" es el respaldo para lenguajes sin skill.
+
 | Si la etapa… | Pruebas obligatorias | Herramientas sugeridas |
 |---|---|---|
-| Agrega o cambia lógica (cálculos, reglas, validaciones) | Unitarias | La del proyecto (pytest, Jest, Vitest, JUnit, xUnit, `go test`) |
-| Agrega o cambia un endpoint de API | **Funcionales/integración**: request → response real, códigos de estado, validación de entrada, errores, autenticación | Supertest, `httpx`/`TestClient`, MockMvc/RestAssured, `WebApplicationFactory` |
+| Agrega o cambia lógica (cálculos, reglas, validaciones) | Unitarias | La del proyecto (Jest, Vitest, JUnit, xUnit, `go test`) |
+| Agrega o cambia un endpoint de API | **Funcionales/integración**: request → response real, códigos de estado, validación de entrada, errores, autenticación | Supertest, MockMvc/RestAssured, `WebApplicationFactory` |
 | Persiste o consulta datos | Integración contra una base **del mismo motor** que producción | Testcontainers o el contenedor del proyecto |
 | Cambia la interfaz | Pruebas de componente; **end-to-end** si toca un flujo crítico (login, pago, registro) | Testing Library, Playwright |
 | Corrige un bug | Prueba de **regresión** (ver T-05) | La del proyecto |
 | Afecta un endpoint crítico o de alto tráfico (el plan lo indica) | **Carga** (ver T-10) | k6 |
-| Toca lógica crítica (el plan la marca como crítica) | **Mutación** (ver T-11) | mutmut, Stryker, PIT, Stryker.NET |
+| Toca lógica crítica (el plan la marca como crítica) | **Mutación** (ver T-11) | Stryker, PIT, Stryker.NET |
 
 Una etapa puede requerir varios tipos a la vez.
 
@@ -145,8 +148,8 @@ Se exigen cuando el plan marca la etapa como **crítica** (cálculos de dinero, 
 - Puntaje mínimo de mutación: **70 %** sobre los archivos de la etapa.
 - Se ejecuta solo sobre los archivos modificados, para que sea rápido.
 - **Runner solo con pruebas unitarias:** la mutación se mide con las pruebas unitarias del código cambiado; las end-to-end, de integración con git real o con `subprocess` quedan fuera del runner (por ruta de archivo o marcador). Cada mutante corre el runner completo y las pruebas lentas lo hacen pasar de décimas a segundos.
-- **Nunca sobre el archivo real del repo:** la mutación se ejecuta sobre una **copia en el scratchpad** (por ejemplo `git archive HEAD | tar -x -C <scratchpad>/mut`). Herramientas como `mutmut` 2.x modifican el archivo en su lugar y, si se cortan, lo dejan mutado (y un hook registrado podría ejecutarse mutado). Al terminar no deben quedar `*.bak`, `mutmut_config.py`, procesos ni cambios en el árbol de trabajo. La copia reutiliza las dependencias con el mismo procedimiento que el rojo (reutilizar antes que reinstalar, sin tocar el repo del usuario); ver `agents/test-reviewer.md`, sección 0.
-- **Sin esperas en segundo plano que se encuentren a sí mismas:** no se dejan bucles como `until ! pgrep -f "mutmut run"; do …`, porque `pgrep -f` encuentra el propio bucle y nunca termina. Se espera con el comando en primer plano o con el aviso de finalización de la herramienta.
+- **Nunca sobre el archivo real del repo:** la mutación se ejecuta sobre una **copia en el scratchpad** (por ejemplo `git archive HEAD | tar -x -C <scratchpad>/mut`). Ninguna herramienta de mutación corre sobre el archivo real: algunas lo modifican en su lugar y, si se cortan, lo dejan mutado (y un hook registrado podría ejecutarse mutado). Al terminar no deben quedar archivos de respaldo, de configuración ni de caché de la herramienta, procesos ni cambios en el árbol de trabajo. Si el lenguaje tiene skill, esta regla se concreta allí (en Python, `PY-07`). La copia reutiliza las dependencias con el mismo procedimiento que el rojo (reutilizar antes que reinstalar, sin tocar el repo del usuario); ver `agents/test-reviewer.md`, sección 0.
+- **Sin esperas en segundo plano que se encuentren a sí mismas:** no se dejan bucles que busquen el proceso por su línea de comandos (por ejemplo con `pgrep -f`), porque encuentran el propio bucle y nunca terminan. Se espera con el comando en primer plano o con el aviso de finalización de la herramienta.
 - **Omisión permitida:** si el plan indica que una etapa no es crítica, la mutación puede omitirse (por ejemplo, etapas que solo cambian textos).
 
 ## T-12 · TDD estricto: prueba primero, que falle por la razón correcta
@@ -180,6 +183,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 | 🟢 Verde | `feat(<TICKET>-E<N>): 🟢 <descripción>` (o `fix(...)` si corrige un bug) | El código mínimo que hace pasar las pruebas |
 | 🔵 Refactor (opcional) | `refactor(<TICKET>-E<N>): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
 | Excepción (sin código) | `docs(<TICKET>-E<N>): <descripción>` o `chore(<TICKET>-E<N>): <descripción>` | Documentación o configuración |
+| Camino directo (sin plan) | Mismos mensajes, con el ámbito `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …` | Igual que en las filas anteriores |
 | Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
 
 - Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
@@ -195,14 +199,17 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
   - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.
   - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
 - **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
-- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la etapa, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la tanda, o de la etapa si va sola, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Escalamiento del camino directo:** si un cambio directo crece y pasa al flujo completo, los commits ya hechos se **conservan** (nunca `reset`, `rebase` ni `--amend`). Los commits con ámbito `(<id>)` sin `-E<N>` cuentan como commits de la etapa 1 del plan, cuyo SHA base es el del camino directo; el orquestador lo dice en el encargo a los revisores, que los buscan por `(<id>)` además de `(<id>-E1)`. Lo que el plan descarte se deshace con commits nuevos encima.
 - **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
 ### Cómo se verifica
 
 El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo solo contiene pruebas y que cada prueba nueva falla por una razón válida; el procedimiento está en `agents/test-reviewer.md`.
 
-Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez, en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
+En el **camino directo** no participa el `test-reviewer`: verifica el `reviewer` con el alcance básico (hay un 🔴 antes de su 🟢, el 🔴 solo tiene pruebas con aserciones reales y la suite pasa en `HEAD`), sin reejecutar el rojo ni medir cobertura sobre el diff. El `implementer` sigue obligado a todo lo anterior.
+
+Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez por ronda de revisión de la tanda (o de la etapa, si va sola), en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
 
 ---
 

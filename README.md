@@ -26,7 +26,11 @@ Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
 El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con un ámbito `<TICKET>-E<N>` por etapa. Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
 
-Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<plan>.md` (fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada etapa, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
+Las etapas de un plan se agrupan en **tandas** de hasta 3 etapas consecutivas que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa; un plan sin tandas se ejecuta etapa por etapa. Ver [AGENTS.md → Ejecución por tandas](./AGENTS.md#ejecución-por-tandas).
+
+Cada pedido que cambia el repo va por uno de **dos caminos**: el **directo** (un solo `implementer` sin plan y revisión liviana, para cambios chicos y claros, sin decisiones de diseño ni zonas sensibles; los umbrales están en [AGENTS.md](./AGENTS.md#camino-directo)) o el **completo** (plan, tandas y revisores). El orquestador elige antes de empezar y, si un cambio directo crece, pasa al flujo completo sin perder lo hecho. Ver [AGENTS.md → Camino directo](./AGENTS.md#camino-directo).
+
+Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<plan>.md` (fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada tanda, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. El camino directo (cambios chicos sin plan) solo agrega líneas a `eventos.jsonl`, sin reporte, y cada línea indica su `camino`. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
 
 Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
 
@@ -45,7 +49,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── docs/                  # Decisiones de diseño, diagramas, notas
+├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
 ```
@@ -161,9 +165,11 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 - [x] Crear `plugin.json`
 - [x] Probar la carga local (agentes, skills, hooks y orchestrator como agente principal)
 - [x] Aviso de actualización del plugin (FV_02)
+- [x] Skill de lenguaje `lang-python`
 - [ ] Publicar el repositorio git e instalarlo en el equipo
+- [x] Agente `architect-howard` para soluciones nuevas
 - [ ] Prueba de punta a punta con un ticket de ejemplo
-- [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner)
+- [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner) y en `docs/architecture/` (architect-howard)
 - [ ] Documentar convenciones de contribución
 - [x] TDD estricto (`T-12`) y política de git (FV_03)
 - [ ] Volver a proteger las ramas principales con un hook nuevo (el hook `S-04` se retiró por falsos positivos)

@@ -4,6 +4,24 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.10.0] - 2026-11-20
+
+### Agregado
+- Agente `architect-howard` (opus, con `WebSearch` y `WebFetch`, sin `Bash`): propone arquitectura y stack de una solución nueva en `docs/architecture/` antes del `planner`, con aprobación explícita del usuario (si faltan requisitos escribe igual el documento con ❓ y el orquestador presenta las preguntas junto con la aprobación); su tiempo y tokens se miden en la telemetría (`self-evaluation`); y convención de nombres `<rol>-<persona>` para los agentes nuevos.
+- Regla `R-10 · Sin código duplicado` en `coding-standards`: la lógica repetida se extrae; el `reviewer` compara el diff y busca lógica equivalente en el proyecto.
+- Detección explícita de lenguaje: `coding-standards` tiene la tabla "Lenguaje del proyecto" (manifiesto → skill) y `planner`, `implementer`, `reviewer` y `test-reviewer` cargan a demanda, con la herramienta `Skill`, la skill del lenguaje detectado (`lang-python` en proyectos Python).
+- Skill `lang-python`: reglas específicas de Python (`PY-01` a `PY-08`): nombres, type hints obligatorios, docstrings estilo Google, versión mínima (Python 3.15 en proyectos nuevos), comandos de pruebas, cobertura y mutación, linter y tipos.
+- Ejecución por tandas: el `planner` agrupa las etapas en tandas de 1 a 3 etapas consecutivas (sección `## Tandas` del plan; una etapa va sola si pide decisión del usuario o prueba manual, es crítica, depende de que la anterior esté aprobada o es un refactor puro que no abre su tanda; tope de 8 archivos y unas 400 líneas) y el orquestador implementa y revisa cada tanda en una sola ronda, con un commit de aprobación por tanda (`etapa N`, `etapas N y M` o `etapas N a M aprobadas`). Un plan sin tandas se ejecuta etapa por etapa.
+- Camino directo para cambios chicos y claros: el orquestador clasifica cada pedido (un objetivo, hasta 3 archivos y 100 líneas, sin decisiones de diseño ni zonas sensibles), avisa en una línea y delega en un solo `implementer` sin plan, con commits de ámbito `<id>` sin `-E<N>`; con código, una revisión liviana de un solo `reviewer` (evidencia TDD básica, sin `test-reviewer`); sin código, sin revisor. Si el cambio crece, se escala al flujo completo conservando los commits, que la etapa 1 absorbe.
+
+### Cambiado
+- Contrato de veredicto por etapa: con varias etapas, cada revisor da un resultado y una confianza por etapa y prefija sus observaciones con `E<N>`; el orquestador combina por etapa (pausa de toda la tanda ante cualquier duda, vuelve solo la etapa rechazada, 3 rechazos por etapa). `implementer`, `reviewer` y `test-reviewer` trabajan por tanda, y `T-12` fija que el "antes" de un refactor puro es la base de la tanda.
+- Telemetría por tanda (`self-evaluation`): el reporte pasa a `## Tanda <T> — etapas <lista>` y `eventos.jsonl` agrega `tanda` y `etapas` a todas las líneas, más el agente `tanda_total`; las líneas viejas se leen como `tanda = etapa`.
+- `R-08` ya no lleva la tabla de convenciones: remite a la skill del lenguaje detectado (o a la convención oficial si no hay skill). Lo Python de `T-01`, `T-03` y `T-11` (comandos de `pytest`, `httpx`/`TestClient`, detalle de `mutmut`) pasa a `lang-python`; `testing-standards` conserva el respaldo para los otros lenguajes y el principio general de la mutación.
+- Telemetría (`self-evaluation`): la tanda se cierra sin esperar el aviso de tokens de un revisor (se escribe `no medido` y se completa después, fuera del repo); el inicio de cada tanda se guarda en una variable y se comprueba; en un plan sin `## Tandas` el número de tanda es el de la etapa; la cabecera del reporte suma la línea **Arquitecto:** y cada delegación del `architect-howard` es una iteración nueva.
+- `T-12` fija el ámbito `<id>` sin `-E<N>` del camino directo, el escalamiento (commits conservados que cuentan como de la etapa 1) y que allí verifica el `reviewer`; `self-evaluation` agrega el campo `camino` a `eventos.jsonl`, el agente `directo_total` y el resultado `ESCALADO`, y las líneas sin `camino` se leen como `completo`.
+- Camino directo y cambios de comportamiento (D8): en este repo, modificar el comportamiento de un agente o una skill cuenta como código solo a efectos de la revisión (puede ir directo, sin TDD, con revisión liviana del `reviewer`); las erratas y la documentación pura van sin revisor; cambiar un contrato entre agentes va por el camino completo. Además, `directo_total` define `segundos` e `iteracion`, el escalamiento no vuelve a contar lo ya registrado como directo, y reescribir `eventos.jsonl` completa los `no medido`.
+
 ## [0.9.0] - 2026-11-20
 
 ### Eliminado
