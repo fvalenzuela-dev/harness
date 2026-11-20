@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/skill-python-y-arquitecto` (rama existente, decisión del usuario; PR #10 abierto con la versión 0.10.0 sin publicar)
 **Fecha:** 2026-11-20
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado
 
 ## ¿Qué queremos lograr?
 Hoy el orquestador avanza una etapa a la vez: implementer, revisores y commit de aprobación por cada etapa. Es lento y caro: en el último plan cada revisión del `reviewer` costó ~45–60k tokens, casi todo en releer plan, skills y contexto. Agregamos la **tanda**: hasta 3 etapas consecutivas que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa. El `planner` decide las tandas; un plan sin tandas se ejecuta igual que hoy.
@@ -69,7 +69,7 @@ Un revisor que omite una etapa que le tocaba revisar cuenta como confianza < 0.7
 **D7 · Combinación y rechazos.** El orquestador combina **por etapa**, considerando solo los revisores que emitieron veredicto sobre ella, y aplica las reglas en este orden sobre la tanda:
 1. Si **alguna** etapa tiene un revisor con confianza < 0.7 o `REVISIÓN MANUAL` → **pausa toda la tanda** y pregunta al usuario antes de devolver nada al `implementer` (así el usuario decide con la foto completa).
 2. Las etapas con algún `RECHAZADA` → vuelven al `implementer` (estado `🔁 Devuelta`), solo ellas, con todas sus observaciones bloqueantes. Las correcciones van encima con `revisión <k>:`, donde `k` cuenta los rechazos **de esa etapa**.
-3. Las etapas con todos `APROBADA` y confianza ≥ 0.7 → `✅ Aprobada` en el plan (sin commit todavía). No se re-revisan, salvo que la corrección toque sus archivos: el orquestador compara `git diff --name-only <ultimo>..HEAD` con los archivos de los commits de la etapa aprobada (`git log --name-only --format= --grep '<TICKET>-E<N>' <base>..<ultimo>`); si se cruzan, la etapa vuelve a `🔍 En revisión` y entra en la ronda siguiente, sin contar como rechazo.
+3. Las etapas con todos `APROBADA` y confianza ≥ 0.7 → `✅ Aprobada` en el plan (sin commit todavía). No se re-revisan, salvo que la corrección toque sus archivos: el orquestador compara `git diff --name-only <ultimo>..HEAD` con los archivos de los commits de la etapa aprobada (`git log --name-only --format= --grep '<TICKET>-E<N>)' <base>..<ultimo>`); si se cruzan, la etapa vuelve a `🔍 En revisión` y entra en la ronda siguiente, sin contar como rechazo.
 4. Cuando todas las etapas de la tanda están `✅ Aprobada` → telemetría y commit de aprobación de la tanda (D4).
 - El límite de **3 rechazos se cuenta por etapa**. Al llegar a 3, el orquestador detiene la tanda y pide intervención, como hoy; las marcas ✅ de las demás etapas quedan en el plan y se commitean con la siguiente aprobación.
 - En la ronda siguiente cada revisor recibe, como hoy, el último SHA revisado, sus observaciones y las combinadas, más la lista de etapas a revisar en esa ronda.
@@ -195,7 +195,7 @@ El orquestador puede ejecutar este plan por tandas desde ya, siguiendo "Decision
 - Un único commit `docs(ejecucion-por-tandas-E3): …` por iteración.
 
 ### Etapa 4 — El `implementer` implementa una tanda
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 2
 
 **Qué vamos a hacer:** el `implementer` recibe una lista de etapas (D9), las implementa en orden con sus commits por etapa (D4), responde con un bloque por etapa y, tras un rechazo, corrige solo las etapas devueltas con `revisión <k>:` por etapa.
@@ -226,7 +226,7 @@ El orquestador puede ejecutar este plan por tandas desde ya, siguiendo "Decision
 - Un único commit `docs(ejecucion-por-tandas-E4): …` por iteración.
 
 ### Etapa 5 — Telemetría por tanda
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 2
 
 **Qué vamos a hacer:** adaptamos `self-evaluation` a D10: medición, plantilla y `eventos.jsonl` por tanda, sin romper la comparación con los datos existentes.
@@ -258,7 +258,7 @@ El orquestador puede ejecutar este plan por tandas desde ya, siguiendo "Decision
 - Un único commit `docs(ejecucion-por-tandas-E5): …` por iteración.
 
 ### Etapa 6 — El orquestador ejecuta por tandas, flujo documentado y CHANGELOG
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 2
 
 **Qué vamos a hacer:** reescribimos el ciclo de ejecución del orquestador para que avance tanda por tanda (D1, D3–D7), actualizamos el flujo en `AGENTS.md` y `README.md`, y registramos el cambio en el `[0.10.0]` del CHANGELOG.
@@ -316,3 +316,5 @@ Ninguna.
 - Reporte de telemetría: `<dir>/harness/20261120_ejecucion-por-tandas.md`.
 - SHA base de la tanda 1: `1e4ae99`.
 - Tanda 1 (etapas 1, 2 y 3) aprobada (reviewer: E1 0.92, E2 0.90, E3 0.90; sin rechazos; 251 s). Cobertura global: no aplica. [menor] E1 planner.md:83: el paso 5 debe decir que después se agrupan en tandas. [menor] E2 reviewer.md:42: decidir por tanda si corre pruebas (si alguna etapa tiene código, asume test-reviewer). [menor] E2/E3 reviewer.md:28, test-reviewer.md:30,98 y D7 del plan: cerrar el patrón de grep con el paréntesis del ámbito ('<TICKET>-E<N>)') para no confundir E1 con E10–E19. [menor] E3 test-reviewer.md:99-100,161,181: formato por etapa siempre que la tanda tenga varias etapas, y cobertura de referencia 'de la tanda anterior'.
+- SHA base de la tanda 2: `e56ec66`.
+- Tanda 2 (etapas 4, 5 y 6) aprobada (reviewer: E4 0.92, E5 0.90, E6 0.90; sin rechazos; 293 s). Incluye los menores de la tanda 1 (4a5628e, a792400, b288ba7); el patrón cerrado de D7 lo corrigió el orquestador en el plan. Cobertura global: no aplica. [menor] E6: commit extra d01d180 por una errata sin rechazo; T-12 no dice cómo nombrarlo. [menor] E5 self-evaluation:14,41,45: restos 'etapa' → 'tanda'. [menor] E5/E6: en un plan sin ## Tandas, el número de tanda es el de la etapa (decirlo en self-evaluation y orchestrator). [menor] T-12 (testing-standards:194): decir que k se cuenta por etapa.
