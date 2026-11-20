@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/skill-python-y-arquitecto` (ya existe, PR #10 abierto; los cambios entran en la 0.10.0 sin publicar)
 **Fecha:** 2026-11-20
-**Estado:** ✅ Completado
+**Estado:** 🟡 En curso
 
 ## ¿Qué queremos lograr?
 Hoy todo pedido que cambia el repo pasa por plan, tandas, `reviewer` y `test-reviewer`, aunque sea corregir una línea. Agregamos un **camino directo**: el orquestador clasifica cada pedido antes de empezar y, si es chico y claro, delega en un solo `implementer` sin plan, con una revisión liviana al final. Todo lo demás sigue por el **camino completo**. Si el cambio crece a mitad de camino, se escala al flujo completo sin perder lo hecho.
@@ -54,11 +54,14 @@ Los pedidos que no cambian el repo (preguntas, explicaciones, operaciones de git
 - Toda línea nueva lleva `camino`; las líneas sin `camino` se leen como `"completo"`. Así las sumas por agente siguen siendo comparables y se filtran por camino.
 - Si se escala, las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre.
 
+**D8 · Cambios de comportamiento de agentes o skills (decidido por el usuario, 2026-11-20).** En este repo, un cambio que modifica cómo se comporta un agente o una skill (no una errata ni documentación pura) cuenta como **código** a efectos de la revisión: puede ir por el camino directo si cumple los umbrales, pero con revisión liviana del `reviewer`. Las erratas y la documentación pura siguen sin revisor. Cambiar un contrato entre agentes sigue siendo decisión de diseño (camino completo).
+
 ## Tandas
 
 | Tanda | Etapas | Por qué juntas |
 |---|---|---|
 | 1 | 1, 2, 3 | Aplican el diseño fijado en "Decisiones tomadas" en archivos distintos (contratos de sub-agentes, telemetría, orquestador); ninguna pide decisión del usuario ni prueba manual, ninguna es crítica. 8 archivos, ~200 líneas estimadas. |
+| 2 | 4 | Una sola etapa: aplica las observaciones menores de la tanda 1 y la decisión D8; depende de que la tanda 1 esté aprobada. |
 
 ## Etapas
 
@@ -156,6 +159,34 @@ Los pedidos que no cambian el repo (preguntas, explicaciones, operaciones de git
 - Documentación al día: `AGENTS.md` tiene la sección "Camino directo" (resumen y remisión, sin duplicar el prompt), la línea en "Modelo de orquestación" y la fila del `orchestrator` actualizada; `README.md` explica los dos caminos en "Cómo trabaja el harness".
 - `CHANGELOG.md` tiene las entradas en `[0.10.0]` y `.claude-plugin/plugin.json` sigue en `0.10.0`.
 - Un commit `docs(camino-directo-E3): …` por iteración; `pytest` verde.
+
+### Etapa 4 — Menores de revisión de la tanda 1 y decisión D8
+**Estado:** ⬜ Pendiente
+**Tanda:** 2
+**TDD:** no (prompts y documentación)
+
+**Qué vamos a hacer** (observaciones `[menor]` de la bitácora, tanda 1, y D8):
+1. `agents/reviewer.md:~23`: aclarar que en un encargo directo no hay lista de etapas (no la pide).
+2. `agents/reviewer.md:~59`: el control "hay al menos un 🔴 antes de su 🟢" de la revisión liviana remite a los "Casos especiales" de `T-12` (refactor puro, prueba de caracterización).
+3. `skills/self-evaluation/SKILL.md:~96, ~102-105`: agregar `"camino":"completo"` a los ejemplos JSON del flujo completo.
+4. `skills/self-evaluation/SKILL.md:~122-126`: para `directo_total`, definir cómo se miden `segundos` (desde el SHA base hasta el último commit del encargo o el veredicto final, menos espera de usuario), qué `iteracion` lleva (la de la última ronda) y que "No frenar el flujo por la telemetría" también aplica al cierre directo; y en un escalamiento, que el total de la tanda 1 no vuelva a contar el tiempo ya registrado como directo.
+5. `skills/self-evaluation/SKILL.md:~34`: precisar que al completar valores `no medido` se **reescribe la línea** correspondiente de `eventos.jsonl` (no se agrega una línea de corrección).
+6. `agents/orchestrator.md` ("Elegir el camino" ~64-66 y camino directo ~141): incorporar D8 (cambio de comportamiento de un agente o skill = código → revisión liviana; contrato entre agentes = diseño → completo).
+7. `agents/orchestrator.md:~140`: al lanzar la revisión liviana, avisar al `reviewer` que es un encargo directo, con el `<id>`, los criterios del encargo y la documentación `R-09` esperada.
+8. `agents/orchestrator.md:~144-145`: en el escalamiento, el commit del plan nuevo y el encargo explícito al `planner` para que la etapa 1 absorba los commits directos ya hechos.
+9. `agents/orchestrator.md:~80`: la tabla de delegación dice que el `implementer` ejecuta cambios acotados según un plan **o un encargo directo**; y el paso 2 del camino directo guarda el SHA base y la hora en una variable y los comprueba, como el flujo completo.
+10. `README.md:~31`: decir "cambios chicos" y enlazar a los umbrales en `AGENTS.md` (sin repetir las cifras).
+- `AGENTS.md` sección "Camino directo" y `CHANGELOG.md` `[0.10.0]`: reflejar D8.
+
+**Lista para aprobar cuando:**
+- Los 10 puntos están aplicados en los archivos indicados, sin contradicciones con D1–D8 ni con el resto de los prompts.
+- Los umbrales numéricos del camino directo aparecen solo en `agents/orchestrator.md` y `AGENTS.md`.
+- Los ejemplos JSON de `self-evaluation` son válidos (`json.loads`) y todos llevan `camino`.
+- El frontmatter de los agentes tocados sigue siendo YAML válido.
+- `CHANGELOG.md` `[0.10.0]` menciona D8; la versión no cambia.
+- Un commit `docs(camino-directo-E4): …`; `.venv/bin/python -m pytest -q` en verde.
+
+**Documentación que cambia (R-09):** `AGENTS.md` (Camino directo), `README.md`, `CHANGELOG.md`.
 
 ## Riesgos y cosas a vigilar
 - **Clasificar como directo algo que no lo es** → seis condiciones verificables, "ante la duda, completo" y escalamiento automático al medir el diff.
