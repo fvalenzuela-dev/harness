@@ -11,8 +11,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 - Regla `R-10 · Sin código duplicado` en `coding-standards`: la lógica repetida se extrae; el `reviewer` compara el diff y busca lógica equivalente en el proyecto.
 - Detección explícita de lenguaje: `coding-standards` tiene la tabla "Lenguaje del proyecto" (manifiesto → skill) y `planner`, `implementer`, `reviewer` y `test-reviewer` cargan a demanda, con la herramienta `Skill`, la skill del lenguaje detectado (`lang-python` en proyectos Python).
 - Skill `lang-python`: reglas específicas de Python (`PY-01` a `PY-08`): nombres, type hints obligatorios, docstrings estilo Google, versión mínima (Python 3.15 en proyectos nuevos), comandos de pruebas, cobertura y mutación, linter y tipos.
+- Ejecución por tandas: el `planner` agrupa las etapas en tandas de 1 a 3 etapas consecutivas (sección `## Tandas` del plan; una etapa va sola si pide decisión del usuario o prueba manual, es crítica, depende de que la anterior esté aprobada o es un refactor puro que no abre su tanda; tope de 8 archivos y unas 400 líneas) y el orquestador implementa y revisa cada tanda en una sola ronda, con un commit de aprobación por tanda (`etapa N`, `etapas N y M` o `etapas N a M aprobadas`). Un plan sin tandas se ejecuta etapa por etapa.
 
 ### Cambiado
+- Contrato de veredicto por etapa: con varias etapas, cada revisor da un resultado y una confianza por etapa y prefija sus observaciones con `E<N>`; el orquestador combina por etapa (pausa de toda la tanda ante cualquier duda, vuelve solo la etapa rechazada, 3 rechazos por etapa). `implementer`, `reviewer` y `test-reviewer` trabajan por tanda, y `T-12` fija que el "antes" de un refactor puro es la base de la tanda.
+- Telemetría por tanda (`self-evaluation`): el reporte pasa a `## Tanda <T> — etapas <lista>` y `eventos.jsonl` agrega `tanda` y `etapas` a todas las líneas, más el agente `tanda_total`; las líneas viejas se leen como `tanda = etapa`.
 - `R-08` ya no lleva la tabla de convenciones: remite a la skill del lenguaje detectado (o a la convención oficial si no hay skill). Lo Python de `T-01`, `T-03` y `T-11` (comandos de `pytest`, `httpx`/`TestClient`, detalle de `mutmut`) pasa a `lang-python`; `testing-standards` conserva el respaldo para los otros lenguajes y el principio general de la mutación.
 
 ## [0.9.0] - 2026-11-20

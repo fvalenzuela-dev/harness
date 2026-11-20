@@ -26,7 +26,9 @@ Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
 El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con un ámbito `<TICKET>-E<N>` por etapa. Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
 
-Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<plan>.md` (fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada etapa, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
+Las etapas de un plan se agrupan en **tandas** de hasta 3 etapas consecutivas que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa; un plan sin tandas se ejecuta etapa por etapa. Ver [AGENTS.md → Ejecución por tandas](./AGENTS.md#ejecución-por-tandas).
+
+Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<plan>.md` (fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada tanda, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
 
 Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
 
