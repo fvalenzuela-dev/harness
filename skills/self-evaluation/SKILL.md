@@ -1,6 +1,6 @@
 ---
 name: self-evaluation
-description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (carpeta global de telemetría, fuera del repo) con tiempos, tokens por agente, rechazos y fricciones de cada tanda de etapas. Cargar al aprobar una tanda o al detenerse por 3 rechazos de una etapa, cuando el orquestador ejecuta un plan por tandas (un plan sin tandas es una tanda por etapa). La usa el orquestador.
+description: Reglas de medición y plantilla del reporte de autoevaluación de un plan (carpeta global de telemetría, fuera del repo) con tiempos, tokens por agente, rechazos y fricciones de cada tanda de etapas. Cargar al aprobar una tanda o al detenerse por 3 rechazos de una etapa, cuando el orquestador ejecuta un plan por tandas (un plan sin tandas es una tanda por etapa). También registra el camino directo (cambios chicos sin plan), solo en `eventos.jsonl`. La usa el orquestador.
 ---
 
 # Autoevaluación del plan
@@ -81,13 +81,13 @@ Con varias etapas, la columna Resultado de cada revisor lista el resultado de ca
 (Se completa al cerrar el plan; ver la sección 6.)
 ```
 
-`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `tanda` (número; `0` para el `architect-howard` y el `planner`), `etapas` (lista de números de etapa de la iteración; `[0]` para ambos), `etapa` (ver reglas abajo; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para el `planner`; para el `architect-howard`, el número de su delegación: 1, 2…), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `tanda_total` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. `tanda` y `etapas` van en **todas** las líneas. Reglas por tipo de línea:
+`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `tanda` (número; `0` para el `architect-howard` y el `planner`), `etapas` (lista de números de etapa de la iteración; `[0]` para ambos), `etapa` (ver reglas abajo; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para el `planner`; para el `architect-howard`, el número de su delegación: 1, 2…), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `tanda_total` | `etapa_total` | `directo_total`), `camino` (`"directo"` | `"completo"`; ver la sección 7), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`; en `directo_total` también `ESCALADO`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. `tanda`, `etapas` y `camino` van en **todas** las líneas. Reglas por tipo de línea:
 
 - **Delegación** (`implementer`, `reviewer`, `test-reviewer`, `revision_pared`) y `tanda_total`: llevan `segundos` y `tokens` (el costo de la tanda va en `tanda_total`). `etapa` es el número de etapa si la tanda tiene una sola y `null` si tiene varias; en tandas de varias etapas, los revisores llevan `resultado` y `confianza` en `null` en esta línea.
 - **Veredicto por etapa** (solo en tandas de varias etapas): una línea por revisor y etapa, con `agente` igual al revisor, `etapa` = N, `segundos` y `tokens` en `null`, y su `resultado` y `confianza`. El `test-reviewer` solo aparece en las etapas con código.
 - **`etapa_total`:** una línea por etapa con su `resultado` final; `segundos` y `tokens` en `null` si la tanda tiene varias etapas (no se pueden separar; el costo está en `tanda_total`).
 - **Plan sin `## Tandas`:** cada etapa es su propia tanda y el número de tanda es el número de etapa (`tanda` = N, `etapas` = [N]).
-- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`.
+- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`; las líneas sin `camino` se leen como `"completo"`.
 - Una tanda de una etapa produce las mismas líneas de antes más `tanda`, `etapas` y una línea `tanda_total`; los `null` no suman, así que las sumas de tokens por agente siguen siendo comparables.
 
 Ejemplo de una tanda de una etapa:
@@ -114,3 +114,20 @@ Al terminar todas las tandas, antes del push y del PR, el orquestador completa l
 3. **Causas raíz de los rechazos:** agrupadas por regla o por tipo (plan ambiguo, regla mal entendida, error de implementación).
 4. **Propuestas de mejora:** como máximo cinco, priorizadas por impacto. Cada una dice qué archivo o regla del harness cambiar (`agents/…`, `skills/…`, `R-XX` / `T-XX`), qué cambio y qué dato del reporte la justifica.
 5. **Solo propuesta:** el orquestador **no aplica** las propuestas por su cuenta; las muestra al usuario en el resumen final, una línea cada una, y las incluye en la descripción del PR junto con la ruta del reporte.
+
+## 7. Camino directo
+
+Los cambios chicos que el orquestador resuelve por el camino directo (un solo `implementer`, sin plan; ver `AGENTS.md → Camino directo`) se registran **solo en `eventos.jsonl`**: no hay reporte `.md` ni retrospectiva, porque un reporte por cada cambio chico costaría más que el cambio. Sin estos datos no se podría saber cuánto ahorra el camino directo ni ajustar sus umbrales.
+
+- **Qué se mide:** una línea por delegación (`implementer` y `reviewer`, por iteración; sin `reviewer` en cambios solo de documentación o configuración) y una línea `directo_total` al terminar, con `segundos` y `tokens` como en el resto de la skill.
+- **Cuándo se escribe:** al terminar el trabajo directo, sea cual sea el final: aprobado, escalado al flujo completo o detenido por 3 rechazos. Sin commit (está fuera del repo).
+- **Valores:** `camino` = `"directo"`, `plan` = `<id>` (el ticket o la descripción corta en kebab-case), y `reporte`, `tanda`, `etapas` y `etapa` en `null`. `directo_total` lleva el `resultado` `APROBADA`, `RECHAZADA` (3 rechazos) o `ESCALADO`.
+- **`camino` en toda línea nueva**, también las del flujo completo (`"completo"`); así las sumas por agente siguen siendo comparables y se filtran por camino.
+- **Si se escala:** las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre.
+
+Ejemplo de la delegación del `implementer` y del cierre de un cambio directo aprobado:
+
+```json
+{"fecha":"2026-11-20T16:40:00Z","proyecto":"harness","plan":"camino-directo-ejemplo","reporte":null,"tanda":null,"etapas":null,"etapa":null,"camino":"directo","iteracion":1,"agente":"implementer","segundos":95,"tokens":21400,"resultado":null,"confianza":null}
+{"fecha":"2026-11-20T16:40:00Z","proyecto":"harness","plan":"camino-directo-ejemplo","reporte":null,"tanda":null,"etapas":null,"etapa":null,"camino":"directo","iteracion":1,"agente":"directo_total","segundos":240,"tokens":52000,"resultado":"APROBADA","confianza":null}
+```
