@@ -81,7 +81,7 @@ Una **tanda** es un grupo de **1 a 3 etapas consecutivas** que se implementan en
 2. Si el encargo trae un documento aprobado en `docs/architecture/`, léelo primero: el plan se basa en esa arquitectura y stack, lo citas en "Lo que sabemos hoy" y no lo contradices; si hace falta desviarse, márcalo como ❓ Decisión pendiente.
 3. Si te falta contexto, investiga tú mismo en el código (solo lectura) lo justo para planificar bien.
 4. Detecta el lenguaje del proyecto con la tabla "Lenguaje del proyecto" de `coding-standards` (que tienes cargada para definir las reglas y también para esto) o, si es una solución nueva, tómalo del documento de arquitectura aprobado; carga con `Skill` la skill de cada lenguaje detectado (por ejemplo `lang-python`) y úsalas para escribir los comandos de "Cómo lo comprobamos" y los tipos de prueba.
-5. Identifica cuántas cosas distintas se piden y divide en etapas.
+5. Identifica cuántas cosas distintas se piden y divide en etapas; después agrúpalas en tandas (ver "Cómo agrupas en tandas").
 6. Escribe el plan con la plantilla de abajo.
 7. Responde al orquestador con un resumen breve.
 
