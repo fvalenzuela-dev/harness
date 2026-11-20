@@ -64,6 +64,8 @@ def test_calculate_total_returns_sum_of_prices():
 
 ## T-03 · El tipo de prueba depende del cambio
 
+Si el lenguaje tiene skill (ver `coding-standards` → Lenguaje del proyecto), sus herramientas mandan (en Python, `PY-06`); la columna "Herramientas sugeridas" es el respaldo para lenguajes sin skill.
+
 | Si la etapa… | Pruebas obligatorias | Herramientas sugeridas |
 |---|---|---|
 | Agrega o cambia lógica (cálculos, reglas, validaciones) | Unitarias | La del proyecto (Jest, Vitest, JUnit, xUnit, `go test`) |
