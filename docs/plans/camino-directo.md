@@ -2,7 +2,7 @@
 
 **Rama sugerida:** `feature/skill-python-y-arquitecto` (ya existe, PR #10 abierto; los cambios entran en la 0.10.0 sin publicar)
 **Fecha:** 2026-11-20
-**Estado:** 🟡 En curso
+**Estado:** ✅ Completado
 
 ## ¿Qué queremos lograr?
 Hoy todo pedido que cambia el repo pasa por plan, tandas, `reviewer` y `test-reviewer`, aunque sea corregir una línea. Agregamos un **camino directo**: el orquestador clasifica cada pedido antes de empezar y, si es chico y claro, delega en un solo `implementer` sin plan, con una revisión liviana al final. Todo lo demás sigue por el **camino completo**. Si el cambio crece a mitad de camino, se escala al flujo completo sin perder lo hecho.
@@ -63,7 +63,7 @@ Los pedidos que no cambian el repo (preguntas, explicaciones, operaciones de git
 ## Etapas
 
 ### Etapa 1 — `implementer`, `reviewer` y `T-12` aceptan un encargo sin plan
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** adaptamos los dos sub-agentes que participan en el camino directo y la regla de commits, según D3, D4 y D6.
@@ -95,7 +95,7 @@ Los pedidos que no cambian el repo (preguntas, explicaciones, operaciones de git
 - Un commit `docs(camino-directo-E1): …` por iteración; `pytest` verde.
 
 ### Etapa 2 — Telemetría del camino directo
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** sumamos el campo `camino` y las líneas del camino directo a `self-evaluation`, según D7.
@@ -126,7 +126,7 @@ Los pedidos que no cambian el repo (preguntas, explicaciones, operaciones de git
 - Un commit `docs(camino-directo-E2): …` por iteración; `pytest` verde.
 
 ### Etapa 3 — El orquestador clasifica y ejecuta el camino directo
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** el orquestador aplica D1 a D7: clasifica, avisa, delega, revisa en liviano, escala y registra. Documentamos los dos caminos y cerramos con el CHANGELOG.
@@ -177,3 +177,6 @@ Ninguna.
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
+- Reporte de telemetría: `<dir>/harness/20261120_camino-directo.md`.
+- SHA base de la tanda 1: `700ec6b`.
+- Tanda 1 (etapas 1, 2 y 3) aprobada (reviewer: E1 0.88, E2 0.88, E3 0.85; también aprobó 5099a98 con 0.85; sin rechazos; 307 s). Cobertura global: no aplica. [menor] E1 reviewer.md:23: aclarar que en encargo directo no hay lista de etapas. [menor] E1 reviewer.md:59: el control 🔴 antes de 🟢 debe remitir a los casos especiales de T-12. [menor] E2 self-evaluation:96,102-105: agregar camino a los ejemplos. [menor] E2 self-evaluation:122-126: definir segundos, iteracion y cierre sin esperar para directo_total, y el escalamiento sin doble conteo. [menor] E3 orchestrator.md:64-66,141: cambios de comportamiento de un agente o contrato en este repo: ¿con revisor? (decisión del usuario). [menor] E3 orchestrator.md:140: avisar al reviewer que es encargo directo con <id> y documentación esperada. [menor] E3 orchestrator.md:144-145: commit del plan al escalar y encargo explícito al planner para absorber los commits. [menor] E3 orchestrator.md:80,135: tabla de delegación del implementer y SHA base guardado en variable. [menor] E3 README.md:31: umbrales repetidos en tres lugares. [menor] ajustes-telemetria self-evaluation:34: precisar si se reescribe la línea de eventos.jsonl o se agrega una de corrección.
