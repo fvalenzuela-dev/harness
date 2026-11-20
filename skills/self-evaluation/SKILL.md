@@ -19,11 +19,12 @@ Cada plan ejecutado por etapas deja un reporte con lo que tardó y lo que costó
 
 Con `date +%s` antes y después de cada delegación, anotado en un registro **fuera del repo** (scratchpad de la sesión o `$TMPDIR`):
 
+- `architect-howard`: una vez por delegación, solo en soluciones nuevas (antes del `planner`). Va en la cabecera del reporte.
 - `planner`: una vez, al crear el plan. Va en la cabecera del reporte.
 - Por etapa e iteración: el `implementer` y la **fase de revisión** completa.
 - Por revisor: sus tokens y duración (ver "Tokens por agente") y, si participó, el total que informa el `test-reviewer` en `## Tiempos`.
 - Total de la etapa: desde que se anota el SHA base hasta el commit de aprobación, **menos la espera de usuario**.
-- **Tokens por agente:** en cada delegación (`planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
+- **Tokens por agente:** en cada delegación (`architect-howard`, `planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
 
 Reglas de medición:
 
@@ -74,7 +75,7 @@ Reglas de medición:
 (Se completa al cerrar el plan; ver la sección 6.)
 ```
 
-`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `etapa` (número; `0` para el `planner`), `iteracion` (`1` para el `planner`), `agente` (`planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. Ejemplo:
+`eventos.jsonl` recibe, en el mismo momento en que se escribe el reporte, una línea JSON por medición (append). Campos: `fecha` (ISO 8601 UTC), `proyecto`, `plan`, `reporte` (nombre de archivo del reporte sin extensión), `etapa` (número; `0` para el `architect-howard` y el `planner`), `iteracion` (`1` para ambos), `agente` (`architect-howard` | `planner` | `implementer` | `reviewer` | `test-reviewer` | `revision_pared` | `etapa_total`), `segundos`, `tokens`, `resultado` (`APROBADA` | `RECHAZADA` | `REVISIÓN MANUAL`) y `confianza`. Lo no medido va como `null`, nunca estimado. Lo que no aplica también va como `null`: `resultado` y `confianza` solo los llevan los revisores, y `etapa_total` lleva el `resultado` final de la etapa. Ejemplo:
 
 ```json
 {"fecha":"2026-11-19T14:03:22Z","proyecto":"harness","plan":"auto-evaluacion","reporte":"20261119_auto-evaluacion","etapa":1,"iteracion":1,"agente":"reviewer","segundos":212,"tokens":48210,"resultado":"APROBADA","confianza":0.9}
