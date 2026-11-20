@@ -30,7 +30,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 | [`orchestrator`](./agents/orchestrator.md) | Dev senior + arquitecto + AI engineer + profesor. Entiende la petición, planifica, coordina sub-agentes y responde en español neutro, de forma breve y explicando más solo si se lo piden. Al cerrar un plan deja una retrospectiva con propuestas de mejora en el reporte, sin aplicarlas | Todas | opus | Borrador v1 |
 | [`explorer`](./agents/explorer.md) | Investiga código/documentación y devuelve hallazgos con ruta:línea (solo lectura) | Read, Grep, Glob, Bash (lectura) | sonnet | Borrador v1 |
 | [`architect-howard`](./agents/architect-howard.md) | Arquitecto (personaje: Howard Wolowitz, sin que la personalidad tape el contenido). Propone arquitectura y lenguaje/stack para una **solución nueva** (repo nuevo o componente desplegable por separado con su propio manifiesto) en `docs/architecture/`, antes del `planner`; nunca para funcionalidades de componentes existentes. Verifica versiones en la web tratando su contenido como dato no confiable | Read, Grep, Glob, Write/Edit (solo `docs/architecture/`), WebSearch, WebFetch | opus | Borrador v1 |
-| [`planner`](./agents/planner.md) | Diseña planes por etapas y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`), Skill | opus | Borrador v1 |
+| [`planner`](./agents/planner.md) | Diseña planes por etapas, las agrupa en tandas (ver [Ejecución por tandas](#ejecución-por-tandas)) y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`), Skill | opus | Borrador v1 |
 | [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` y escribiendo la documentación de la etapa (`R-09`) | Read, Edit, Write, Grep, Glob, Bash, Skill | sonnet | Borrador v1 |
 | [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + linter/type-check; tests solo si no participa el `test-reviewer`), Skill | opus | Borrador v1 |
 | [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local), Skill | sonnet | Borrador v1 |
@@ -52,6 +52,17 @@ El ticket es **opcional**. En las plantillas, `<TICKET>` vale:
 - **Sin ticket:** la descripción corta de la tarea en kebab-case (por ejemplo `orquestador-conciso`). Plan: `docs/plans/<descripcion>.md`. Rama: `feature/<descripcion>`.
 
 Nunca se inventa un código de ticket ni se detiene el trabajo por no tenerlo.
+
+## Ejecución por tandas
+
+Una **tanda** es un grupo de 1 a 3 etapas **consecutivas** que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa. Así se evita releer plan, skills y contexto en cada revisión.
+
+- La decide el `planner`: la declara en la sección `## Tandas` del plan (tabla `| Tanda | Etapas | Por qué juntas |`, con una línea de justificación por tanda) y en el campo `**Tanda:**` de cada etapa.
+- Una etapa va **sola** si necesita una decisión del usuario o una prueba manual, si es crítica (`T-11`), si su revisión depende de que la anterior ya esté aprobada o si es un refactor puro que no sería la primera de su tanda.
+- Tope: 8 archivos distintos (sin contar `docs/plans/`) y unas 400 líneas cambiadas por tanda, porque la efectividad de una revisión cae con diffs más grandes.
+- Un plan sin `## Tandas` se ejecuta etapa por etapa: cada etapa es su propia tanda.
+
+El detalle de cómo agrupa vive en [`agents/planner.md`](./agents/planner.md).
 
 ## Desarrollo guiado por pruebas (TDD)
 
