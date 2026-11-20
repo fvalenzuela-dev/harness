@@ -199,7 +199,7 @@ Cambios en los agentes (un paso corto, sin copiar la tabla):
 - Documentación al día: `AGENTS.md` "Skills compartidas" describe `coding-standards` y `testing-standards` sin atribuirles lo que se movió; `README.md` sin cambios de documentación — no menciona estas reglas.
 
 ### Etapa 4 — Regla general `R-10 · Sin código duplicado`
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 
 **Depende de:** etapa 3 (ambas tocan `coding-standards`; así el diff de cada una queda limpio). En contenido es independiente.
 
@@ -368,3 +368,5 @@ Ninguna. Las cinco que dejó el plan inicial quedaron resueltas (ver "Decisiones
 - Etapa 2 aprobada (reviewer 0.82, sin rechazos, 531 s). Prueba de humo 2026-11-20: en un repo temporal con pyproject.toml, el sub-agente harness:reviewer leyó el manifiesto e invocó Skill con harness:lang-python (plugin cargado con --plugin-dir desde esta rama, el instalado desactivado). Cobertura global: no aplica. [menor] AGENTS.md:39 y planner.md:69: coding-standards se usa también (no solo) para la tabla de detección. [menor] implementer/reviewer/test-reviewer: 'solo esa' skill puede leerse como una sola; mejor 'solo las de los lenguajes detectados'. [menor] agents/implementer.md:3: la description sin comillas no es YAML estricto (preexistente).
 - SHA base de la etapa 3: `5372130`.
 - Etapa 3 aprobada tras 1 rechazo (reviewer 0.90, 508 s). Incluye los menores de la etapa 2 (commit 94e2228). Cobertura global: no aplica. [menor] planner.md:69: 'úsala' debe concordar en plural ('úsalas'). [menor] coding-standards:164: al quitar la tabla de R-08 se perdieron las convenciones concretas de otros lenguajes (cubiertas por 'convención oficial' hasta que tengan skill).
+- SHA base de la etapa 4: `82a46c3`.
+- Etapa 4 aprobada (reviewer 0.92, sin rechazos, 108 s). Incluye el menor de la etapa 3 (commit 1c6b56a). Cobertura global: no aplica. [menor] coding-standards:197: el ejemplo de R-10 usa el literal '@' en una comparación (contraejemplo de R-05); pasarlo a constante. [menor] coding-standards:222: el umbral 'una o dos líneas' de coincidencias triviales deja margen de criterio.
