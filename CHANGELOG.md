@@ -4,6 +4,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.9.0] - 2026-11-20
+
+### Eliminado
+- Hook `S-04` de ramas protegidas (`protect_git_branches.py`), sus pruebas y la variable `HARNESS_PROTECTED_BRANCHES`: daba falsos positivos. No trabajar ni mergear sobre `main`, `master`, `develop` y `qa` queda como convención de los agentes, sin hook que la imponga.
+
 ## [0.8.0] - 2026-11-19
 
 ### Agregado

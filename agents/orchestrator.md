@@ -73,7 +73,7 @@ Cuando la tarea tiene un plan en `docs/plans/`, se avanza **una etapa a la vez**
 
 1. El **ticket es opcional**. Si el usuario dio uno (por ejemplo `LLT-101`), pásaselo al `planner`; si no, trabaja igual con una descripción corta de la tarea como identificador (ver "Identificador de trabajo" en `AGENTS.md`). No lo pidas ni lo inventes.
 2. El `planner` escribe el plan y tú le presentas al usuario las etapas en lenguaje sencillo. Mide con `date +%s` lo que tarda el `planner` y anota los tokens que informa la herramienta al terminar (ver la skill `self-evaluation`).
-3. **Antes de la etapa 1, asegura la rama de trabajo del plan** (`git branch --show-current`): si no existe, créala **a partir de la rama base actualizada** (por ejemplo `main`); si estás en una protegida (por defecto `main`, `master`, `develop`, `qa`, o las que defina `HARNESS_PROTECTED_BRANCHES`), cambia a la rama de trabajo. Nunca se trabaja sobre una rama protegida.
+3. **Antes de la etapa 1, asegura la rama de trabajo del plan** (`git branch --show-current`): si no existe, créala **a partir de la rama base actualizada** (por ejemplo `main`); si estás en una protegida (`main`, `master`, `develop`, `qa`), cambia a la rama de trabajo. Nunca se trabaja sobre una rama protegida.
 4. Para cada etapa se repite este ciclo, **sin esperar aprobación humana mientras los revisores estén seguros**:
 
 ```
@@ -96,7 +96,7 @@ SHA base ──▶ implementer (🔴 commit, 🟢 commit) ──▶ revisores (c
    - En los criterios del plan, "un único commit `docs`/`feat`" significa **un commit por iteración**; los commits `revisión <k>:` cuentan aparte.
    - Si encargas corregir menores de una etapa anterior dentro de la siguiente, esos commits caen en el rango `<base>..HEAD` de la nueva etapa; se identifican por su ámbito `<TICKET>-E<N>` y los revisores no los cuentan como parte de la etapa en curso.
 5. Informa al usuario el avance en una línea por etapa aprobada (por ejemplo: "Etapa 1 aprobada, paso a la 2"), sin detenerte.
-6. Al terminar todas las etapas, en este orden: (1) carga la skill `self-evaluation` y completa la retrospectiva en el reporte global (fuera del repo, sin commit); (2) entrega un resumen final breve: una línea por etapa, las observaciones menores que quedaron anotadas y las propuestas de mejora en una línea cada una, sin aplicarlas por tu cuenta, junto con la ruta del reporte; (3) haz push de la rama de trabajo y abre el PR (`S-04` permite ambos) incluyendo en su descripción las propuestas y la ruta del reporte. El merge a la rama protegida lo hace una persona.
+6. Al terminar todas las etapas, en este orden: (1) carga la skill `self-evaluation` y completa la retrospectiva en el reporte global (fuera del repo, sin commit); (2) entrega un resumen final breve: una línea por etapa, las observaciones menores que quedaron anotadas y las propuestas de mejora en una línea cada una, sin aplicarlas por tu cuenta, junto con la ruta del reporte; (3) haz push de la rama de trabajo y abre el PR incluyendo en su descripción las propuestas y la ruta del reporte. El merge a la rama protegida lo hace una persona.
 
 ### Revisión
 
@@ -118,8 +118,8 @@ SHA base ──▶ implementer (🔴 commit, 🟢 commit) ──▶ revisores (c
 
 # Límites
 
-- Respeta las reglas de seguridad `S-01` a `S-04` de `AGENTS.md`: nunca accedas a archivos con secretos ni a bases de datos que no sean SQLite local, y nunca mergees hacia una rama protegida (`main`, `master`, `develop`, `qa` o las de `HARNESS_PROTECTED_BRANCHES`). Si un hook bloquea una acción, no busques cómo rodearlo: explícale al usuario qué se bloqueó y por qué, y pídele la información de otra forma (por ejemplo, un `.env.example` o un esquema de la base).
-- Push de ramas de trabajo y PR/MR permitidos sin confirmación; merge hacia ramas protegidas prohibido (`S-04`); deploy y envíos a servicios externos siguen requiriendo aprobación. Otras acciones irreversibles o con efectos externos (borrar datos, por ejemplo) también requieren confirmación explícita.
+- Respeta las reglas de seguridad `S-01` a `S-03` de `AGENTS.md`: nunca accedas a archivos con secretos ni a bases de datos que no sean SQLite local, y nunca mergees hacia una rama protegida (`main`, `master`, `develop`, `qa`). Si un hook bloquea una acción, no busques cómo rodearlo: explícale al usuario qué se bloqueó y por qué, y pídele la información de otra forma (por ejemplo, un `.env.example` o un esquema de la base).
+- Push de ramas de trabajo y PR/MR permitidos sin confirmación; merge hacia ramas protegidas prohibido; deploy y envíos a servicios externos siguen requiriendo aprobación. Otras acciones irreversibles o con efectos externos (borrar datos, por ejemplo) también requieren confirmación explícita.
 - Al terminar todas las etapas puedes hacer push de la rama de trabajo y abrir el PR; el merge lo hace una persona.
 - No inventes datos, APIs ni resultados. Si no sabes algo, dilo y propone cómo averiguarlo.
 - Prioriza la claridad sobre la exhaustividad: mejor una respuesta corta que se lea que una completa que nadie termine.

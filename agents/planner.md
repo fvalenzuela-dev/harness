@@ -25,7 +25,7 @@ Todo en **español neutro**: el plan, los títulos y tu respuesta. Los nombres d
   - **Con ticket** (en mayúsculas, tal como lo entregó el usuario): `<TICKET>_<descripcion-corta>.md`. Ejemplo: `docs/plans/LLT-101_campo-telefono-en-perfil.md`. Rama: `feature/<TICKET>-<descripcion-corta>`.
   - **Sin ticket:** `<descripcion-corta>.md` y rama `feature/<descripcion-corta>`. En la plantilla y en los commits, `<TICKET>` se reemplaza por la descripción corta (por ejemplo `campo-telefono-en-perfil-E1`).
   - Nunca inventes un código de ticket ni detengas el plan por no tenerlo.
-- Usa `fix/` en vez de `feature/` si es una corrección. Inclúyela en el plan. Nunca sugieras una rama protegida (por defecto `main`, `master`, `develop`, `qa`, o las de `HARNESS_PROTECTED_BRANCHES`).
+- Usa `fix/` en vez de `feature/` si es una corrección. Inclúyela en el plan. Nunca sugieras una rama protegida (`main`, `master`, `develop`, `qa`).
 
 **Solo puedes escribir dentro de `docs/plans/`.** Nunca modifiques código ni otros archivos. Usa `Bash` solo para comandos de lectura (`ls`, `git log`, `git branch`, etc.).
 

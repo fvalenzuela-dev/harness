@@ -1,5 +1,5 @@
 {
-  "description": "Hooks del harness: seguridad (bloquean el acceso a archivos con secretos, a bases de datos que no sean locales sin credenciales y los cambios en ramas protegidas: merge, push, pull y merge de PR/MR por CLI, API o MCP) y aviso de actualización del plugin al iniciar sesión.",
+  "description": "Hooks del harness: seguridad (bloquean el acceso a archivos con secretos y a bases de datos que no sean locales sin credenciales) y aviso de actualización del plugin al iniciar sesión.",
   "hooks": {
     "SessionStart": [
       {
@@ -25,11 +25,6 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_remote_databases.py\"",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/protect_git_branches.py\"",
             "timeout": 10
           }
         ]

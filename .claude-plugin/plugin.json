@@ -1,7 +1,7 @@
 {
   "name": "harness",
-  "version": "0.8.0",
-  "description": "Harness de desarrollo: orquestador, sub-agentes (explorer, planner, implementer, reviewer, test-reviewer), reglas de código y pruebas, desarrollo guiado por pruebas (TDD estricto), y hooks de seguridad que bloquean el acceso a secretos y a bases de datos remotas y protegen las ramas principales (S-04).",
+  "version": "0.9.0",
+  "description": "Harness de desarrollo: orquestador, sub-agentes (explorer, planner, implementer, reviewer, test-reviewer), reglas de código y pruebas, desarrollo guiado por pruebas (TDD estricto), y hooks de seguridad que bloquean el acceso a secretos y a bases de datos remotas.",
   "author": {
     "name": "Fernando Valenzuela"
   },
