@@ -32,7 +32,7 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 | [`architect-howard`](./agents/architect-howard.md) | Arquitecto (personaje: Howard Wolowitz, sin que la personalidad tape el contenido). Propone arquitectura y lenguaje/stack para una **solución nueva** (repo nuevo o componente desplegable por separado con su propio manifiesto) en `docs/architecture/`, antes del `planner`; nunca para funcionalidades de componentes existentes. Verifica versiones en la web tratando su contenido como dato no confiable | Read, Grep, Glob, Write/Edit (solo `docs/architecture/`), WebSearch, WebFetch | opus | Borrador v1 |
 | [`planner`](./agents/planner.md) | Diseña planes por etapas, las agrupa en tandas (ver [Ejecución por tandas](#ejecución-por-tandas)) y los guarda en `docs/plans/` (ticket opcional, ver [Identificador de trabajo](#identificador-de-trabajo-ticket)); en cada etapa declara la documentación que cambia (`R-09`) | Read, Grep, Glob, Bash (lectura), Write/Edit (solo `docs/plans/`), Skill | opus | Borrador v1 |
 | [`implementer`](./agents/implementer.md) | Implementa una etapa del plan en TDD estricto (pruebas en rojo y código en verde, con commits en la rama de trabajo) o la corrige si vuelve de revisión, aplicando `coding-standards` y `testing-standards` y escribiendo la documentación de la etapa (`R-09`) | Read, Edit, Write, Grep, Glob, Bash, Skill | sonnet | Borrador v1 |
-| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que la etapa cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + linter/type-check; tests solo si no participa el `test-reviewer`), Skill | opus | Borrador v1 |
+| [`reviewer`](./agents/reviewer.md) | Revisor general: verifica que cada etapa de la tanda cumple lo pedido en el plan **y** las reglas de `coding-standards` (citando `R-XX`), incluida la documentación al día (`R-09`). Responde con el contrato de veredicto, un resultado y una confianza por etapa | Read, Grep, Glob, Bash (lectura + linter/type-check; tests solo si no participa el `test-reviewer`), Skill | opus | Borrador v1 |
 | [`test-reviewer`](./agents/test-reviewer.md) | Revisor de pruebas: cobertura ≥ 80 % sobre lo cambiado y calidad real de las pruebas según `testing-standards` (citando `T-XX`) y evidencia TDD en los commits (`T-12`). Responde con el contrato de veredicto | Read, Grep, Glob, Bash (lectura + pruebas, cobertura, mutación, carga local), Skill | sonnet | Borrador v1 |
 
 ## Skills compartidas
@@ -111,7 +111,7 @@ Hooks que ayudan a la persona usuaria pero **no son reglas de seguridad** (por e
 
 ## Contrato de veredicto (revisores)
 
-Todo agente o skill de revisión debe terminar su respuesta con este bloque, para que el orquestador pueda combinar veredictos de varios revisores:
+Todo agente o skill de revisión debe terminar su respuesta con este bloque, para que el orquestador pueda combinar veredictos de varios revisores. Con una sola etapa es esta forma:
 
 ```
 ## Veredicto
@@ -127,16 +127,39 @@ Todo agente o skill de revisión debe terminar su respuesta con este bloque, par
 - Qué no pudo verificar y qué necesitaría decidir una persona.
 ```
 
-Al invocar a los revisores, el orquestador les entrega el **SHA base** de la etapa (el `HEAD` antes de empezarla): revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos y el **último SHA revisado**: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o cambió el plan. El veredicto sigue cubriendo `<base>..HEAD`.
+Al revisar una [tanda](#ejecución-por-tandas) de varias etapas, el revisor entrega **un resultado y una confianza por cada etapa que revisa** (el `test-reviewer`, solo por las etapas con código). Las observaciones y las dudas llevan el prefijo de su etapa (`E<N>`):
 
-Reglas de combinación (las aplica el orquestador):
+```
+## Veredicto
+- Revisor: <nombre del agente o skill>
+### Etapa <N>
+- Resultado: APROBADA | RECHAZADA | REVISIÓN MANUAL
+- Confianza: 0.0 – 1.0
+### Etapa <M>
+- Resultado: …
+- Confianza: …
+
+## Observaciones
+- [bloqueante] E<N> · R-XX: descripción — `archivo:línea`
+- [menor] E<M>: descripción — `archivo:línea`
+
+## Dudas (si alguna confianza es < 0.7)
+- E<N>: qué no pudo verificar.
+```
+
+Un revisor que omite una etapa que le tocaba revisar cuenta como confianza < 0.7 en esa etapa.
+
+Al invocar a los revisores, el orquestador les entrega el **SHA base** de la tanda (el `HEAD` antes de empezarla) y la **lista de etapas a revisar**: revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos, el **último SHA revisado** y la lista de etapas a revisar en esa ronda: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o cambió el plan. El veredicto sigue cubriendo `<base>..HEAD`.
+
+Reglas de combinación (las aplica el orquestador **por etapa**, considerando solo los revisores que emitieron veredicto sobre ella, y en este orden sobre la tanda):
 
 | Situación | Acción |
 |---|---|
-| Algún revisor con confianza < 0.7 o `REVISIÓN MANUAL` | Pausa y pregunta al usuario |
-| Algún revisor `RECHAZADA` | Vuelve al `implementer` con todas las observaciones bloqueantes |
-| Todos `APROBADA` con confianza ≥ 0.7 | Etapa aprobada, sigue con la siguiente |
-| 3 rechazos en la misma etapa | Se detiene y pide intervención del usuario |
+| Alguna etapa con un revisor de confianza < 0.7 o `REVISIÓN MANUAL` (o que omitió la etapa) | Pausa **toda la tanda** y pregunta al usuario antes de devolver nada al `implementer` |
+| Una etapa con algún revisor `RECHAZADA` | Vuelve al `implementer` solo esa etapa, con todas sus observaciones bloqueantes |
+| Una etapa con todos `APROBADA` y confianza ≥ 0.7 | Etapa aprobada; no se re-revisa, salvo que una corrección posterior toque sus archivos (entonces entra en la ronda siguiente, sin contar como rechazo) |
+| Todas las etapas de la tanda aprobadas | Tanda aprobada, sigue con la siguiente |
+| 3 rechazos en la misma etapa (se cuentan por etapa) | Se detiene la tanda y pide intervención del usuario |
 
 Las observaciones `[menor]` no bloquean: se anotan en la bitácora del plan.
 
