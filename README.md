@@ -54,7 +54,7 @@ harness/
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
 ├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) y dashboard.html (tablero)
-├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
+├── docs/                  # architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
 ```
@@ -213,7 +213,7 @@ El último comando exige al menos 80 % de cobertura sobre las líneas cambiadas 
 - [ ] Publicar el repositorio git e instalarlo en el equipo
 - [x] Agente `architect-howard` para soluciones nuevas
 - [ ] Prueba de punta a punta con un ticket de ejemplo
-- [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `docs/plans/` (planner) y en `docs/architecture/` (architect-howard)
+- [ ] Hooks para hacer cumplir solo lectura (explorer, reviewers) y escritura solo en `.harness/planes/` (planner) y en `docs/architecture/` (architect-howard)
 - [ ] Documentar convenciones de contribución
 - [x] TDD estricto (`T-12`) y política de git (FV_03)
 - [ ] Volver a proteger las ramas principales con un hook nuevo (el hook `S-04` se retiró por falsos positivos)

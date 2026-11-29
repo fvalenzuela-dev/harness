@@ -20,3 +20,6 @@ __pycache__/
 coverage.xml
 .mutmut-cache
 html/
+
+# Planes locales: viven en .harness/planes/, nunca se versionan
+docs/plans/
