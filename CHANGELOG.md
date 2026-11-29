@@ -10,6 +10,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ### Cambiado
 - **Cambio incompatible:** los planes viven solo en local, en `.harness/planes/<id>-<yyyymmdd>.md`, y ya no se commitean. No hay commit de aprobación por tanda: la base de la tanda siguiente es el `HEAD` al aprobar. El orquestador decide la rama y pide la ruta con `plan-path` antes de invocar al planner; los revisores reciben `Plan cambió:` en las re-revisiones; el reporte de telemetría pasa a `<yyyymmdd>_<id>.md`. Los planes viejos en `docs/plans/` de otros proyectos se ignoran (un trabajo en curso se termina con la versión anterior o se mueve su plan a mano a `.harness/planes/`). `docs/plans/` se eliminó de este repo y se ignora en `.gitignore` (etapa 4 del plan `planes-locales`).
 - `planner`: cuando una etapa cambia qué agente hace una tarea o en qué orden, el plan declara quién la hace ahora y en qué paso, y verifica que ese agente tenga ya el dato que necesita. No cambia contratos.
+- `orchestrator` y `planner`: antes de delegar el plan, el orquestador lista los PR abiertos con los archivos que tocan (`gh pr list`, solo lectura; si falla, es fricción y sigue) y el `planner` señala en "Riesgos" los archivos compartidos y el orden de merge recomendado (`git merge main`, nunca rebase). No cambia contratos.
 
 ## [0.12.0] - 2026-11-29
 

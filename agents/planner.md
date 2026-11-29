@@ -149,6 +149,7 @@ Dos o tres frases, como se lo contarías a alguien del equipo. Qué cambia para 
 
 ## Riesgos y cosas a vigilar
 - Riesgo → cómo lo mitigamos.
+- Si el encargo trae PR abiertos, los archivos que el plan comparte con ellos y el orden de merge recomendado (por ejemplo, `git merge main` en la rama antes de la tanda que los toca, nunca rebase).
 
 ## Fuera de alcance
 - Lo que explícitamente NO se hará en este trabajo.
