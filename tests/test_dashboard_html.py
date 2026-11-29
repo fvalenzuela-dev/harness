@@ -23,6 +23,7 @@ HTML_INJECTION_APIS = ("innerHTML", "insertAdjacentHTML", "outerHTML", "document
 ENGLISH_UI_WORDS = ("Loading", "Error", "Waiting")
 POLL_INTERVAL_CONSTANT = re.compile(r"POLL_INTERVAL_MS\s*=\s*3000\s*;")
 POLL_TIMER = re.compile(r"set(?:Interval|Timeout)\([^;]*\bPOLL_INTERVAL_MS\b")
+FOCUS_FOUND_CARD = r"(\w+)\s*=\s*\w+\.find\([^;]*dataset\.jobId\s*===\s*focusedJobId[^;]*;(?:.|\n)*?\b\1\.focus\(\)"
 PHASES = tuple(value for name, value in vars(board).items() if name.startswith("PHASE_"))
 LABEL_MAPS = {
     "PHASE_LABELS": PHASES,
@@ -49,7 +50,15 @@ def test_declares_spanish_language():
 
 
 def label_map_keys(text: str, map_name: str) -> list[str]:
-    """Return the keys declared inside the ``const <map_name> = {...};`` block."""
+    """Return the keys declared inside the ``const <map_name> = {...};`` block.
+
+    Args:
+        text: Full text of the dashboard.
+        map_name: Name of the constant holding the label map.
+
+    Returns:
+        The quoted keys of the map, or an empty list if the map is missing.
+    """
     block = re.search(rf"const {map_name} = \{{(.*?)\n\}};", text, re.DOTALL)
     if block is None:
         return []
@@ -126,7 +135,15 @@ def test_supports_light_and_dark_themes_and_small_screens():
 
 
 def function_body(text: str, name: str) -> str:
-    """Return the source of ``function <name>(...) {...}`` or an empty string."""
+    """Return the source of ``function <name>(...) {...}``.
+
+    Args:
+        text: Full text of the dashboard.
+        name: Name of the JavaScript function to extract.
+
+    Returns:
+        The function source, or an empty string if it is missing.
+    """
     block = re.search(rf"function {name}\(.*?\n\}}\n", text, re.DOTALL)
     return block.group(0) if block else ""
 
@@ -144,5 +161,6 @@ def test_render_board_restores_keyboard_focus_after_redrawing():
     assert "document.activeElement" in body
     assert "dataset.jobId" in body
     assert ".focus()" in body
+    assert re.search(FOCUS_FOUND_CARD, body) is not None
     assert body.index("document.activeElement") < body.index("replaceChildren")
     assert body.index("replaceChildren") < body.index(".focus()")
