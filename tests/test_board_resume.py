@@ -457,6 +457,16 @@ def test_note_path_returns_a_free_name_when_a_note_already_has_the_name_of_this_
     assert existing.read_text(encoding="utf-8") == NOTE_TEXT
 
 
+def test_note_path_takes_the_first_free_number_without_skipping_any(tmp_path, monkeypatch, capsys):
+    start_job(tmp_path)
+    write_note(tmp_path, FIXED_NOTE_NAME)
+    write_note(tmp_path, "nota-20261129T150405Z-2.md")
+
+    printed = run_note_path_with_clock(tmp_path, monkeypatch, capsys)
+
+    assert printed == str(notes_dir(tmp_path) / "nota-20261129T150405Z-3.md")
+
+
 def test_note_path_keeps_counting_while_the_numbered_names_are_taken(tmp_path, monkeypatch, capsys):
     start_job(tmp_path)
     write_note(tmp_path, FIXED_NOTE_NAME)
