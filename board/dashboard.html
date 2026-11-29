@@ -85,12 +85,14 @@ pre { margin: 0; padding: 10px; max-height: 360px; overflow: auto; white-space: 
 const BOARD_URL = "board.json";
 const POLL_INTERVAL_MS = 3000;
 const FETCH_OPTIONS = { cache: "no-store" };
-const PHASE_ORDER = ["planning", "implementing", "reviewing", "waiting_human", "done", "stopped"];
-const PHASE_WAITING = "waiting_human";
+const PHASE_PLANNING = "planning";
+const PHASE_IMPLEMENTING = "implementing";
 const PHASE_REVIEWING = "reviewing";
+const PHASE_WAITING = "waiting_human";
+const PHASE_DONE = "done";
+const PHASE_STOPPED = "stopped";
+const PHASE_ORDER = [PHASE_PLANNING, PHASE_IMPLEMENTING, PHASE_REVIEWING, PHASE_WAITING, PHASE_DONE, PHASE_STOPPED];
 const STATUS_APPROVED = "approved";
-const RESULT_APPROVED_VERDICT = "APROBADA";
-const RESULT_REJECTED_VERDICT = "RECHAZADA";
 const PENDING_CLASS = "";
 const CLASS_OK = "ok";
 const CLASS_BAD = "bad";
@@ -426,14 +428,27 @@ function renderDetail() {
 /** Selects a job, redraws the cards and opens its panel. */
 function selectJob(jobId) {
   selectedJobId = jobId;
-  renderBoard(currentBoard);
-  renderDetail();
+  paintBoard(currentBoard);
 }
 
 /** Shows or hides the notice banner. */
 function setNotice(text) {
   noticeElement.hidden = !text;
   noticeElement.textContent = text || "";
+}
+
+/** Draws the board and the open panel; on failure shows a notice and returns false so the same content is retried. */
+function paintBoard(board) {
+  try {
+    renderBoard(board);
+    if (selectedJobId !== null) {
+      renderDetail();
+    }
+    return true;
+  } catch (malformed) {
+    setNotice(TEXT_NOTICE_RENDER_FAILED);
+    return false;
+  }
 }
 
 /** Fetches board.json, redraws only when its content changed and schedules the next poll once done. */
@@ -463,15 +478,9 @@ async function poll() {
     lastValidTime = new Date().toLocaleTimeString("es");
     statusElement.textContent = fill(TEXT_STATUS_ONLINE, { time: lastValidTime });
     if (text !== lastSignature) {
-      lastSignature = text;
       currentBoard = parsed;
-      try {
-        renderBoard(parsed);
-        if (selectedJobId !== null) {
-          renderDetail();
-        }
-      } catch (malformed) {
-        setNotice(TEXT_NOTICE_RENDER_FAILED);
+      if (paintBoard(parsed)) {
+        lastSignature = text;
       }
     }
   } catch (failure) {
