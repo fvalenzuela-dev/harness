@@ -8,6 +8,8 @@ that serves only that folder on ``127.0.0.1`` and never touch ``board.json``.
 import shlex
 from pathlib import Path
 
+import pytest
+
 import board
 from board_support import board_path, run
 
@@ -18,6 +20,10 @@ DEFAULT_PORT = 8765
 CUSTOM_PORT = 9000
 LOW_PORT = 80
 HIGH_PORT = 65536
+MIN_VALID_PORT = 1024
+MAX_VALID_PORT = 65535
+SERVER_PREFIX = ["python3", "-I", "-u", "-m", "http.server"]
+PORT_INDEX = len(SERVER_PREFIX)
 STALE_INDEX = "<html>old dashboard</html>"
 EXISTING_BOARD = '{"schema_version": 1, "jobs": []}\n'
 
@@ -51,9 +57,10 @@ def test_dashboard_replaces_an_old_index_with_the_plugin_version(tmp_path):
 def test_dashboard_excludes_harness_folder_from_git_once(tmp_path):
     (tmp_path / ".git").mkdir()
 
-    run(tmp_path, "dashboard")
-    run(tmp_path, "dashboard")
+    first_exit_code = run(tmp_path, "dashboard")
+    second_exit_code = run(tmp_path, "dashboard")
 
+    assert (first_exit_code, second_exit_code) == (SUCCESS_EXIT_CODE, SUCCESS_EXIT_CODE)
     exclude = (tmp_path / ".git" / "info" / "exclude").read_text(encoding="utf-8")
     assert exclude.splitlines().count(".harness/") == 1
 
@@ -66,11 +73,12 @@ def test_dashboard_without_git_folder_still_succeeds(tmp_path):
 
 
 def test_dashboard_prints_server_command_serving_only_harness_on_loopback(tmp_path, capsys):
-    run(tmp_path, "dashboard")
+    exit_code = run(tmp_path, "dashboard")
 
+    assert exit_code == SUCCESS_EXIT_CODE
     command = shlex.split(serve_command(capsys.readouterr().out))
-    assert command[:3] == ["python3", "-m", "http.server"]
-    assert command[3] == str(DEFAULT_PORT)
+    assert command[:PORT_INDEX] == SERVER_PREFIX
+    assert command[PORT_INDEX] == str(DEFAULT_PORT)
     assert command[command.index("--bind") + 1] == "127.0.0.1"
     assert command[command.index("--directory") + 1] == str(tmp_path / ".harness")
 
@@ -79,15 +87,17 @@ def test_dashboard_quotes_a_harness_path_with_spaces(tmp_path, capsys):
     root = tmp_path / "my project"
     root.mkdir()
 
-    run(root, "dashboard")
+    exit_code = run(root, "dashboard")
 
+    assert exit_code == SUCCESS_EXIT_CODE
     command = shlex.split(serve_command(capsys.readouterr().out))
     assert command[command.index("--directory") + 1] == str(root / ".harness")
 
 
 def test_dashboard_prints_the_url_with_the_default_port(tmp_path, capsys):
-    run(tmp_path, "dashboard")
+    exit_code = run(tmp_path, "dashboard")
 
+    assert exit_code == SUCCESS_EXIT_CODE
     assert "http://127.0.0.1:%d/" % DEFAULT_PORT in capsys.readouterr().out.splitlines()
 
 
@@ -96,7 +106,7 @@ def test_dashboard_with_custom_port_uses_it_in_command_and_url(tmp_path, capsys)
 
     lines = capsys.readouterr().out.splitlines()
     assert exit_code == SUCCESS_EXIT_CODE
-    assert shlex.split(lines[0])[3] == str(CUSTOM_PORT)
+    assert shlex.split(lines[0])[PORT_INDEX] == str(CUSTOM_PORT)
     assert "http://127.0.0.1:%d/" % CUSTOM_PORT in lines
 
 
@@ -106,6 +116,14 @@ def test_dashboard_with_port_below_range_fails_without_creating_anything(tmp_pat
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert "1024" in capsys.readouterr().err
     assert not (tmp_path / ".harness").exists()
+
+
+@pytest.mark.parametrize("port", [MIN_VALID_PORT, MAX_VALID_PORT])
+def test_dashboard_accepts_the_exact_port_limits(tmp_path, capsys, port):
+    exit_code = run(tmp_path, "dashboard", "--port", str(port))
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert "http://127.0.0.1:%d/" % port in capsys.readouterr().out.splitlines()
 
 
 def test_dashboard_with_port_above_range_fails(tmp_path, capsys):
