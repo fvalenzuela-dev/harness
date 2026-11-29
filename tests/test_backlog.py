@@ -287,7 +287,10 @@ def test_next_fails_with_a_message_when_the_git_exclude_cannot_be_written(tmp_pa
     exit_code = run_backlog(tmp_path, "next")
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
-    assert "No se pudo escribir" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "No se pudo escribir" in error
+    assert str(tmp_path / ".git" / "info" / "exclude") in error
+    assert "backlog.md" not in error
     assert read_backlog(tmp_path) == MIXED_BACKLOG
 
 
