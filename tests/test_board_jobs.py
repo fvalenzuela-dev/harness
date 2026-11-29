@@ -33,7 +33,7 @@ def start_job(root, *extra, path="completo"):
 
 
 def start_staged_job(root):
-    return start_job(root, "--plan", "docs/plans/demo.md", "--stage", "1|First|1", "--stage", "2|Second|1")
+    return start_job(root, "--plan", ".harness/planes/demo-20261129.md", "--stage", "1|First|1", "--stage", "2|Second|1")
 
 
 def set_stage(root, number, status):
@@ -61,7 +61,7 @@ def test_job_start_with_stages_creates_pending_stages_and_implementing_phase(tmp
 
     job = get_job(tmp_path)
     assert job["phase"] == "implementing"
-    assert job["plan"] == "docs/plans/demo.md"
+    assert job["plan"] == ".harness/planes/demo-20261129.md"
     assert job["stages"] == [
         {"number": 1, "name": "First", "batch": 1, "status": "pending",
          "rejections": 0, "rejection_base": 0, "approved_by": None},
@@ -81,7 +81,7 @@ def test_job_start_on_existing_job_updates_path_plan_and_stages_keeping_created_
     job = get_job(tmp_path)
     assert len(data["jobs"]) == 2
     assert job["path"] == "completo"
-    assert job["plan"] == "docs/plans/demo.md"
+    assert job["plan"] == ".harness/planes/demo-20261129.md"
     assert len(job["stages"]) == 2
     assert job["created_at"] == created_at
 
