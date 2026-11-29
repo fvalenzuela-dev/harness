@@ -47,6 +47,11 @@ def mark(root, line, status, job_id=JOB_ID):
     return run_backlog(root, "mark", "--line", str(line), "--status", status, "--id", job_id)
 
 
+def mark_by_id(root, status, job_id):
+    """Mark by job id, without ``--line``."""
+    return run_backlog(root, "mark", "--status", status, "--id", job_id)
+
+
 def test_next_returns_the_first_pending_item_with_its_line_number(tmp_path, capsys):
     write_backlog(tmp_path, MIXED_BACKLOG)
 
@@ -189,15 +194,101 @@ def test_mark_done_changes_the_box_and_keeps_a_single_job_id(tmp_path):
     assert read_backlog(tmp_path) == MIXED_BACKLOG.replace("- [~] en curso — job-1", "- [x] en curso — job-1")
 
 
-def test_mark_done_appends_the_job_id_when_the_line_does_not_end_with_it(tmp_path):
+def test_mark_done_rejects_a_line_that_does_not_end_with_the_job_id(tmp_path, capsys):
     write_backlog(tmp_path, MIXED_BACKLOG)
 
     exit_code = mark(tmp_path, 3, "done", OTHER_JOB_ID)
 
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert OTHER_JOB_ID in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_mark_done_does_not_close_the_in_progress_item_of_another_job(tmp_path, capsys):
+    other_backlog = "- [~] Otro trabajo — otro-id\n- [~] Mi trabajo — mi-tarea\n"
+    write_backlog(tmp_path, other_backlog)
+
+    exit_code = mark(tmp_path, 1, "done", "mi-tarea")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "mi-tarea" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == other_backlog
+
+
+def test_mark_done_without_a_line_finds_the_in_progress_item_that_ends_with_the_job_id(tmp_path):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark_by_id(tmp_path, "done", "job-1")
+
     assert exit_code == SUCCESS_EXIT_CODE
-    assert read_backlog(tmp_path) == MIXED_BACKLOG.replace(
-        "- [~] en curso — job-1", "- [x] en curso — job-1 — %s" % OTHER_JOB_ID
-    )
+    assert read_backlog(tmp_path) == MIXED_BACKLOG.replace("- [~] en curso — job-1", "- [x] en curso — job-1")
+
+
+def test_mark_done_without_a_line_picks_the_right_item_among_several_in_progress(tmp_path):
+    several = "- [~] uno — job-a\n- [~] dos — job-b\n"
+    write_backlog(tmp_path, several)
+
+    exit_code = mark_by_id(tmp_path, "done", "job-b")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == "- [~] uno — job-a\n- [x] dos — job-b\n"
+
+
+def test_mark_done_without_a_line_fails_when_no_in_progress_item_ends_with_the_job_id(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark_by_id(tmp_path, "done", OTHER_JOB_ID)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert OTHER_JOB_ID in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_mark_done_without_a_line_fails_when_several_items_end_with_the_job_id(tmp_path, capsys):
+    duplicated = "- [~] uno — job-a\n- [~] dos — job-a\n"
+    write_backlog(tmp_path, duplicated)
+
+    exit_code = mark_by_id(tmp_path, "done", "job-a")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "job-a" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == duplicated
+
+
+def test_mark_in_progress_without_a_line_fails(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark_by_id(tmp_path, "in_progress", JOB_ID)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "--line" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+@pytest.mark.parametrize("job_id", ["", " ", "dos palabras", "salto\nde línea", "tab\tulador", "nulo\x00", "ctrl\x1b[0m", "fin\n"])
+@pytest.mark.parametrize("status", ["in_progress", "done"])
+def test_mark_rejects_a_job_id_with_blanks_or_control_characters(tmp_path, capsys, status, job_id):
+    write_backlog(tmp_path, "- [ ] pendiente\n- [~] en curso — x\n")
+    expected = read_backlog(tmp_path)
+    line = 1 if status == "in_progress" else 2
+
+    exit_code = mark(tmp_path, line, status, job_id)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "--id" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == expected
+
+
+def test_next_fails_with_a_message_when_the_git_exclude_cannot_be_written(tmp_path, capsys):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "info").write_text("not a folder", encoding="utf-8")
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert capsys.readouterr().err != ""
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
 
 
 def test_mark_keeps_the_indentation_and_asterisk_of_the_item(tmp_path):
