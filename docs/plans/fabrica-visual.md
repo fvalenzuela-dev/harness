@@ -137,7 +137,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 ## Etapas
 
 ### Etapa 1 — `board.py`: carpeta `.harness/`, trabajos y etapas
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 1
 
 **Qué vamos a hacer:** creamos `board/board.py` con la base del estado durable: resolver la raíz, crear `.harness/` y la línea en `.git/info/exclude`, leer y escribir `board.json` de forma atómica, y los subcomandos `job-start`, `stage-set` y `close`, con la fase derivada (D3, D4, D5).
@@ -454,7 +454,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 - **`${CLAUDE_PLUGIN_ROOT}` no siempre llega a la Bash del orquestador** → mismo respaldo que `commands/statusline.md` (`installPath` en `installed_plugins.json`), escrito una sola vez en la sección del orquestador (etapa 3) y reutilizado por los comandos.
 - **Servir archivos del proyecto por HTTP** → solo `.harness/` y solo `127.0.0.1` (D6); `.harness/` no contiene secretos, y los veredictos no deben copiar contenido de archivos protegidos por `S-01` (los revisores no pueden leerlos).
 - **`board.json` y el plan se desincronizan** → manda el plan (D8); un fallo de `board.py` se anota como fricción y no frena el flujo.
-- **`.git/info/exclude` no existe en worktrees** (`.git` es un archivo) → el script no falla y avisa; el orquestador puede agregar la línea a mano. Caso de prueba en la etapa 1.
+- **`.git/info/exclude` en worktrees y submódulos** (`.git` es un archivo) → resuelto en la etapa 1: `board.py` pide la ruta a `git rev-parse --git-path info/exclude`, con respaldo a `.git/info/` si no hay `git`.
 - **Más trabajo para el orquestador en cada ronda** → son llamadas cortas a un script; si la telemetría muestra que pesan, se agrupan en la retrospectiva.
 - **`SendMessage` puede no estar disponible o informar tokens acumulados** → la etapa 8 lo verifica a mano antes de fijar la regla de telemetría; el plan B mantiene el comportamiento de hoy.
 - **El tablero no tiene pruebas de JS** → pruebas estructurales en Python y prueba manual en la etapa 4 (justificado en `T-09`).
@@ -476,3 +476,6 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
+- Reporte de telemetría: `<dir>/harness/20261129_fabrica-visual.md`.
+- Decisiones P1 y P2 resueltas por el usuario (2026-11-29); SHA base de la tanda 1: `9ce2ec1`.
+- Tanda 1 (etapa 1) aprobada. SHA base `9ce2ec1`. E1: reviewer 0.90, test-reviewer 0.95, 1 rechazo (`.harness/` no quedaba ignorada en worktrees). Cobertura global: 78 % (base 70 %). Tiempos y tokens en el reporte. Menores anotados: [menor] E1 `board.py:115`: el detalle de los errores de `argparse` sale en inglés y no tiene prueba. [menor] E1: `load_board` solo valida que `jobs` sea lista; un trabajo con estructura incompleta termina en `KeyError` (código 1). [menor] E1 · PY-03: `find_job` no documenta `Raises:`. [menor] E1 · T-06: la prueba del worktree no aísla `commit.gpgsign` ni la configuración global de git. [menor] E1 · T-02: `approved_by` y `rejection_base` solo se comprueban en su valor inicial (lo cubre la etapa 2 si los modifica). [menor] E1: rutas de `OSError` al escribir sin prueba. [menor] E1: `git_exclude_path` hereda `GIT_DIR` del entorno. [menor] fuera de alcance: carpeta vacía `nonexistent/` en la raíz del repo.
