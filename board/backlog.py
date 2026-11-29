@@ -51,15 +51,24 @@ BACKLOG_HEADER = (
 )
 NEXT_ITEM_TEMPLATE = "{line}: {text}"
 NO_PENDING_MESSAGE = "En {path} no hay ítems pendientes."
-CREATED_MESSAGE = "Se creó {path}: no hay ítems pendientes. Agregue líneas con el formato \"- [ ] texto\"."
+CREATED_MESSAGE = (
+    "Se creó {path}: no hay ítems pendientes. Agregue líneas con el formato \"- [ ] texto\"."
+)
 MISSING_BACKLOG_MESSAGE = "No existe {path}; use next para crearlo."
 UNREADABLE_BACKLOG_MESSAGE = "No se pudo leer {path} como texto UTF-8: {detail}. No se modificó nada."
 LINE_OUT_OF_RANGE_MESSAGE = "La línea {line} no existe en {path}; tiene {total} líneas."
 NOT_AN_ITEM_MESSAGE = "La línea {line} no es un ítem con casilla (\"- [ ] texto\")."
 LINE_REQUIRED_MESSAGE = "Para pasar a {status} hay que indicar --line."
-NOT_THIS_JOB_MESSAGE = "La línea {line} no pertenece al trabajo {job_id}: su texto no termina en \"— {job_id}\". No se modificó nada."
-NO_JOB_ITEM_MESSAGE = "En {path} no hay ningún ítem [~] que termine en \"— {job_id}\". No se modificó nada."
-SEVERAL_JOB_ITEMS_MESSAGE = "En {path} hay más de un ítem [~] que termina en \"— {job_id}\" (líneas {lines}); use --line."
+NOT_THIS_JOB_MESSAGE = (
+    "La línea {line} no pertenece al trabajo {job_id}: su texto no termina en \"— {job_id}\". "
+    "No se modificó nada."
+)
+NO_JOB_ITEM_MESSAGE = (
+    "En {path} no hay ningún ítem [~] que termine en \"— {job_id}\". No se modificó nada."
+)
+SEVERAL_JOB_ITEMS_MESSAGE = (
+    "En {path} hay más de un ítem [~] que termina en \"— {job_id}\" (líneas {lines}); use --line."
+)
 WRONG_BOX_MESSAGE = "La línea {line} tiene la casilla [{box}]; para pasar a {status} debe tener [{expected}]."
 
 
@@ -158,10 +167,10 @@ def next_item(root: str, args: argparse.Namespace) -> int:
 def mark_item(root: str, args: argparse.Namespace) -> int:
     """Move one item from ``[ ]`` to ``[~]`` or from ``[~]`` to ``[x]``, tagging it with the job id.
 
-    Moving to ``[~]`` appends the id suffix after the item text unless it is already there. Moving to ``[x]`` requires
-    that the text already ends with that suffix, so an item of another job is never closed;
-    without ``--line`` the only ``[~]`` item ending with the suffix is used. Nothing else
-    in the file changes.
+    Moving to ``[~]`` appends the id suffix after the item text unless it is already
+    there. Moving to ``[x]`` requires that the text already ends with that suffix, so an
+    item of another job is never closed; without ``--line`` the only ``[~]`` item ending
+    with the suffix is used. Nothing else in the file changes.
 
     Args:
         root: Project root.
@@ -194,11 +203,14 @@ def mark_item(root: str, args: argparse.Namespace) -> int:
     expected_box, new_box = MARK_TRANSITIONS[status]
     if item.group("box") != expected_box:
         raise BoardError(
-            WRONG_BOX_MESSAGE.format(line=line_number, box=item.group("box"), status=status, expected=expected_box)
+            WRONG_BOX_MESSAGE.format(
+                line=line_number, box=item.group("box"), status=status, expected=expected_box
+            )
         )
-    if status == STATUS_DONE and not has_job_suffix(item, job_id):
+    tagged = has_job_suffix(item, job_id)
+    if status == STATUS_DONE and not tagged:
         raise BoardError(NOT_THIS_JOB_MESSAGE.format(line=line_number, job_id=job_id))
-    if status != STATUS_DONE and not has_job_suffix(item, job_id):
+    if status != STATUS_DONE and not tagged:
         text_end = item.end("text")
         raw_line = raw_line[:text_end] + ID_SUFFIX_TEMPLATE.format(job_id=job_id) + raw_line[text_end:]
     box_start = item.start("box")
