@@ -49,6 +49,13 @@ NUMBERED_NOTE_NAME_TEMPLATE = "nota-{stamp}-{number}.md"
 FIRST_NOTE_SUFFIX = 2
 NOTE_STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 PATH_SEPARATOR = "/"
+PLANS_DIR_NAME = "planes"
+PLAN_NAME_TEMPLATE = "{job_id}-{date}.md"
+PLAN_FILE_PATTERN_TEMPLATE = r"{job_id}-([0-9]{{8}})\.md"
+PLAN_DATE_PATTERN = re.compile(r"[0-9]{8}")
+PLAN_DATE_FORMAT = "%Y%m%d"
+BRANCH_PREFIXES = ("feature/", "fix/")
+PROTECTED_BRANCHES = ("main", "master", "develop", "qa")
 BATCH_VERDICT_NAME = "t{batch}-i{iteration}-{reviewer}.md"
 DIRECT_VERDICT_NAME = "directo-i{iteration}-{reviewer}.md"
 REVIEWER_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -112,6 +119,7 @@ COMMAND_PAUSE = "pause"
 COMMAND_DASHBOARD = "dashboard"
 COMMAND_NOTE_PATH = "note-path"
 COMMAND_RESUME = "resume"
+COMMAND_PLAN_PATH = "plan-path"
 
 DECISION_APPROVE = "approve"
 DECISION_RETURN = "return"
@@ -142,6 +150,11 @@ INVALID_JOB_ID_MESSAGE = (
     "El valor de --id no es válido: no puede estar vacío, ser \".\" o \"..\", ni tener espacios, "
     "separadores de ruta o caracteres de control."
 )
+INVALID_BRANCH_MESSAGE = (
+    "La rama '{value}' no es válida para un plan: no puede ser una rama protegida ({protected}) "
+    "y, sin el prefijo feature/ o fix/, debe servir como identificador (sin espacios ni '/')."
+)
+INVALID_PLAN_DATE_MESSAGE = "La fecha '{value}' no es válida; use el formato yyyymmdd (por ejemplo 20261129)."
 INVALID_DECISION_MESSAGE = "La decisión '{value}' no es válida; use uno de: {allowed}."
 NOT_PAUSED_MESSAGE = "El trabajo '{job_id}' no está pausado; no hay nada que retomar."
 NOTE_REQUIRED_MESSAGE = "Para devolver hay que indicar --note-file con el archivo de la nota de la persona."
@@ -667,6 +680,80 @@ def verdict_path(root: str, args: argparse.Namespace) -> None:
     print(os.path.join(folder, name))
 
 
+def plan_job_id(branch: str) -> str:
+    """Return the job id of ``branch``: the branch without its ``feature/`` or ``fix/`` prefix.
+
+    Args:
+        branch: Working branch name.
+
+    Raises:
+        BoardError: If the branch is protected or the remaining id is not a valid job id.
+    """
+    job_id = branch
+    for prefix in BRANCH_PREFIXES:
+        if branch.startswith(prefix):
+            job_id = branch[len(prefix):]
+            break
+    invalid = BoardError(INVALID_BRANCH_MESSAGE.format(value=branch, protected=", ".join(PROTECTED_BRANCHES)))
+    if branch in PROTECTED_BRANCHES or job_id in PROTECTED_BRANCHES:
+        raise invalid
+    try:
+        return check_job_id(job_id)
+    except BoardError:
+        raise invalid
+
+
+def check_plan_date(date: str) -> str:
+    """Return ``date`` when it is a real calendar date written as ``yyyymmdd``.
+
+    Raises:
+        BoardError: If the text is not exactly eight digits forming a valid date.
+    """
+    invalid = BoardError(INVALID_PLAN_DATE_MESSAGE.format(value=date))
+    if not PLAN_DATE_PATTERN.fullmatch(date):
+        raise invalid
+    try:
+        datetime.strptime(date, PLAN_DATE_FORMAT)
+    except ValueError:
+        raise invalid
+    return date
+
+
+def latest_plan_name(folder: str, job_id: str) -> Optional[str]:
+    """Return the file name of the most recent plan of ``job_id`` in ``folder``, if any."""
+    pattern = re.compile(PLAN_FILE_PATTERN_TEMPLATE.format(job_id=re.escape(job_id)))
+    dated_names = [
+        (match.group(1), name)
+        for name in os.listdir(folder)
+        for match in [pattern.fullmatch(name)]
+        if match
+    ]
+    return max(dated_names)[1] if dated_names else None
+
+
+def plan_path(root: str, args: argparse.Namespace) -> None:
+    """Print the absolute path of the plan of a branch, creating only its folder.
+
+    This is the only place that builds the plan file name. When a plan of the same
+    branch already exists, its path is printed so the creation date never changes.
+    The plan file itself and ``board.json`` are not created or touched.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``plan-path``.
+
+    Raises:
+        BoardError: On a protected or invalid branch, an invalid date or an unwritable folder.
+    """
+    job_id = plan_job_id(args.branch)
+    date = check_plan_date(args.date)
+    folder = os.path.join(root, HARNESS_DIR_NAME, PLANS_DIR_NAME)
+    ensure_dir(folder)
+    ensure_git_exclude(root)
+    name = latest_plan_name(folder, job_id) or PLAN_NAME_TEMPLATE.format(job_id=job_id, date=date)
+    print(os.path.join(folder, name))
+
+
 def parse_confidence(text: str) -> float:
     """Return ``text`` as a number between 0 and 1.
 
@@ -1017,6 +1104,10 @@ def build_parser() -> argparse.ArgumentParser:
     resume.add_argument("--decision", required=True)
     resume.add_argument("--note-file", default=None)
 
+    plan = subparsers.add_parser(COMMAND_PLAN_PATH, help="Imprime la ruta del plan de una rama.")
+    plan.add_argument("--branch", required=True)
+    plan.add_argument("--date", required=True)
+
     dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
     dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
@@ -1032,6 +1123,7 @@ HANDLERS = {
     COMMAND_PAUSE: pause_job,
     COMMAND_NOTE_PATH: note_path,
     COMMAND_RESUME: resume_job,
+    COMMAND_PLAN_PATH: plan_path,
     COMMAND_DASHBOARD: publish_dashboard,
 }
 

@@ -4,6 +4,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Subcomando `plan-path --branch RAMA --date yyyymmdd` de `board.py`: imprime la ruta local del plan (`.harness/planes/<id>-<yyyymmdd>.md`, con `<id>` = la rama sin `feature/` ni `fix/`), reutiliza el plan existente de la rama para conservar su fecha, rechaza ramas protegidas y fechas inválidas, y deja `.harness/` en `.git/info/exclude` aunque aún no exista `board.json` (etapa 1 del plan `planes-locales`).
+
 ## [0.11.0] - 2026-11-29
 
 ### Agregado
