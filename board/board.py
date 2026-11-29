@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -37,6 +39,13 @@ STAGE_FIELD_COUNT = 3
 FIRST_STAGE_FIELD = 0
 SECOND_STAGE_FIELD = 1
 THIRD_STAGE_FIELD = 2
+JOBS_DIR_NAME = "trabajos"
+VERDICTS_DIR_NAME = "veredictos"
+BATCH_VERDICT_NAME = "t{batch}-i{iteration}-{reviewer}.md"
+DIRECT_VERDICT_NAME = "directo-i{iteration}-{reviewer}.md"
+REVIEWER_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+MIN_CONFIDENCE = 0.0
+MAX_CONFIDENCE = 1.0
 REQUIRED_JOB_KEYS = ("id", "stages", "result", "pause")
 REQUIRED_STAGE_KEYS = ("number", "status", "rejections")
 
@@ -77,6 +86,17 @@ CLOSE_RESULTS = (RESULT_APPROVED, RESULT_STOPPED, RESULT_ESCALATED)
 COMMAND_JOB_START = "job-start"
 COMMAND_STAGE_SET = "stage-set"
 COMMAND_CLOSE = "close"
+COMMAND_REVIEW_START = "review-start"
+COMMAND_VERDICT_PATH = "verdict-path"
+COMMAND_VERDICT = "verdict"
+COMMAND_PAUSE = "pause"
+
+VERDICT_APPROVED = "APROBADA"
+VERDICT_REJECTED = "RECHAZADA"
+VERDICT_MANUAL_REVIEW = "REVISIÓN MANUAL"
+VERDICT_RESULTS = (VERDICT_APPROVED, VERDICT_REJECTED, VERDICT_MANUAL_REVIEW)
+
+PAUSE_REASONS = ("manual_review", "low_confidence", "three_rejections", "decision")
 
 INVALID_PATH_MESSAGE = "El camino '{value}' no es válido; use uno de: {allowed}."
 INVALID_STATUS_MESSAGE = "El estado '{value}' no es válido; use uno de: {allowed}."
@@ -87,6 +107,19 @@ INVALID_STAGE_MESSAGE = (
 DUPLICATE_STAGE_MESSAGE = "Hay números de etapa repetidos en --stage; cada etapa debe tener un número distinto."
 UNKNOWN_JOB_MESSAGE = "No existe el trabajo '{job_id}' en {path}."
 UNKNOWN_STAGE_MESSAGE = "El trabajo '{job_id}' no tiene la etapa {number}."
+INVALID_REASON_MESSAGE = "El motivo '{value}' no es válido; use uno de: {allowed}."
+INVALID_REVIEWER_NAME_MESSAGE = (
+    "El revisor '{value}' no es válido; use solo letras, números, guiones y guion bajo."
+)
+INVALID_CONFIDENCE_MESSAGE = "La confianza '{value}' no es válida; use un número entre 0 y 1."
+NO_REVIEW_MESSAGE = "El trabajo '{job_id}' no tiene una ronda de revisión; use review-start primero."
+UNEXPECTED_REVIEWER_MESSAGE = (
+    "El revisor '{reviewer}' no está entre los revisores esperados de la ronda: {allowed}."
+)
+STAGE_NOT_IN_REVIEW_MESSAGE = "La etapa {stage} no forma parte de la ronda de revisión."
+MISSING_VERDICT_FILE_MESSAGE = (
+    "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
+)
 UNREADABLE_BOARD_MESSAGE = (
     "No se pudo leer {path} como un tablero válido. No se modificó nada; "
     "corrija o elimine el archivo y vuelva a intentarlo."
@@ -350,6 +383,22 @@ def parse_stage(spec: str) -> Dict[str, Any]:
     }
 
 
+def find_stage(job: Job, number: int) -> Dict[str, Any]:
+    """Return the stage ``number`` of ``job``.
+
+    Args:
+        job: Job dictionary.
+        number: Stage number.
+
+    Raises:
+        BoardError: If the job has no such stage.
+    """
+    for stage in job["stages"]:
+        if stage["number"] == number:
+            return stage
+    raise BoardError(UNKNOWN_STAGE_MESSAGE.format(job_id=job["id"], number=number))
+
+
 def find_job(board: Board, job_id: str, root: str) -> Job:
     """Return the job with ``job_id``.
 
@@ -418,10 +467,7 @@ def stage_set(root: str, args: argparse.Namespace) -> None:
     status = choice(args.status, STAGE_STATUSES, INVALID_STATUS_MESSAGE)
     board = load_board(root)
     job = find_job(board, args.id, root)
-    matches = [stage for stage in job["stages"] if stage["number"] == args.stage]
-    if not matches:
-        raise BoardError(UNKNOWN_STAGE_MESSAGE.format(job_id=args.id, number=args.stage))
-    stage = matches[0]
+    stage = find_stage(job, args.stage)
     if stage["status"] == STATUS_REVIEWING and status == STATUS_RETURNED:
         stage["rejections"] += 1
     stage["status"] = status
@@ -443,6 +489,170 @@ def close_job(root: str, args: argparse.Namespace) -> None:
     board = load_board(root)
     job = find_job(board, args.id, root)
     job["result"] = result
+    touch_job(job)
+    save_board(root, board)
+
+
+def check_reviewer_name(name: str) -> str:
+    """Return ``name`` if it is safe to use inside a file name.
+
+    Raises:
+        BoardError: If ``name`` has characters other than letters, digits, ``-`` and ``_``.
+    """
+    if not REVIEWER_NAME_PATTERN.match(name):
+        raise BoardError(INVALID_REVIEWER_NAME_MESSAGE.format(value=name))
+    return name
+
+
+def verdicts_dir(root: str, job_id: str) -> str:
+    """Return the folder where the verdict files of ``job_id`` are stored."""
+    return os.path.join(root, HARNESS_DIR_NAME, JOBS_DIR_NAME, job_id, VERDICTS_DIR_NAME)
+
+
+def review_start(root: str, args: argparse.Namespace) -> None:
+    """Start a review round, replacing the previous one.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``review-start``.
+
+    Raises:
+        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
+    """
+    reviewers = [check_reviewer_name(name) for name in args.reviewer]
+    board = load_board(root)
+    job = find_job(board, args.id, root)
+    job["base_sha"] = args.base_sha
+    job["current_batch"] = args.batch
+    job["review"] = {
+        "batch": args.batch,
+        "iteration": args.iteration,
+        "stages": args.stage if args.batch is not None else None,
+        "expected_reviewers": reviewers,
+        "verdicts": [],
+    }
+    touch_job(job)
+    save_board(root, board)
+
+
+def verdict_path(root: str, args: argparse.Namespace) -> None:
+    """Print the absolute path where a reviewer answer must be written, creating its folder.
+
+    This is the only place that builds the verdict file name.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``verdict-path``.
+
+    Raises:
+        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
+    """
+    reviewer = check_reviewer_name(args.reviewer)
+    find_job(load_board(root), args.id, root)
+    template = DIRECT_VERDICT_NAME if args.batch is None else BATCH_VERDICT_NAME
+    name = template.format(batch=args.batch, iteration=args.iteration, reviewer=reviewer)
+    folder = verdicts_dir(root, args.id)
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as error:
+        raise BoardError(WRITE_ERROR_MESSAGE.format(path=folder, detail=error))
+    print(os.path.join(folder, name))
+
+
+def parse_confidence(text: str) -> float:
+    """Return ``text`` as a number between 0 and 1.
+
+    Raises:
+        BoardError: If ``text`` is not a number in that range.
+    """
+    try:
+        value = float(text)
+    except ValueError:
+        raise BoardError(INVALID_CONFIDENCE_MESSAGE.format(value=text))
+    if math.isnan(value) or not MIN_CONFIDENCE <= value <= MAX_CONFIDENCE:
+        raise BoardError(INVALID_CONFIDENCE_MESSAGE.format(value=text))
+    return value
+
+
+def relative_verdict_file(root: str, file_option: str) -> str:
+    """Return ``file_option`` relative to ``.harness/``, checking that the file exists inside it.
+
+    Args:
+        root: Project root.
+        file_option: Absolute path (as printed by ``verdict-path``) or path relative to ``.harness/``.
+
+    Raises:
+        BoardError: If the file does not exist or lies outside ``.harness/``.
+    """
+    harness_dir = os.path.join(root, HARNESS_DIR_NAME)
+    relative = os.path.relpath(os.path.join(harness_dir, file_option), harness_dir)
+    outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
+    if outside or not os.path.isfile(os.path.join(harness_dir, relative)):
+        raise BoardError(MISSING_VERDICT_FILE_MESSAGE.format(file=file_option, folder=harness_dir))
+    return relative.replace(os.sep, "/")
+
+
+def record_verdict(root: str, args: argparse.Namespace) -> None:
+    """Register a reviewer verdict in the current round, replacing the same reviewer and stage.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``verdict``.
+
+    Raises:
+        BoardError: On an invalid result or confidence, a missing round, a reviewer or stage
+            outside the round, a missing file or an unreadable board.
+    """
+    result = choice(args.result, VERDICT_RESULTS, INVALID_RESULT_MESSAGE)
+    confidence = parse_confidence(args.confidence)
+    board = load_board(root)
+    job = find_job(board, args.id, root)
+    review = job.get("review")
+    if not review:
+        raise BoardError(NO_REVIEW_MESSAGE.format(job_id=args.id))
+    if args.reviewer not in review["expected_reviewers"]:
+        raise BoardError(
+            UNEXPECTED_REVIEWER_MESSAGE.format(
+                reviewer=args.reviewer, allowed=", ".join(review["expected_reviewers"])
+            )
+        )
+    allowed_stages = review["stages"] if review["stages"] is not None else [None]
+    if args.stage not in allowed_stages:
+        raise BoardError(STAGE_NOT_IN_REVIEW_MESSAGE.format(stage=args.stage))
+    verdict = {
+        "reviewer": args.reviewer,
+        "stage": args.stage,
+        "result": result,
+        "confidence": confidence,
+        "file": relative_verdict_file(root, args.file),
+        "reviewed_sha": args.reviewed_sha,
+    }
+    review["verdicts"] = [
+        existing
+        for existing in review["verdicts"]
+        if (existing["reviewer"], existing["stage"]) != (args.reviewer, args.stage)
+    ] + [verdict]
+    touch_job(job)
+    save_board(root, board)
+
+
+def pause_job(root: str, args: argparse.Namespace) -> None:
+    """Pause a job until a person decides, marking the given stages as waiting for a human.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``pause``.
+
+    Raises:
+        BoardError: On an invalid reason, an unknown job or stage, or an unreadable board.
+    """
+    reason = choice(args.reason, PAUSE_REASONS, INVALID_REASON_MESSAGE)
+    board = load_board(root)
+    job = find_job(board, args.id, root)
+    stages = [find_stage(job, number) for number in args.stage]
+    for stage in stages:
+        stage["status"] = STATUS_WAITING_HUMAN
+    job["pause"] = {"reason": reason, "stages": list(args.stage), "since": now_iso(), "detail": args.detail}
     touch_job(job)
     save_board(root, board)
 
@@ -469,6 +679,35 @@ def build_parser() -> argparse.ArgumentParser:
     close = subparsers.add_parser(COMMAND_CLOSE, help="Cierra un trabajo.")
     close.add_argument("--id", required=True)
     close.add_argument("--result", required=True)
+
+    review = subparsers.add_parser(COMMAND_REVIEW_START, help="Abre una ronda de revisión.")
+    review.add_argument("--id", required=True)
+    review.add_argument("--iteration", required=True, type=int)
+    review.add_argument("--base-sha", required=True)
+    review.add_argument("--reviewer", required=True, action="append")
+    review.add_argument("--batch", type=int, default=None)
+    review.add_argument("--stage", type=int, action="append", default=[])
+
+    path = subparsers.add_parser(COMMAND_VERDICT_PATH, help="Imprime la ruta del archivo de un veredicto.")
+    path.add_argument("--id", required=True)
+    path.add_argument("--iteration", required=True, type=int)
+    path.add_argument("--reviewer", required=True)
+    path.add_argument("--batch", type=int, default=None)
+
+    verdict = subparsers.add_parser(COMMAND_VERDICT, help="Registra el veredicto de un revisor.")
+    verdict.add_argument("--id", required=True)
+    verdict.add_argument("--reviewer", required=True)
+    verdict.add_argument("--result", required=True)
+    verdict.add_argument("--confidence", required=True)
+    verdict.add_argument("--file", required=True)
+    verdict.add_argument("--reviewed-sha", required=True)
+    verdict.add_argument("--stage", type=int, default=None)
+
+    pause = subparsers.add_parser(COMMAND_PAUSE, help="Pausa un trabajo a la espera de una persona.")
+    pause.add_argument("--id", required=True)
+    pause.add_argument("--reason", required=True)
+    pause.add_argument("--detail", required=True)
+    pause.add_argument("--stage", type=int, action="append", default=[])
     return parser
 
 
@@ -476,6 +715,10 @@ HANDLERS = {
     COMMAND_JOB_START: job_start,
     COMMAND_STAGE_SET: stage_set,
     COMMAND_CLOSE: close_job,
+    COMMAND_REVIEW_START: review_start,
+    COMMAND_VERDICT_PATH: verdict_path,
+    COMMAND_VERDICT: record_verdict,
+    COMMAND_PAUSE: pause_job,
 }
 
 
