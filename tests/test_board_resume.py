@@ -150,6 +150,17 @@ def test_approve_without_stages_in_the_pause_only_clears_it(tmp_path):
     assert stage_statuses(tmp_path) == ["pending", "pending", "pending"]
 
 
+def test_approve_does_not_add_notes(tmp_path):
+    paused_board(tmp_path)
+    note = write_note(tmp_path)
+
+    exit_code = resume(tmp_path, "approve")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(tmp_path)["notes"] == []
+    assert note.read_text(encoding="utf-8") == NOTE_TEXT
+
+
 def test_approve_keeps_the_rejection_counters(tmp_path):
     start_job(tmp_path)
     reject_stage(tmp_path, 2, 3)
