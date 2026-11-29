@@ -279,7 +279,10 @@ def test_git_exclude_keeps_existing_lines_and_adds_missing_newline(tmp_path):
 def git(cwd, *args):
     """Run git in ``cwd`` with a fixed identity and return its stdout."""
     completed = subprocess.run(
-        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+        [
+            "git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+            "-c", "commit.gpgsign=false", *args,
+        ],
         cwd=str(cwd), capture_output=True, text=True, check=True,
     )
     return completed.stdout
@@ -396,3 +399,57 @@ def test_default_root_is_git_toplevel_from_subfolder(tmp_path, monkeypatch):
 
     assert board_path(tmp_path.resolve()).exists()
     assert not (subfolder / ".harness").exists()
+
+
+def corrupt_job(root, mutate):
+    """Apply ``mutate`` to the stored job and return the resulting file bytes."""
+    data = load(root)
+    mutate(data["jobs"][0])
+    board_path(root).write_text(json.dumps(data), encoding="utf-8")
+    return board_path(root).read_bytes()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda job: job.pop("stages"),
+        lambda job: job.pop("result"),
+        lambda job: job.pop("pause"),
+        lambda job: job["stages"][0].pop("status"),
+        lambda job: job.update(stages="not a list"),
+    ],
+    ids=["no-stages", "no-result", "no-pause", "stage-without-status", "stages-not-a-list"],
+)
+def test_job_with_incomplete_structure_fails_and_keeps_board_unchanged(tmp_path, capsys, mutate):
+    start_staged_job(tmp_path)
+    before = corrupt_job(tmp_path, mutate)
+
+    exit_code = set_stage(tmp_path, 1, "reviewing")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "Traceback" not in capsys.readouterr().err
+    assert board_path(tmp_path).read_bytes() == before
+
+
+def test_job_that_is_not_an_object_fails_and_keeps_board_unchanged(tmp_path):
+    start_staged_job(tmp_path)
+    data = load(tmp_path)
+    data["jobs"].append("oops")
+    board_path(tmp_path).write_text(json.dumps(data), encoding="utf-8")
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = set_stage(tmp_path, 1, "reviewing")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert board_path(tmp_path).read_bytes() == before
+
+
+def test_usage_error_prints_spanish_message_and_changes_nothing(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = run(tmp_path, "stage-set")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "Uso incorrecto:" in capsys.readouterr().err
+    assert board_path(tmp_path).read_bytes() == before
