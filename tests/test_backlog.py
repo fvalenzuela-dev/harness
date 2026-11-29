@@ -1,0 +1,289 @@
+"""Unit tests for ``backlog.py``, the reader and marker of ``.harness/backlog.md``.
+
+Every test runs ``backlog.main`` against a temporary project folder. ``next`` must
+report the first pending item (exit ``0``) or exit ``3`` when there is none, and
+``mark`` must change only the checkbox of one line, leaving every other byte as is.
+"""
+
+import backlog
+import pytest
+
+SUCCESS_EXIT_CODE = 0
+INVALID_USAGE_EXIT_CODE = 2
+EMPTY_EXIT_CODE = 3
+JOB_ID = "fabrica-visual"
+OTHER_JOB_ID = "otro-trabajo"
+NO_PENDING_MESSAGE = "no hay ítems pendientes"
+MIXED_BACKLOG = (
+    "# Cola\n"
+    "- [x] listo — job-0\n"
+    "- [~] en curso — job-1\n"
+    "- [ ] primero pendiente\n"
+    "- [ ] segundo pendiente\n"
+)
+NO_PENDING_BACKLOG = "- [x] listo\n- [~] en curso — job-1\n"
+BYTE_EXACT_BACKLOG = "título ñ\r\n\r\n- [ ] uno\r\n  * [~] dos — job-1\r\ntexto suelto\r\n- [ ] tres"
+
+
+def backlog_path(root):
+    return root / ".harness" / "backlog.md"
+
+
+def write_backlog(root, content):
+    backlog_path(root).parent.mkdir(exist_ok=True)
+    backlog_path(root).write_bytes(content.encode("utf-8"))
+
+
+def read_backlog(root):
+    return backlog_path(root).read_bytes().decode("utf-8")
+
+
+def run_backlog(root, *args):
+    """Run ``backlog.main`` for ``root`` and return its exit code."""
+    return backlog.main(["--root", str(root), *args])
+
+
+def mark(root, line, status, job_id=JOB_ID):
+    return run_backlog(root, "mark", "--line", str(line), "--status", status, "--id", job_id)
+
+
+def test_next_returns_the_first_pending_item_with_its_line_number(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert capsys.readouterr().out.splitlines() == ["4: primero pendiente"]
+
+
+def test_next_does_not_modify_the_backlog(tmp_path):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_next_without_pending_items_exits_3_with_a_message(tmp_path, capsys):
+    write_backlog(tmp_path, NO_PENDING_BACKLOG)
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == EMPTY_EXIT_CODE
+    assert NO_PENDING_MESSAGE in capsys.readouterr().out
+    assert read_backlog(tmp_path) == NO_PENDING_BACKLOG
+
+
+def test_next_creates_a_missing_backlog_with_header_and_commented_example(tmp_path, capsys):
+    exit_code = run_backlog(tmp_path, "next")
+
+    created = read_backlog(tmp_path)
+    assert exit_code == EMPTY_EXIT_CODE
+    assert NO_PENDING_MESSAGE in capsys.readouterr().out
+    assert created.startswith("# ")
+    assert "<!--" in created and "-->" in created
+    assert "- [ ]" in created
+
+
+def test_next_on_the_created_backlog_still_finds_no_item_and_keeps_it(tmp_path):
+    run_backlog(tmp_path, "next")
+    created = read_backlog(tmp_path)
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == EMPTY_EXIT_CODE
+    assert read_backlog(tmp_path) == created
+
+
+def test_next_excludes_the_harness_folder_from_git_when_it_creates_the_backlog(tmp_path):
+    (tmp_path / ".git").mkdir()
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    exclude = (tmp_path / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert exit_code == EMPTY_EXIT_CODE
+    assert exclude.splitlines().count(".harness/") == 1
+
+
+def test_next_excludes_the_harness_folder_from_git_for_an_existing_backlog(tmp_path):
+    (tmp_path / ".git").mkdir()
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    first_exit_code = run_backlog(tmp_path, "next")
+    second_exit_code = run_backlog(tmp_path, "next")
+
+    exclude = (tmp_path / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert (first_exit_code, second_exit_code) == (SUCCESS_EXIT_CODE, SUCCESS_EXIT_CODE)
+    assert exclude.splitlines().count(".harness/") == 1
+
+
+@pytest.mark.parametrize("line", ["  - [ ] con sangría", "\t- [ ] con tabulación", "* [ ] con asterisco", "   *   [ ]   espacios"])
+def test_next_recognizes_indented_and_asterisk_items(tmp_path, capsys, line):
+    write_backlog(tmp_path, "# Cola\n" + line + "\n")
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert capsys.readouterr().out.startswith("2: ")
+
+
+def test_next_trims_the_checkbox_spacing_from_the_item_text(tmp_path, capsys):
+    write_backlog(tmp_path, "   *   [ ]   texto con espacios   \n")
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert capsys.readouterr().out.splitlines() == ["1: texto con espacios"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["texto con [ ] en medio", "- texto [ ] después del guion", "[ ] sin viñeta", "-[ ] sin espacio", "- [ ]", "- [ ]   ", "<!-- - [ ] ejemplo -->", "- [X] mayúscula"],
+)
+def test_next_ignores_lines_that_are_not_pending_items(tmp_path, capsys, line):
+    write_backlog(tmp_path, line + "\n")
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == EMPTY_EXIT_CODE
+    assert NO_PENDING_MESSAGE in capsys.readouterr().out
+
+
+def test_next_reports_the_text_without_the_carriage_return_of_windows_files(tmp_path, capsys):
+    write_backlog(tmp_path, "# Cola\r\n- [ ] item\r\n")
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert capsys.readouterr().out.splitlines() == ["2: item"]
+
+
+def test_mark_in_progress_changes_the_box_and_appends_the_job_id(tmp_path):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark(tmp_path, 4, "in_progress")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == MIXED_BACKLOG.replace(
+        "- [ ] primero pendiente", "- [~] primero pendiente — %s" % JOB_ID
+    )
+
+
+def test_next_skips_an_item_after_it_is_marked_in_progress(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+    mark(tmp_path, 4, "in_progress")
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert capsys.readouterr().out.splitlines() == ["5: segundo pendiente"]
+
+
+def test_mark_done_changes_the_box_and_keeps_a_single_job_id(tmp_path):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark(tmp_path, 3, "done", "job-1")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == MIXED_BACKLOG.replace("- [~] en curso — job-1", "- [x] en curso — job-1")
+
+
+def test_mark_done_appends_the_job_id_when_the_line_does_not_end_with_it(tmp_path):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark(tmp_path, 3, "done", OTHER_JOB_ID)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == MIXED_BACKLOG.replace(
+        "- [~] en curso — job-1", "- [x] en curso — job-1 — %s" % OTHER_JOB_ID
+    )
+
+
+def test_mark_keeps_the_indentation_and_asterisk_of_the_item(tmp_path):
+    write_backlog(tmp_path, "  * [ ] anidado\n")
+
+    exit_code = mark(tmp_path, 1, "in_progress")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == "  * [~] anidado — %s\n" % JOB_ID
+
+
+def test_mark_leaves_the_rest_of_the_file_identical_byte_for_byte(tmp_path):
+    write_backlog(tmp_path, BYTE_EXACT_BACKLOG)
+
+    exit_code = mark(tmp_path, 6, "in_progress")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == BYTE_EXACT_BACKLOG.replace("- [ ] tres", "- [~] tres — %s" % JOB_ID)
+
+
+def test_mark_keeps_the_carriage_return_of_the_marked_line(tmp_path):
+    write_backlog(tmp_path, BYTE_EXACT_BACKLOG)
+
+    exit_code = mark(tmp_path, 3, "in_progress")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == BYTE_EXACT_BACKLOG.replace("- [ ] uno\r\n", "- [~] uno — %s\r\n" % JOB_ID)
+
+
+@pytest.mark.parametrize(
+    ("line", "status"),
+    [
+        (1, "in_progress"),
+        (2, "in_progress"),
+        (3, "in_progress"),
+        (4, "done"),
+        (2, "done"),
+        (6, "in_progress"),
+        (0, "in_progress"),
+        (-1, "in_progress"),
+        (99, "done"),
+    ],
+)
+def test_mark_rejects_invalid_lines_and_leaves_the_file_unchanged(tmp_path, capsys, line, status):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark(tmp_path, line, status)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert str(line) in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_mark_with_an_unknown_status_fails_and_leaves_the_file_unchanged(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = mark(tmp_path, 4, "finished")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "finished" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_mark_without_a_backlog_fails_without_creating_it(tmp_path, capsys):
+    exit_code = mark(tmp_path, 1, "in_progress")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "backlog.md" in capsys.readouterr().err
+    assert not backlog_path(tmp_path).exists()
+
+
+def test_mark_without_required_options_fails(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = run_backlog(tmp_path, "mark", "--line", "4")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "--status" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_mark_with_a_non_numeric_line_fails(tmp_path, capsys):
+    write_backlog(tmp_path, MIXED_BACKLOG)
+
+    exit_code = run_backlog(tmp_path, "mark", "--line", "abc", "--status", "done", "--id", JOB_ID)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "--line" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == MIXED_BACKLOG
