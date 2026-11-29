@@ -103,6 +103,19 @@ Para activarla, ejecutar en Claude Code:
 - Requiere `jq`.
 - Al actualizar el plugin, volver a ejecutar `/harness:statusline` para tomar la versión nueva del script.
 
+### Tablero en vivo (opcional)
+
+Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y los trabajos que esperan a una persona, ejecutar en Claude Code:
+
+```
+/harness:tablero
+```
+
+- Copia el tablero a `.harness/index.html`, levanta un servidor en segundo plano y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`).
+- Solo sirve la carpeta `.harness/` y solo en `127.0.0.1`: el código y los archivos con secretos del proyecto no se exponen.
+- Se actualiza solo cada 3 segundos y no requiere internet.
+- Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
+
 ### Actualizar
 
 ```bash

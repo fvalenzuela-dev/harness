@@ -17,6 +17,8 @@ import json
 import math
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,15 @@ MIN_CONFIDENCE = 0.0
 MAX_CONFIDENCE = 1.0
 REQUIRED_JOB_KEYS = ("id", "stages", "result", "pause")
 REQUIRED_STAGE_KEYS = ("number", "status", "rejections")
+
+DASHBOARD_SOURCE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
+DASHBOARD_INDEX_NAME = "index.html"
+DASHBOARD_HOST = "127.0.0.1"
+DEFAULT_DASHBOARD_PORT = 8765
+MIN_DASHBOARD_PORT = 1024
+MAX_DASHBOARD_PORT = 65535
+SERVER_COMMAND_TEMPLATE = "python3 -m http.server {port} --bind {host} --directory {directory}"
+DASHBOARD_URL_TEMPLATE = "http://{host}:{port}/"
 
 SUCCESS_EXIT_CODE = 0
 USAGE_EXIT_CODE = 2
@@ -90,6 +101,7 @@ COMMAND_REVIEW_START = "review-start"
 COMMAND_VERDICT_PATH = "verdict-path"
 COMMAND_VERDICT = "verdict"
 COMMAND_PAUSE = "pause"
+COMMAND_DASHBOARD = "dashboard"
 
 VERDICT_APPROVED = "APROBADA"
 VERDICT_REJECTED = "RECHAZADA"
@@ -124,6 +136,8 @@ UNREADABLE_BOARD_MESSAGE = (
     "No se pudo leer {path} como un tablero válido. No se modificó nada; "
     "corrija o elimine el archivo y vuelva a intentarlo."
 )
+INVALID_PORT_MESSAGE = "El puerto {value} no es válido; use un número entre {min} y {max}."
+DASHBOARD_COPY_ERROR_MESSAGE = "No se pudo copiar el dashboard {source} a {target}: {detail}. No se modificó nada."
 USAGE_ERROR_MESSAGE = "Uso incorrecto: {detail}"
 WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}. No se modificó nada."
 
@@ -657,6 +671,41 @@ def pause_job(root: str, args: argparse.Namespace) -> None:
     save_board(root, board)
 
 
+def publish_dashboard(root: str, args: argparse.Namespace) -> None:
+    """Copy the plugin dashboard to ``.harness/index.html`` and print how to serve it.
+
+    The printed command serves only the ``.harness`` folder and binds to loopback,
+    so the project sources and any secret file are never exposed over HTTP.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``dashboard``.
+
+    Raises:
+        BoardError: If the port is out of range or the dashboard cannot be copied.
+    """
+    if not MIN_DASHBOARD_PORT <= args.port <= MAX_DASHBOARD_PORT:
+        raise BoardError(
+            INVALID_PORT_MESSAGE.format(value=args.port, min=MIN_DASHBOARD_PORT, max=MAX_DASHBOARD_PORT)
+        )
+    harness_dir = os.path.join(root, HARNESS_DIR_NAME)
+    target = os.path.join(harness_dir, DASHBOARD_INDEX_NAME)
+    try:
+        os.makedirs(harness_dir, exist_ok=True)
+        shutil.copyfile(DASHBOARD_SOURCE_PATH, target)
+    except OSError as error:
+        raise BoardError(
+            DASHBOARD_COPY_ERROR_MESSAGE.format(source=DASHBOARD_SOURCE_PATH, target=target, detail=error)
+        )
+    ensure_git_exclude(root)
+    print(
+        SERVER_COMMAND_TEMPLATE.format(
+            port=args.port, host=DASHBOARD_HOST, directory=shlex.quote(harness_dir)
+        )
+    )
+    print(DASHBOARD_URL_TEMPLATE.format(host=DASHBOARD_HOST, port=args.port))
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the command line parser with the subcommands of this stage."""
     parser = BoardArgumentParser(description="Estado de trabajos del harness (.harness/board.json).")
@@ -708,6 +757,9 @@ def build_parser() -> argparse.ArgumentParser:
     pause.add_argument("--reason", required=True)
     pause.add_argument("--detail", required=True)
     pause.add_argument("--stage", type=int, action="append", default=[])
+
+    dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
+    dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
 
 
@@ -719,6 +771,7 @@ HANDLERS = {
     COMMAND_VERDICT_PATH: verdict_path,
     COMMAND_VERDICT: record_verdict,
     COMMAND_PAUSE: pause_job,
+    COMMAND_DASHBOARD: publish_dashboard,
 }
 
 
