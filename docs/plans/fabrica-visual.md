@@ -31,7 +31,7 @@ Estas decisiones cambian contratos entre agentes; por eso el trabajo va por el c
     ├── veredictos/t<T>-i<k>-<revisor>.md      # camino directo: directo-i<k>-<revisor>.md
     └── notas/<AAAAMMDDTHHMMSS>.md             # notas de una persona al devolver
 ```
-`board.py` agrega la línea `.harness/` a `.git/info/exclude` (local, no se commitea) la primera vez. Por qué: así `git status` sigue limpio, los revisores no ven archivos nuevos, el diff `<base>..HEAD` no cambia y el commit de aprobación sigue siendo "solo del plan". *Descartada:* commitear la carpeta en `docs/plans/<plan>/`, porque obliga a cambiar el árbol limpio de los revisores y el commit de aprobación, y no sirve para el camino directo, que no tiene plan. Ver ❓ P1.
+`board.py` agrega la línea `.harness/` a `.git/info/exclude` (local, no se commitea) la primera vez. Por qué: así `git status` sigue limpio, los revisores no ven archivos nuevos, el diff `<base>..HEAD` no cambia y el commit de aprobación sigue siendo "solo del plan". *Descartada:* commitear la carpeta en `docs/plans/<plan>/`, porque obliga a cambiar el árbol limpio de los revisores y el commit de aprobación, y no sirve para el camino directo, que no tiene plan. P1 resuelta: local.
 
 **D2 · Los archivos de veredicto los escribe el orquestador, tal cual los respondió el revisor.** El orquestador guarda la respuesta completa del revisor, sin editar, en la ruta que le da `board.py verdict-path`, y registra el resultado y la confianza por etapa con `board.py verdict`. Por qué: los revisores siguen sin herramientas de escritura (menor privilegio) y el orquestador ya es quien interpreta y combina los veredictos. *Descartada:* que el revisor escriba su archivo, porque le daría `Write` a un agente de solo lectura.
 
@@ -114,7 +114,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 `board.json` no lleva segundos ni tokens; `eventos.jsonl` no cambia salvo el campo `reanudado` de la etapa 8. Si `board.json` se pierde, el orquestador lo vuelve a crear desde el plan. Si `board.py` falla, el orquestador anota la fricción y **sigue el flujo** (como con la telemetría): el tablero es visibilidad, no un control.
 
 **D9 · Retomar un trabajo pausado.** `/harness:retomar <id> aprobar` y `/harness:retomar <id> devolver <nota>`:
-- `aprobar`: las etapas de la pausa quedan `approved` con `approved_by: "human"`, se anota en la bitácora "aprobada por una persona (<fecha>)" y, si toda la tanda está aprobada, el orquestador cierra la tanda como siempre (telemetría y commit de aprobación). Vale para `manual_review`, `low_confidence` y `decision`; para `three_rejections`, ver ❓ P2.
+- `aprobar`: las etapas de la pausa quedan `approved` con `approved_by: "human"`, se anota en la bitácora "aprobada por una persona (<fecha>)" y, si toda la tanda está aprobada, el orquestador cierra la tanda como siempre (telemetría y commit de aprobación). Vale para `manual_review`, `low_confidence` y `decision`; también para `three_rejections` (P2 resuelta).
 - `devolver <nota>`: la nota se guarda en `notas/`, las etapas pasan a `returned` sin contar como rechazo y `rejection_base` toma el valor de `rejections` (el límite de 3 vuelve a contar desde aquí). El orquestador entrega al `implementer` la nota y las observaciones bloqueantes del último archivo de veredicto de cada revisor; `<k>` sigue la numeración (`revisión 4:` tras tres rechazos).
 - En otra sesión, el orquestador reconstruye el contexto con `board.json` (SHA base, tanda, iteración, `reviewed_sha` por revisor, rechazos), el plan, los archivos de veredicto y `git log`. La espera de usuario para la telemetría es `ahora - pause.since`; lo que se perdió del registro temporal va como `no medido`.
 
@@ -131,7 +131,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 | 3 | 4 | Va sola: necesita una prueba manual del tablero en el navegador. |
 | 4 | 5 | Va sola: necesita una prueba manual del comando en una sesión real; con la etapa 6 serían 10 archivos. |
 | 5 | 6 | Va sola: con la etapa 5 superaría el tope de 8 archivos; necesita una prueba manual en sesión real. |
-| 6 | 7 | Va sola: es crítica (`T-11`), tiene una decisión pendiente (P2) y una prueba manual en otra sesión. |
+| 6 | 7 | Va sola: es crítica (`T-11`), tiene una prueba manual en otra sesión. |
 | 7 | 8 | Va sola: necesita una prueba manual de `SendMessage` en una sesión real. |
 
 ## Etapas
@@ -402,7 +402,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
   - `return` sin `--note-file` o con un archivo inexistente → código 2, sin cambios.
   - `resume` sobre un trabajo sin pausa o inexistente → código 2, sin cambios.
   - `approve` solo toca las etapas listadas en la pausa; las demás conservan su estado.
-  - `three_rejections` + `approve` → según ❓ P2 (por defecto: se acepta y se registra `approved_by` `human`).
+  - `three_rejections` + `approve` → se acepta y se registra `approved_by` `human` (P2 resuelta).
   - `note-path` → ruta dentro de `trabajos/<id>/notas/` con marca de tiempo UTC (reloj inyectado, `T-06`) y carpeta creada.
 - Cobertura mínima sobre lo cambiado: 80 % de líneas y ramas; mutación ≥ 70 % sobre `resume`.
 
@@ -470,9 +470,9 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 - Subir la versión del plugin o publicar.
 - Un tablero con varios proyectos a la vez (es por proyecto).
 
-## ❓ Decisiones pendientes
-- **P1 · ¿`.harness/` local o compartido?** Recomendación: local e ignorado (D1), porque no toca el flujo de revisión ni el commit "solo del plan". Alternativa: commitear `backlog.md` (y quizás los veredictos) para compartir la cola con el equipo; exigiría cambiar el árbol limpio de los revisores y el commit de aprobación. Afecta a las etapas 1 y 6.
-- **P2 · Con 3 rechazos, ¿`aprobar` está permitido?** Recomendación: sí, porque es la decisión explícita de una persona y queda registrada con `approved_by: "human"` en `board.json` y en la bitácora. Alternativa: con 3 rechazos solo se permite `devolver`. Afecta a la etapa 7.
+## Decisiones resueltas por el usuario (2026-11-29)
+- **P1 · `.harness/` queda local e ignorado** (D1). No se commitea ni `backlog.md` ni los veredictos.
+- **P2 · Con 3 rechazos, `aprobar` está permitido**: es la decisión explícita de una persona, queda registrada con `approved_by: "human"` en `board.json` y en la bitácora, y después igual hay revisión humana en el PR.
 
 ## Bitácora
 <!-- Se completa a medida que se aprueban etapas -->
