@@ -164,3 +164,14 @@ def test_render_board_restores_keyboard_focus_after_redrawing():
     assert re.search(FOCUS_FOUND_CARD, body) is not None
     assert body.index("document.activeElement") < body.index("replaceChildren")
     assert body.index("replaceChildren") < body.index(".focus()")
+
+
+def test_render_failure_shows_its_own_notice_and_keeps_polling():
+    body = function_body(read_dashboard(), "poll")
+
+    assert body != ""
+    assert "TEXT_NOTICE_RENDER_FAILED" in body
+    assert body.index("renderBoard(parsed)") < body.index("TEXT_NOTICE_RENDER_FAILED")
+    assert body.index("TEXT_NOTICE_RENDER_FAILED") < body.rindex("TEXT_STATUS_RETRYING")
+    assert body.index("TEXT_NOTICE_RENDER_FAILED") < body.index("finally")
+    assert re.search(r'const TEXT_NOTICE_RENDER_FAILED = "[^"]+";', read_dashboard()) is not None
