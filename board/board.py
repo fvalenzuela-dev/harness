@@ -46,6 +46,8 @@ VERDICTS_DIR_NAME = "veredictos"
 BATCH_VERDICT_NAME = "t{batch}-i{iteration}-{reviewer}.md"
 DIRECT_VERDICT_NAME = "directo-i{iteration}-{reviewer}.md"
 REVIEWER_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+JOB_ID_PATTERN = re.compile(r"[^\s\x00-\x1f\x7f/\\]+")
+RESERVED_JOB_IDS = (".", "..")
 MIN_CONFIDENCE = 0.0
 MAX_CONFIDENCE = 1.0
 REQUIRED_JOB_KEYS = ("id", "stages", "result", "pause")
@@ -122,6 +124,10 @@ UNKNOWN_STAGE_MESSAGE = "El trabajo '{job_id}' no tiene la etapa {number}."
 INVALID_REASON_MESSAGE = "El motivo '{value}' no es válido; use uno de: {allowed}."
 INVALID_REVIEWER_NAME_MESSAGE = (
     "El revisor '{value}' no es válido; use solo letras, números, guiones y guion bajo."
+)
+INVALID_JOB_ID_MESSAGE = (
+    "El valor de --id no es válido: no puede estar vacío, ser \".\" o \"..\", ni tener espacios, "
+    "separadores de ruta o caracteres de control."
 )
 INVALID_CONFIDENCE_MESSAGE = "La confianza '{value}' no es válida; use un número entre 0 y 1."
 NO_REVIEW_MESSAGE = "El trabajo '{job_id}' no tiene una ronda de revisión; use review-start primero."
@@ -413,6 +419,21 @@ def parse_stage(spec: str) -> Dict[str, Any]:
     }
 
 
+def check_job_id(job_id: str) -> str:
+    """Return ``job_id`` when it is safe as a folder name and inside a backlog line.
+
+    Args:
+        job_id: Identifier given with ``--id``.
+
+    Raises:
+        BoardError: If the id is empty, is ``.`` or ``..``, or has whitespace, path
+            separators or control characters.
+    """
+    if job_id in RESERVED_JOB_IDS or not JOB_ID_PATTERN.fullmatch(job_id):
+        raise BoardError(INVALID_JOB_ID_MESSAGE)
+    return job_id
+
+
 def find_stage(job: Job, number: int) -> Dict[str, Any]:
     """Return the stage ``number`` of ``job``.
 
@@ -454,20 +475,21 @@ def job_start(root: str, args: argparse.Namespace) -> None:
         args: Parsed options of ``job-start``.
 
     Raises:
-        BoardError: On invalid options, repeated stage numbers or an unreadable board.
+        BoardError: On an invalid id or options, repeated stage numbers or an unreadable board.
     """
+    job_id = check_job_id(args.id)
     job_path = choice(args.path, JOB_PATHS, INVALID_PATH_MESSAGE)
     stages = [parse_stage(spec) for spec in args.stage]
     numbers = [stage["number"] for stage in stages]
     if len(set(numbers)) != len(numbers):
         raise BoardError(DUPLICATE_STAGE_MESSAGE)
     board = load_board(root)
-    existing = [job for job in board["jobs"] if job.get("id") == args.id]
+    existing = [job for job in board["jobs"] if job.get("id") == job_id]
     if existing:
         job = existing[0]
     else:
         job = {
-            "id": args.id,
+            "id": job_id,
             "title": args.title,
             "branch": args.branch,
             "base_sha": None,

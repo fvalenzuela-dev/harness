@@ -38,7 +38,6 @@ MARK_TRANSITIONS = {
     STATUS_DONE: (BOX_IN_PROGRESS, BOX_DONE),
 }
 ID_SUFFIX_TEMPLATE = " — {job_id}"
-JOB_ID_PATTERN = re.compile(r"[^\s\x00-\x1f\x7f]+")
 EMPTY_EXIT_CODE = 3
 COMMAND_NEXT = "next"
 COMMAND_MARK = "mark"
@@ -57,7 +56,6 @@ MISSING_BACKLOG_MESSAGE = "No existe {path}; use next para crearlo."
 UNREADABLE_BACKLOG_MESSAGE = "No se pudo leer {path} como texto UTF-8: {detail}. No se modificó nada."
 LINE_OUT_OF_RANGE_MESSAGE = "La línea {line} no existe en {path}; tiene {total} líneas."
 NOT_AN_ITEM_MESSAGE = "La línea {line} no es un ítem con casilla (\"- [ ] texto\")."
-INVALID_JOB_ID_MESSAGE = "El valor de --id no es válido: no puede estar vacío ni tener espacios o caracteres de control."
 LINE_REQUIRED_MESSAGE = "Para pasar a {status} hay que indicar --line."
 NOT_THIS_JOB_MESSAGE = "La línea {line} no pertenece al trabajo {job_id}: su texto no termina en \"— {job_id}\". No se modificó nada."
 NO_JOB_ITEM_MESSAGE = "En {path} no hay ningún ítem [~] que termine en \"— {job_id}\". No se modificó nada."
@@ -104,17 +102,6 @@ def match_item(raw_line: str) -> Optional["re.Match[str]"]:
 def has_job_suffix(item: "re.Match[str]", job_id: str) -> bool:
     """Return whether the text of ``item`` ends with the id suffix of ``job_id``."""
     return item.group("text").endswith(ID_SUFFIX_TEMPLATE.format(job_id=job_id))
-
-
-def check_job_id(job_id: str) -> str:
-    """Return ``job_id`` when it is non-empty and free of whitespace and control characters.
-
-    Raises:
-        BoardError: If the id could break the structure of the backlog line.
-    """
-    if not JOB_ID_PATTERN.fullmatch(job_id):
-        raise BoardError(INVALID_JOB_ID_MESSAGE)
-    return job_id
 
 
 def find_job_line(lines: List[str], job_id: str, path: str) -> int:
@@ -189,7 +176,7 @@ def mark_item(root: str, args: argparse.Namespace) -> int:
             allow the transition or that does not belong to the job, or when no single line
             matches the id.
     """
-    job_id = check_job_id(args.id)
+    job_id = board.check_job_id(args.id)
     status = board.choice(args.status, tuple(MARK_TRANSITIONS), board.INVALID_STATUS_MESSAGE)
     path = backlog_file_path(root)
     lines = read_backlog(path).split(LINE_SEPARATOR)
