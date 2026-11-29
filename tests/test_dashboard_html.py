@@ -167,11 +167,47 @@ def test_render_board_restores_keyboard_focus_after_redrawing():
 
 
 def test_render_failure_shows_its_own_notice_and_keeps_polling():
-    body = function_body(read_dashboard(), "poll")
+    text = read_dashboard()
+    body = function_body(text, "paintBoard")
 
     assert body != ""
     assert "TEXT_NOTICE_RENDER_FAILED" in body
-    assert body.index("renderBoard(parsed)") < body.index("TEXT_NOTICE_RENDER_FAILED")
-    assert body.index("TEXT_NOTICE_RENDER_FAILED") < body.rindex("TEXT_STATUS_RETRYING")
-    assert body.index("TEXT_NOTICE_RENDER_FAILED") < body.index("finally")
-    assert re.search(r'const TEXT_NOTICE_RENDER_FAILED = "[^"]+";', read_dashboard()) is not None
+    assert body.index("try") < body.index("renderBoard(") < body.index("catch")
+    assert body.index("catch") < body.index("TEXT_NOTICE_RENDER_FAILED")
+    assert re.search(r'const TEXT_NOTICE_RENDER_FAILED = "[^"]+";', text) is not None
+    assert "paintBoard(" in function_body(text, "poll")
+
+
+def test_poll_remembers_the_content_only_after_painting_it():
+    body = function_body(read_dashboard(), "poll")
+
+    assert body != ""
+    assert "renderBoard(" not in body
+    assert body.index("paintBoard(") < body.index("lastSignature = text")
+    assert body.index("lastSignature = text") < body.index("finally")
+
+
+def test_select_job_paints_with_the_same_protection_as_poll():
+    body = function_body(read_dashboard(), "selectJob")
+
+    assert body != ""
+    assert "paintBoard(" in body
+    assert "renderBoard(" not in body
+
+
+def test_every_declared_constant_is_used():
+    text = read_dashboard()
+    names = re.findall(r"^const ([A-Z][A-Z_]+) =", text, re.MULTILINE)
+
+    unused = [name for name in names if len(re.findall(rf"\b{name}\b", text)) < 2]
+
+    assert names != []
+    assert unused == []
+
+
+def test_phase_order_uses_the_phase_constants():
+    text = read_dashboard()
+    declaration = re.search(r"const PHASE_ORDER = \[(.*?)\];", text, re.DOTALL)
+
+    assert declaration is not None
+    assert '"' not in declaration.group(1)
