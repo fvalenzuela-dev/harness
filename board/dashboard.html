@@ -101,20 +101,24 @@ const MINUTE_SECONDS = 60;
 const HOUR_MINUTES = 60;
 const DAY_HOURS = 24;
 
+const LABEL_IMPLEMENTING = "En implementación";
+const LABEL_REVIEWING = "En revisión";
+const LABEL_WAITING_HUMAN = "Espera a una persona";
+
 const PHASE_LABELS = {
   "planning": "En planificación",
-  "implementing": "En implementación",
-  "reviewing": "En revisión",
-  "waiting_human": "Espera a una persona",
+  "implementing": LABEL_IMPLEMENTING,
+  "reviewing": LABEL_REVIEWING,
+  "waiting_human": LABEL_WAITING_HUMAN,
   "done": "Terminados",
   "stopped": "Detenidos"
 };
 const STATUS_LABELS = {
   "pending": "Pendiente",
-  "implementing": "En implementación",
-  "reviewing": "En revisión",
+  "implementing": LABEL_IMPLEMENTING,
+  "reviewing": LABEL_REVIEWING,
   "returned": "Devuelta",
-  "waiting_human": "Espera a una persona",
+  "waiting_human": LABEL_WAITING_HUMAN,
   "approved": "Aprobada"
 };
 const PATH_LABELS = {
@@ -139,12 +143,14 @@ const VERDICT_CLASSES = {
 };
 
 const TEXT_STATUS_ONLINE = "Actualizado a las {time}";
-const TEXT_STATUS_RETRYING = "Sin conexión con el tablero; se reintenta cada 3 segundos.";
+const TEXT_STATUS_STALE = "Datos de la última lectura válida, a las {time}";
+const TEXT_STATUS_RETRYING_TEMPLATE = "Sin conexión con el tablero; se reintenta cada {seconds} segundos.";
+const TEXT_STATUS_RETRYING = fill(TEXT_STATUS_RETRYING_TEMPLATE, { seconds: POLL_INTERVAL_MS / SECOND_MS });
 const TEXT_NOTICE_MISSING = "No se encontró el archivo board.json. Aún no hay trabajos registrados o el tablero no se abrió desde la carpeta .harness; se sigue consultando.";
 const TEXT_NOTICE_INVALID = "El archivo board.json no tiene un formato válido; se sigue consultando.";
 const TEXT_EMPTY_COLUMN = "Sin trabajos";
 const TEXT_NO_JOBS = "Todavía no hay trabajos registrados.";
-const TEXT_PAUSE_TITLE = "Espera a una persona";
+const TEXT_PAUSE_TITLE = LABEL_WAITING_HUMAN;
 const TEXT_PAUSE_SINCE = "desde {since}";
 const TEXT_PENDING_REVIEWER = "{reviewer}: pendiente";
 const TEXT_VERDICT_CHIP = "{reviewer}{stage}: {result} ({confidence} %)";
@@ -161,6 +167,7 @@ const TEXT_NOTES_HEADING = "Nota de una persona";
 const TEXT_STAGES_HEADING = "Etapas";
 const TEXT_STAGE_LINE = "Etapa {number}: {name} — {status}";
 const TEXT_APPROVED_BY_HUMAN = " (aprobada por una persona)";
+const TEXT_DATE_WITH_AGO = "{date} ({ago})";
 const TEXT_UNKNOWN_DATE = "fecha desconocida";
 const TEXT_AGO_NOW = "hace un momento";
 const TEXT_AGO_MINUTES = "hace {n} min";
@@ -174,6 +181,7 @@ const noticeElement = document.getElementById("notice");
 const statusElement = document.getElementById("status");
 
 let lastSignature = null;
+let lastValidTime = null;
 let selectedJobId = null;
 let currentBoard = null;
 let detailRequestId = 0;
@@ -218,7 +226,7 @@ function describeSince(isoDate) {
   } else if (minutes > 0) {
     ago = fill(TEXT_AGO_MINUTES, { n: minutes });
   }
-  return full + " (" + ago + ")";
+  return fill(TEXT_DATE_WITH_AGO, { date: full, ago });
 }
 
 /** Builds the chips of one reviewer: pending until its verdicts arrive. */
@@ -243,6 +251,7 @@ function reviewerChips(reviewer, verdicts) {
 function buildCard(job) {
   const card = el("button", "card");
   card.type = "button";
+  card.dataset.jobId = job.id;
   card.setAttribute("aria-pressed", String(job.id === selectedJobId));
   if (job.pause) {
     card.classList.add("waiting");
@@ -294,6 +303,8 @@ function buildCard(job) {
 
 /** Draws every phase column with the jobs it holds. */
 function renderBoard(board) {
+  const active = document.activeElement;
+  const focusedJobId = active && active.classList.contains("card") ? active.dataset.jobId : null;
   columnsElement.replaceChildren();
   const jobs = Array.isArray(board.jobs) ? board.jobs : [];
   if (jobs.length === 0) {
@@ -311,6 +322,27 @@ function renderBoard(board) {
     phaseJobs.forEach((job) => column.appendChild(buildCard(job)));
     columnsElement.appendChild(column);
   });
+  if (focusedJobId !== null && focusedJobId !== undefined) {
+    const cards = Array.from(columnsElement.querySelectorAll(".card"));
+    const restored = cards.find((card) => card.dataset.jobId === focusedJobId);
+    if (restored) {
+      restored.focus();
+    }
+  }
+}
+
+/** Tells whether a file path stays on this origin and under the board folder. */
+function isSafePath(path) {
+  if (typeof path !== "string" || path.split("/").includes("..")) {
+    return false;
+  }
+  try {
+    const url = new URL(path, location.href);
+    const base = new URL(".", location.href);
+    return url.origin === location.origin && url.pathname.startsWith(base.pathname);
+  } catch (invalid) {
+    return false;
+  }
 }
 
 /** Lists the files of a job: verdicts of the current round and notes. */
@@ -318,13 +350,13 @@ function jobFiles(job) {
   const files = [];
   const verdicts = job.review && Array.isArray(job.review.verdicts) ? job.review.verdicts : [];
   verdicts.forEach((verdict) => {
-    if (verdict.file) {
+    if (isSafePath(verdict.file)) {
       files.push({ path: verdict.file, heading: verdict.file });
     }
   });
   (Array.isArray(job.notes) ? job.notes : []).forEach((note) => {
     const path = typeof note === "string" ? note : note && note.file;
-    if (path) {
+    if (isSafePath(path)) {
       files.push({ path, heading: TEXT_NOTES_HEADING + ": " + path });
     }
   });
@@ -399,7 +431,7 @@ function setNotice(text) {
   noticeElement.textContent = text || "";
 }
 
-/** Fetches board.json once and redraws only when its content changed. */
+/** Fetches board.json, redraws only when its content changed and schedules the next poll once done. */
 async function poll() {
   try {
     const response = await fetch(BOARD_URL, FETCH_OPTIONS);
@@ -417,10 +449,14 @@ async function poll() {
     }
     if (!parsed || !Array.isArray(parsed.jobs)) {
       setNotice(TEXT_NOTICE_INVALID);
+      if (lastValidTime !== null) {
+        statusElement.textContent = fill(TEXT_STATUS_STALE, { time: lastValidTime });
+      }
       return;
     }
     setNotice("");
-    statusElement.textContent = fill(TEXT_STATUS_ONLINE, { time: new Date().toLocaleTimeString("es") });
+    lastValidTime = new Date().toLocaleTimeString("es");
+    statusElement.textContent = fill(TEXT_STATUS_ONLINE, { time: lastValidTime });
     if (text !== lastSignature) {
       lastSignature = text;
       currentBoard = parsed;
@@ -431,11 +467,12 @@ async function poll() {
     }
   } catch (failure) {
     statusElement.textContent = TEXT_STATUS_RETRYING;
+  } finally {
+    setTimeout(poll, POLL_INTERVAL_MS);
   }
 }
 
 poll();
-setInterval(poll, POLL_INTERVAL_MS);
 </script>
 </body>
 </html>
