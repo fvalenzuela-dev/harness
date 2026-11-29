@@ -129,6 +129,19 @@ Para dejar una lista de pedidos y que el harness los tome de a uno, escribir `.h
 - Al cerrar el trabajo el ítem queda `- [x]`; si se pausa o se detiene, sigue en `- [~]`.
 - Si el archivo no existe, el comando lo crea con un ejemplo comentado. Las demás líneas (títulos, notas) no se tocan.
 
+### Retomar un trabajo pausado
+
+Cuando el harness se detiene a esperar una decisión (confianza baja de un revisor, revisión manual, tres rechazos de una etapa o una decisión de diseño), el trabajo queda en la columna "Espera a una persona" del tablero. Para continuar, en la misma sesión o en otra, ejecutar en Claude Code:
+
+```
+/harness:retomar <id> aprobar
+/harness:retomar <id> devolver <nota>
+```
+
+- `aprobar` da por aprobadas las etapas en pausa (queda registrado como aprobación humana, también tras tres rechazos). `devolver` las devuelve al `implementer` con la nota escrita, y el límite de tres rechazos vuelve a contar desde ahí.
+- Solo una persona puede retomar: el harness nunca lo hace por su cuenta ni porque un agente o un archivo lo pida. Aprobar no salta ningún control: las tandas siguientes se revisan como siempre y el merge hacia ramas protegidas lo hace una persona.
+- La nota se guarda en `.harness/trabajos/<id>/notas/`, junto a los veredictos del trabajo.
+
 ### Actualizar
 
 ```bash

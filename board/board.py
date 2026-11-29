@@ -43,6 +43,10 @@ SECOND_STAGE_FIELD = 1
 THIRD_STAGE_FIELD = 2
 JOBS_DIR_NAME = "trabajos"
 VERDICTS_DIR_NAME = "veredictos"
+NOTES_DIR_NAME = "notas"
+NOTE_NAME_TEMPLATE = "nota-{stamp}.md"
+NOTE_STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+PATH_SEPARATOR = "/"
 BATCH_VERDICT_NAME = "t{batch}-i{iteration}-{reviewer}.md"
 DIRECT_VERDICT_NAME = "directo-i{iteration}-{reviewer}.md"
 REVIEWER_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -104,6 +108,13 @@ COMMAND_VERDICT_PATH = "verdict-path"
 COMMAND_VERDICT = "verdict"
 COMMAND_PAUSE = "pause"
 COMMAND_DASHBOARD = "dashboard"
+COMMAND_NOTE_PATH = "note-path"
+COMMAND_RESUME = "resume"
+
+DECISION_APPROVE = "approve"
+DECISION_RETURN = "return"
+DECISIONS = (DECISION_APPROVE, DECISION_RETURN)
+APPROVER_HUMAN = "human"
 
 VERDICT_APPROVED = "APROBADA"
 VERDICT_REJECTED = "RECHAZADA"
@@ -128,6 +139,14 @@ INVALID_REVIEWER_NAME_MESSAGE = (
 INVALID_JOB_ID_MESSAGE = (
     "El valor de --id no es válido: no puede estar vacío, ser \".\" o \"..\", ni tener espacios, "
     "separadores de ruta o caracteres de control."
+)
+INVALID_DECISION_MESSAGE = "La decisión '{value}' no es válida; use uno de: {allowed}."
+NOT_PAUSED_MESSAGE = "El trabajo '{job_id}' no está pausado; no hay nada que retomar."
+NOTE_REQUIRED_MESSAGE = "Para devolver hay que indicar --note-file con el archivo de la nota de la persona."
+NOTE_NOT_ALLOWED_MESSAGE = "--note-file solo se usa con --decision return."
+MISSING_NOTE_FILE_MESSAGE = (
+    "No existe el archivo de nota '{file}' dentro de {folder}; guárdelo en la ruta que imprime note-path "
+    "antes de retomar."
 )
 INVALID_CONFIDENCE_MESSAGE = "La confianza '{value}' no es válida; use un número entre 0 y 1."
 NO_REVIEW_MESSAGE = "El trabajo '{job_id}' no tiene una ronda de revisión; use review-start primero."
@@ -170,9 +189,14 @@ class BoardArgumentParser(argparse.ArgumentParser):
         raise BoardError(USAGE_ERROR_MESSAGE.format(detail=message))
 
 
+def current_time() -> datetime:
+    """Return the current time in UTC; the only clock of this module, so tests can replace it."""
+    return datetime.now(timezone.utc)
+
+
 def now_iso() -> str:
     """Return the current UTC time as an ISO 8601 string without fractions."""
-    return datetime.now(timezone.utc).strftime(TIMESTAMP_FORMAT)
+    return current_time().strftime(TIMESTAMP_FORMAT)
 
 
 def resolve_root(root_option: Optional[str]) -> str:
@@ -574,6 +598,18 @@ def check_reviewer_name(name: str) -> str:
     return name
 
 
+def ensure_dir(folder: str) -> None:
+    """Create ``folder`` and its parents when missing.
+
+    Raises:
+        BoardError: If the folder cannot be created.
+    """
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as error:
+        raise BoardError(WRITE_ERROR_MESSAGE.format(path=folder, detail=error))
+
+
 def verdicts_dir(root: str, job_id: str) -> str:
     """Return the folder where the verdict files of ``job_id`` are stored."""
     return os.path.join(root, HARNESS_DIR_NAME, JOBS_DIR_NAME, job_id, VERDICTS_DIR_NAME)
@@ -622,10 +658,7 @@ def verdict_path(root: str, args: argparse.Namespace) -> None:
     template = DIRECT_VERDICT_NAME if args.batch is None else BATCH_VERDICT_NAME
     name = template.format(batch=args.batch, iteration=args.iteration, reviewer=reviewer)
     folder = verdicts_dir(root, args.id)
-    try:
-        os.makedirs(folder, exist_ok=True)
-    except OSError as error:
-        raise BoardError(WRITE_ERROR_MESSAGE.format(path=folder, detail=error))
+    ensure_dir(folder)
     print(os.path.join(folder, name))
 
 
@@ -644,6 +677,24 @@ def parse_confidence(text: str) -> float:
     return value
 
 
+def relative_file_inside(base_dir: str, file_path: str) -> Optional[str]:
+    """Return ``file_path`` relative to ``base_dir`` when it is an existing file inside it.
+
+    Args:
+        base_dir: Folder the file must live in.
+        file_path: Absolute path, or path already joined to a folder.
+
+    Returns:
+        The path relative to ``base_dir`` with ``/`` separators, or ``None`` when the file
+        does not exist or lies outside ``base_dir``.
+    """
+    relative = os.path.relpath(file_path, base_dir)
+    outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
+    if outside or not os.path.isfile(os.path.join(base_dir, relative)):
+        return None
+    return relative.replace(os.sep, PATH_SEPARATOR)
+
+
 def relative_verdict_file(root: str, file_option: str) -> str:
     """Return ``file_option`` relative to ``.harness/``, checking that the file exists inside it.
 
@@ -655,11 +706,10 @@ def relative_verdict_file(root: str, file_option: str) -> str:
         BoardError: If the file does not exist or lies outside ``.harness/``.
     """
     harness_dir = os.path.join(root, HARNESS_DIR_NAME)
-    relative = os.path.relpath(os.path.join(harness_dir, file_option), harness_dir)
-    outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
-    if outside or not os.path.isfile(os.path.join(harness_dir, relative)):
+    relative = relative_file_inside(harness_dir, os.path.join(harness_dir, file_option))
+    if relative is None:
         raise BoardError(MISSING_VERDICT_FILE_MESSAGE.format(file=file_option, folder=harness_dir))
-    return relative.replace(os.sep, "/")
+    return relative
 
 
 def record_verdict(root: str, args: argparse.Namespace) -> None:
@@ -723,6 +773,92 @@ def pause_job(root: str, args: argparse.Namespace) -> None:
     for stage in stages:
         stage["status"] = STATUS_WAITING_HUMAN
     job["pause"] = {"reason": reason, "stages": list(args.stage), "since": now_iso(), "detail": args.detail}
+    touch_job(job)
+    save_board(root, board)
+
+
+def notes_dir(root: str, job_id: str) -> str:
+    """Return the folder where the notes of a person for ``job_id`` are stored."""
+    return os.path.join(root, HARNESS_DIR_NAME, JOBS_DIR_NAME, job_id, NOTES_DIR_NAME)
+
+
+def note_path(root: str, args: argparse.Namespace) -> None:
+    """Print the absolute path where a person's note must be written, creating its folder.
+
+    The name carries the UTC time, so successive notes never overwrite each other.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``note-path``.
+
+    Raises:
+        BoardError: On an unknown job, an unreadable board or a folder that cannot be created.
+    """
+    job = find_job(load_board(root), args.id, root)
+    folder = notes_dir(root, job["id"])
+    ensure_dir(folder)
+    name = NOTE_NAME_TEMPLATE.format(stamp=current_time().strftime(NOTE_STAMP_FORMAT))
+    print(os.path.join(folder, name))
+
+
+def relative_note_file(root: str, job_id: str, file_option: str) -> str:
+    """Return the note file relative to ``.harness/``, checking it exists in the notes folder of the job.
+
+    Args:
+        root: Project root.
+        job_id: Identifier of the job that owns the note.
+        file_option: Absolute path (as printed by ``note-path``) or path relative to ``.harness/``.
+
+    Raises:
+        BoardError: If the file does not exist or lies outside the notes folder of the job.
+    """
+    folder = notes_dir(root, job_id)
+    file_path = os.path.join(root, HARNESS_DIR_NAME, file_option)
+    relative = relative_file_inside(folder, file_path)
+    if relative is None:
+        raise BoardError(MISSING_NOTE_FILE_MESSAGE.format(file=file_option, folder=folder))
+    return PATH_SEPARATOR.join((JOBS_DIR_NAME, job_id, NOTES_DIR_NAME, relative))
+
+
+def resume_job(root: str, args: argparse.Namespace) -> None:
+    """Clear the pause of a job with the decision of a person.
+
+    ``approve`` leaves the paused stages approved by a human. ``return`` leaves them
+    returned without counting a rejection, restarts the limit of rejections from their
+    current count and records the note. Only the stages listed in the pause change.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``resume``.
+
+    Raises:
+        BoardError: On an invalid decision, an unknown or unpaused job, a missing note when
+            returning or a note given when approving, a note file that is not in the notes
+            folder of the job, a stage of the pause that no longer exists or an unreadable board.
+    """
+    decision = choice(args.decision, DECISIONS, INVALID_DECISION_MESSAGE)
+    board = load_board(root)
+    job = find_job(board, args.id, root)
+    if not job["pause"]:
+        raise BoardError(NOT_PAUSED_MESSAGE.format(job_id=args.id))
+    note = None
+    if decision == DECISION_RETURN:
+        if args.note_file is None:
+            raise BoardError(NOTE_REQUIRED_MESSAGE)
+        note = relative_note_file(root, job["id"], args.note_file)
+    elif args.note_file is not None:
+        raise BoardError(NOTE_NOT_ALLOWED_MESSAGE)
+    stages = [find_stage(job, number) for number in job["pause"]["stages"]]
+    for stage in stages:
+        if decision == DECISION_APPROVE:
+            stage["status"] = STATUS_APPROVED
+            stage["approved_by"] = APPROVER_HUMAN
+        else:
+            stage["status"] = STATUS_RETURNED
+            stage["rejection_base"] = stage["rejections"]
+    if note is not None:
+        job["notes"].append(note)
+    job["pause"] = None
     touch_job(job)
     save_board(root, board)
 
@@ -814,6 +950,14 @@ def build_parser() -> argparse.ArgumentParser:
     pause.add_argument("--detail", required=True)
     pause.add_argument("--stage", type=int, action="append", default=[])
 
+    note = subparsers.add_parser(COMMAND_NOTE_PATH, help="Imprime la ruta donde guardar la nota de una persona.")
+    note.add_argument("--id", required=True)
+
+    resume = subparsers.add_parser(COMMAND_RESUME, help="Retoma un trabajo pausado con la decisión de una persona.")
+    resume.add_argument("--id", required=True)
+    resume.add_argument("--decision", required=True)
+    resume.add_argument("--note-file", default=None)
+
     dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
     dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
@@ -827,6 +971,8 @@ HANDLERS = {
     COMMAND_VERDICT_PATH: verdict_path,
     COMMAND_VERDICT: record_verdict,
     COMMAND_PAUSE: pause_job,
+    COMMAND_NOTE_PATH: note_path,
+    COMMAND_RESUME: resume_job,
     COMMAND_DASHBOARD: publish_dashboard,
 }
 
