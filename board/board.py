@@ -6,7 +6,7 @@ validates every value, derives the phase of each job and writes the file
 atomically (temporary file in the same folder plus ``os.replace``), so a reader
 such as the dashboard never sees a half-written JSON. Any error exits with code
 2, prints a Spanish message to ``stderr`` and leaves ``board.json`` untouched.
-The first write adds ``.harness/`` to ``.git/info/exclude`` (never to
+The first write adds ``.harness/`` to the git ``info/exclude`` file (never to
 ``.gitignore``) so the folder stays local.
 """
 
@@ -29,6 +29,7 @@ BOARD_FILE_MODE = 0o644
 GIT_DIR_NAME = ".git"
 GIT_INFO_DIR_NAME = "info"
 GIT_EXCLUDE_FILE_NAME = "exclude"
+GIT_EXCLUDE_GIT_PATH = GIT_INFO_DIR_NAME + "/" + GIT_EXCLUDE_FILE_NAME
 EXCLUDE_ENTRY = HARNESS_DIR_NAME + "/"
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 STAGE_SEPARATOR = "|"
@@ -81,6 +82,7 @@ INVALID_RESULT_MESSAGE = "El resultado '{value}' no es válido; use uno de: {all
 INVALID_STAGE_MESSAGE = (
     "La etapa '{value}' no es válida; use el formato \"número|nombre|tanda\" con números enteros."
 )
+DUPLICATE_STAGE_MESSAGE = "Hay números de etapa repetidos en --stage; cada etapa debe tener un número distinto."
 UNKNOWN_JOB_MESSAGE = "No existe el trabajo '{job_id}' en {path}."
 UNKNOWN_STAGE_MESSAGE = "El trabajo '{job_id}' no tiene la etapa {number}."
 UNREADABLE_BOARD_MESSAGE = (
@@ -171,18 +173,47 @@ def load_board(root: str) -> Board:
     return board
 
 
+def git_exclude_path(root: str) -> Optional[str]:
+    """Return the path of the git ``info/exclude`` file that applies to ``root``.
+
+    Asks git first, so worktrees and submodules (where ``.git`` is a file) resolve
+    to the shared ``info/exclude``; falls back to ``<root>/.git/info/exclude`` when
+    git is unavailable and ``.git`` is a folder.
+
+    Args:
+        root: Project root.
+
+    Returns:
+        The path, or ``None`` when ``root`` is not a git checkout.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", root, "rev-parse", "--git-path", GIT_EXCLUDE_GIT_PATH],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        completed = None
+    reported = completed.stdout.strip() if completed else ""
+    if reported:
+        return os.path.join(root, reported)
+    git_dir = os.path.join(root, GIT_DIR_NAME)
+    if os.path.isdir(git_dir):
+        return os.path.join(git_dir, GIT_INFO_DIR_NAME, GIT_EXCLUDE_FILE_NAME)
+    return None
+
+
 def ensure_git_exclude(root: str) -> None:
-    """Add ``.harness/`` to ``.git/info/exclude`` once, when ``root`` is a git checkout.
+    """Add ``.harness/`` to the git ``info/exclude`` file once, when ``root`` is a git checkout.
 
     Args:
         root: Project root.
     """
-    git_dir = os.path.join(root, GIT_DIR_NAME)
-    if not os.path.isdir(git_dir):
+    exclude_path = git_exclude_path(root)
+    if exclude_path is None:
         return
-    info_dir = os.path.join(git_dir, GIT_INFO_DIR_NAME)
-    os.makedirs(info_dir, exist_ok=True)
-    exclude_path = os.path.join(info_dir, GIT_EXCLUDE_FILE_NAME)
+    os.makedirs(os.path.dirname(exclude_path), exist_ok=True)
     content = ""
     if os.path.exists(exclude_path):
         with open(exclude_path, "r", encoding="utf-8") as exclude_file:
@@ -215,9 +246,9 @@ def save_board(root: str, board: Board) -> None:
             json.dump(board, temp_file, ensure_ascii=False, indent=2)
             temp_file.write("\n")
         os.chmod(temp_path, BOARD_FILE_MODE)
+        ensure_git_exclude(root)
         os.replace(temp_path, path)
         temp_path = None
-        ensure_git_exclude(root)
     except OSError as error:
         raise BoardError(WRITE_ERROR_MESSAGE.format(path=path, detail=error))
     finally:
@@ -318,10 +349,13 @@ def job_start(root: str, args: argparse.Namespace) -> None:
         args: Parsed options of ``job-start``.
 
     Raises:
-        BoardError: On invalid options or an unreadable board.
+        BoardError: On invalid options, repeated stage numbers or an unreadable board.
     """
     job_path = choice(args.path, JOB_PATHS, INVALID_PATH_MESSAGE)
     stages = [parse_stage(spec) for spec in args.stage]
+    numbers = [stage["number"] for stage in stages]
+    if len(set(numbers)) != len(numbers):
+        raise BoardError(DUPLICATE_STAGE_MESSAGE)
     board = load_board(root)
     existing = [job for job in board["jobs"] if job.get("id") == args.id]
     if existing:
