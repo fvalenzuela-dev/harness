@@ -185,7 +185,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 - Documentación al día: `AGENTS.md` tiene la sección "Estado de trabajos (`board.json`)" con D1 y el esquema de trabajos y etapas; `README.md` lista `board/` y el comando de cobertura con `--cov=board`.
 
 ### Etapa 2 — `board.py`: rondas de revisión, veredictos y pausas
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 2
 
 **Qué vamos a hacer:** completamos el script con lo que hace falta para la revisión: `review-start`, `verdict-path`, `verdict` y `pause` (D2, D4, D5). `verdict-path` es el único lugar que arma el nombre `t<T>-i<k>-<revisor>.md` (o `directo-i<k>-<revisor>.md`), así el orquestador no lo repite (`R-10`).
@@ -226,7 +226,7 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 - Documentación al día: la sección de `AGENTS.md` describe `review`, `verdicts` y `pause`.
 
 ### Etapa 3 — El orquestador guarda veredictos y mantiene `board.json`
-**Estado:** ⬜ Pendiente
+**Estado:** ✅ Aprobada
 **Tanda:** 2
 
 **Qué vamos a hacer:** enseñamos al orquestador a usar `board.py` en los mismos momentos en que hoy marca el plan, y a guardar cada respuesta de revisor como archivo (D2, D5, D8). Sin cambiar la combinación de veredictos ni a los revisores.
@@ -479,3 +479,5 @@ python3 <plugin>/board/board.py [--root <proyecto>] <subcomando>
 - Reporte de telemetría: `<dir>/harness/20261129_fabrica-visual.md`.
 - Decisiones P1 y P2 resueltas por el usuario (2026-11-29); SHA base de la tanda 1: `9ce2ec1`.
 - Tanda 1 (etapa 1) aprobada. SHA base `9ce2ec1`. E1: reviewer 0.90, test-reviewer 0.95, 1 rechazo (`.harness/` no quedaba ignorada en worktrees). Cobertura global: 78 % (base 70 %). Tiempos y tokens en el reporte. Menores anotados: [menor] E1 `board.py:115`: el detalle de los errores de `argparse` sale en inglés y no tiene prueba. [menor] E1: `load_board` solo valida que `jobs` sea lista; un trabajo con estructura incompleta termina en `KeyError` (código 1). [menor] E1 · PY-03: `find_job` no documenta `Raises:`. [menor] E1 · T-06: la prueba del worktree no aísla `commit.gpgsign` ni la configuración global de git. [menor] E1 · T-02: `approved_by` y `rejection_base` solo se comprueban en su valor inicial (lo cubre la etapa 2 si los modifica). [menor] E1: rutas de `OSError` al escribir sin prueba. [menor] E1: `git_exclude_path` hereda `GIT_DIR` del entorno. [menor] fuera de alcance: carpeta vacía `nonexistent/` en la raíz del repo.
+- SHA base de la tanda 2: `24257cd`.
+- Tanda 2 (etapas 2 y 3) aprobada. SHA base `24257cd`. E2: reviewer 0.88, test-reviewer 0.92, 0 rechazos. E3: reviewer 0.85, 0 rechazos. Incluye los menores de la etapa 1 (commits `b06eb38`, `358db25`). Cobertura global: 83,3 % de líneas y 73,0 % de ramas (la referencia anterior, 78 %, era el total combinado de coverage.py). Tiempos y tokens en el reporte. Menores anotados: [menor] E2 · T-04: faltan pruebas de `review-start` con revisor inválido o trabajo inexistente y de `verdict` con trabajo inexistente. [menor] E2 · T-01: `board.py:557-558` (`OSError` al crear la carpeta de veredictos) sin prueba. [menor] E2 · R-10: helpers de prueba duplicados entre `test_board_reviews.py` y `test_board_jobs.py`; moverlos a `tests/conftest.py`. [menor] E2 · PY-03: docstrings parciales en `check_reviewer_name`, `parse_confidence` y `find_stage`. [menor] E2: `review-start --stage N` sin `--batch` descarta las etapas sin aviso, y `--batch` sin `--stage` deja `stages` vacío. [menor] E2: `verdict --file` acepta cualquier archivo dentro de `.harness/`. [menor] E1: `--id` no se valida con un patrón; un `id` con `../` sacaría la carpeta de veredictos de `.harness/` (validar en `job_start`). [menor] E3: `agents/orchestrator.md:116` queda como continuación del último sub-ítem del paso 5; separar con líneas en blanco. [menor] E3: aclarar en `agents/orchestrator.md:157-163` qué es `--iteration`, que en el camino directo `verdict-path` va sin `--batch` y que `pause` lleva `--stage`. [menor] E3/plan: tras `pause` no hay forma de quitar la pausa hasta `resume` (etapa 7); si la persona responde en el chat, `phase` queda en `waiting_human` hasta el `close`: tenerlo presente en la etapa 7.
