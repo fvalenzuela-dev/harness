@@ -184,7 +184,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 | 🔵 Refactor (opcional) | `refactor(<TICKET>-E<N>): 🔵 <descripción>` | Sin cambio de comportamiento; la suite sigue verde |
 | Excepción (sin código) | `docs(<TICKET>-E<N>): <descripción>` o `chore(<TICKET>-E<N>): <descripción>` | Documentación o configuración |
 | Camino directo (sin plan) | Mismos mensajes, con el ámbito `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …` | Igual que en las filas anteriores |
-| Corrección tras rechazo | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
+| Corrección tras rechazo o devolución de una persona | Igual, con la descripción empezando por `revisión <k>:` | Nuevos commits encima (ver Casos especiales), sin reescribir historia |
 
 - Refactor: puede ir dentro del commit verde o en un tercer commit, siempre con la suite verde.
 - Está **prohibido** `--amend`, `rebase` y `push --force` sobre estos commits: borrarían la prueba de que hubo rojo.
@@ -193,7 +193,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
 
 ### Casos especiales
 
-- **Correcciones tras un rechazo:** la descripción de **toda** corrección, también la de forma, empieza por `revisión <k>:`. Nunca se reescribe la historia.
+- **Correcciones tras un rechazo o una devolución de una persona:** `<k>` es el número de ronda de corrección de la etapa, que fija el orquestador (no confundir con el `i<k>` de los archivos de veredicto); la descripción de **toda** corrección, también la de forma, empieza por `revisión <k>:`. Nunca se reescribe la historia.
   - Bug: primero un commit rojo con la prueba y luego el verde.
   - Prueba faltante sobre comportamiento que **ya funciona** (cobertura, bordes): un commit `test(<TICKET>-E<N>): revisión <k>: <descripción>` **sin** 🔴, porque no puede haber rojo. El `implementer` la justifica como prueba de caracterización y el `test-reviewer` comprueba que pasa y, si puede, que falla al mutar la línea que cubre.
   - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.

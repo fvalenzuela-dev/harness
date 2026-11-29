@@ -86,7 +86,7 @@ Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills
 3. Los revisores reciben el SHA base de la tanda y la lista de etapas, y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD de cada etapa con código y corre la suite completa una sola vez, en `HEAD` y con cobertura (`T-12`).
 4. Cuando todas las etapas de la tanda se aprueban, el orquestador escribe la sección de la tanda en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y hace **un commit de aprobación por tanda**, solo del plan: `docs(<TICKET>): plan — etapa N aprobada` (tanda de 1), `docs(<TICKET>): plan — etapas N y M aprobadas` (de 2) o `docs(<TICKET>): plan — etapas N a M aprobadas` (de 3); ese SHA es la base de la tanda siguiente.
 
-Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:`. Detalle y casos especiales en `T-12`. En el [camino directo](#camino-directo) (sin plan) el ámbito es `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …`, `refactor(<id>): 🔵 …`.
+Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo o una devolución de una persona empiezan por `revisión <k>:` (`<k>` es el número de ronda de corrección de la etapa, que fija el orquestador; no es el `i<k>` de los archivos de veredicto). Detalle y casos especiales en `T-12`. En el [camino directo](#camino-directo) (sin plan) el ámbito es `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …`, `refactor(<id>): 🔵 …`.
 
 ## Documentación viva
 
