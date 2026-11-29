@@ -92,6 +92,26 @@ Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): �
 
 Todo cambio documentable actualiza `README.md` y `AGENTS.md` en la misma etapa, según la regla `R-09` de [`coding-standards`](./skills/coding-standards/SKILL.md). `AGENTS.md` es la fuente única de instrucciones para agentes de IA; `CLAUDE.md` y `GEMINI.md`, si existen, solo lo referencian.
 
+## Estado de trabajos (`board.json`)
+
+Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harness/` (raíz del proyecto, local: `board.py` agrega `.harness/` a `.git/info/exclude` la primera vez y nunca toca `.gitignore`, así `git status` y los diffs de revisión no cambian):
+
+```
+.harness/
+├── board.json                       # estado de los trabajos
+├── backlog.md                       # cola de trabajo
+└── trabajos/<id>/
+    ├── veredictos/                  # t<T>-i<k>-<revisor>.md (directo: directo-i<k>-<revisor>.md)
+    └── notas/                       # notas de una persona al devolver
+```
+
+- **Único escritor:** el orquestador, siempre a través de [`board/board.py`](./board/board.py) (`python3 board/board.py [--root <proyecto>] <subcomando>`), nunca editando el JSON a mano. El script valida, escribe de forma atómica (temporal + `os.replace`) y ante cualquier error sale con código `2`, un mensaje en español en `stderr` y `board.json` intacto. Compatible con Python 3.9.
+- **Subcomandos hoy:** `job-start --id --title --path completo|directo --branch [--plan] [--stage "N|nombre|tanda" ...]` (sobre un `id` existente actualiza `path`, `plan` y `stages`), `stage-set --id --stage N --status <estado>` y `close --id --result approved|stopped|escalated`.
+- **Esquema (versión 1):** `schema_version`, `updated_at` y `jobs[]`; cada trabajo tiene `id`, `title`, `path`, `branch`, `plan`, `phase`, `base_sha`, `current_batch`, `created_at`, `updated_at`, `result`, `stages[]`, `review`, `pause` y `notes`. Cada etapa: `number`, `name`, `batch`, `status`, `rejections`, `rejection_base`, `approved_by`. Claves y estados en inglés.
+- **Estados de etapa:** `pending`, `implementing`, `reviewing`, `returned`, `waiting_human`, `approved` (equivalen a ⬜ 🔨 🔍 🔁 ✋ ✅ del plan). `rejections` sube solo cuando una etapa pasa de `reviewing` a `returned`.
+- **Fase del trabajo (derivada por el script, nunca escrita a mano):** `planning` (sin etapas), `implementing`, `reviewing` (alguna etapa en revisión o todas aprobadas hasta el `close`), `waiting_human` (hay `pause`), `done` (`result` = `approved`) y `stopped` (`stopped` o `escalated`).
+- **Pruebas:** `tests/test_board_jobs.py`.
+
 ## Reglas de seguridad (obligatorias, aplicadas por hooks)
 
 Estas reglas no dependen de que el agente "se porte bien": las hace cumplir el harness con hooks `PreToolUse` antes de cada herramienta. Si un agente lo intenta, la llamada se bloquea y recibe una explicación.

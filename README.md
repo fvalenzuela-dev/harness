@@ -49,6 +49,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
+├── board/                 # board.py: estado de trabajos en .harness/board.json
 ├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
@@ -150,7 +151,7 @@ Las pruebas del hook de actualización usan `pytest`; las dependencias de desarr
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest --cov=hooks/scripts --cov-branch --cov-report=xml
+.venv/bin/python -m pytest --cov=hooks/scripts --cov=statusline --cov=board --cov-branch --cov-report=xml
 .venv/bin/diff-cover coverage.xml --compare-branch=main --fail-under=80
 ```
 
