@@ -145,7 +145,7 @@ def next_item(root: str, args: argparse.Namespace) -> int:
     try:
         board.ensure_git_exclude(root)
     except OSError as error:
-        raise BoardError(board.WRITE_ERROR_MESSAGE.format(path=path, detail=error))
+        raise BoardError(board.WRITE_ERROR_MESSAGE.format(path=board.git_exclude_path(root), detail=error))
     for number, raw_line in enumerate(read_backlog(path).split(LINE_SEPARATOR), start=1):
         item = match_item(raw_line)
         if item and item.group("box") == BOX_PENDING:
