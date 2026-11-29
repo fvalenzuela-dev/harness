@@ -4,6 +4,10 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Cambiado
+- `implementer`: dos chequeos previos en el ciclo TDD. Antes del commit 🔴, sintaxis o compilación, linter y formato en modo verificación sobre las pruebas nuevas, sin corregir el error que nombra el símbolo que la etapa va a crear (rojo válido de `T-12`; no reemplaza la verificación de la razón del fallo); antes del 🟢, buscar constantes, literales, tokens o lógica equivalentes y reutilizarlos, y mover las constantes asociadas al mover lógica (`R-07`, `R-10`). Aplican también a las correcciones tras un rechazo y al camino directo. No cambia contratos.
+- Telemetría (`self-evaluation`): antes de escribir cualquier `segundos` se comprueba que inicio y fin son números y que la diferencia es mayor que 0 y menor que 86 400 s (si no, `no medido` / `null` y fricción), y los valores `no medido` / `null` pendientes del aviso de una delegación se anotan en una lista de pendientes que se repasa en puntos de control obligatorios (aprobar la tanda siguiente, antes de la retrospectiva, 3 rechazos y cierre del cambio directo). No cambia el esquema de `eventos.jsonl`.
+
 ## [0.10.0] - 2026-11-20
 
 ### Agregado
