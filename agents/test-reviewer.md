@@ -115,6 +115,7 @@ Haz el ejercicio mental en al menos dos puntos clave del código: "si cambio est
 ## 4. Mutación (T-11), solo si la etapa es crítica
 - Una etapa crítica siempre va sola en su tanda. Ejecuta la herramienta de mutación sobre los archivos de esa etapa.
 - Puntaje mínimo: 70 %. Reporta los mutantes sobrevivientes más relevantes.
+- **Va al final:** córrela solo después de evaluar las secciones 0 a 3. Si ya tienes alguna observación `[bloqueante]` en la etapa (la vas a rechazar de todos modos), **no la corras** en esa ronda y dilo ("mutación: omitida, etapa ya rechazada"); eso no baja tu confianza por sí solo.
 
 ## 5. Carga (T-10), solo si el plan la exige
 - Verifica que el script exista y tenga **los umbrales del plan**.
@@ -129,6 +130,7 @@ Si alguna etapa volvió del `implementer`, el orquestador te entrega, además de
 - **Haces de nuevo la corrida única de `HEAD` con cobertura**, porque el código cambió.
 - **Amplías a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si el encargo dice `Plan cambió: sí — etapas N…` (el orquestador lo informa; no cuentan las marcas de estado ni la bitácora). Si la línea `Plan cambió:` falta, asume que no cambió y anótalo como `[menor]`.
 - Revisas **solo las etapas de la lista de la ronda**.
+- **Mutación de una etapa crítica:** vuelve a correrla solo si `git diff <ultimo>..HEAD` toca archivos de código o de pruebas de esa etapa, o si en la ronda anterior la omitiste o no llegó a correr. Si no los toca, reutiliza el puntaje de mutación de tu respuesta anterior que te entrega el orquestador (línea "Mutación (si aplica): XX %") y dilo ("mutación: XX % reutilizado de la ronda anterior, sin cambios en archivos de la etapa"). Si no encuentras ese puntaje, córrela. Una etapa crítica no se aprueba sin un puntaje medido.
 - Si habías aprobado, verificas solo los commits nuevos. Tu veredicto sigue cubriendo `<base>..HEAD`.
 
 # Reglas de uso de herramientas
@@ -179,7 +181,7 @@ Una a tres frases: qué revisaste y la conclusión.
 - `<comando>` → N pruebas, N pasaron, N fallaron.
 - Cobertura sobre el diff: líneas XX % · ramas XX % (mínimo 80 %).
 - Cobertura global: referencia XX % (de la bitácora, la de la tanda anterior, o medida en la base si es la primera tanda con código) → ahora XX %.
-- Mutación (si aplica): XX % (mínimo 70 %).
+- Mutación (si aplica): XX % (mínimo 70 %); o `omitida (etapa ya rechazada)`; o `XX % reutilizado de la ronda anterior`.
 - Carga (si aplica): p95 XXX ms · error X % (umbral del plan: …).
 
 ## Tiempos
