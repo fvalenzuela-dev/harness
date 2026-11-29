@@ -517,9 +517,9 @@ def job_start(root: str, args: argparse.Namespace) -> None:
         args: Parsed options of ``job-start``.
 
     Raises:
-        BoardError: On an invalid id or options, repeated stage numbers or an unreadable board.
+        BoardError: On invalid options, repeated stage numbers or an unreadable board.
     """
-    job_id = check_job_id(args.id)
+    job_id = args.id
     job_path = choice(args.path, JOB_PATHS, INVALID_PATH_MESSAGE)
     stages = [parse_stage(spec) for spec in args.stage]
     numbers = [stage["number"] for stage in stages]
@@ -601,6 +601,9 @@ def check_reviewer_name(name: str) -> str:
 def ensure_dir(folder: str) -> None:
     """Create ``folder`` and its parents when missing.
 
+    Args:
+        folder: Path of the folder to create.
+
     Raises:
         BoardError: If the folder cannot be created.
     """
@@ -680,6 +683,8 @@ def parse_confidence(text: str) -> float:
 def relative_file_inside(base_dir: str, file_path: str) -> Optional[str]:
     """Return ``file_path`` relative to ``base_dir`` when it is an existing file inside it.
 
+    Both paths are resolved first, so a symbolic link that points outside ``base_dir`` is rejected.
+
     Args:
         base_dir: Folder the file must live in.
         file_path: Absolute path, or path already joined to a folder.
@@ -688,9 +693,10 @@ def relative_file_inside(base_dir: str, file_path: str) -> Optional[str]:
         The path relative to ``base_dir`` with ``/`` separators, or ``None`` when the file
         does not exist or lies outside ``base_dir``.
     """
-    relative = os.path.relpath(file_path, base_dir)
+    real_file = os.path.realpath(file_path)
+    relative = os.path.relpath(real_file, os.path.realpath(base_dir))
     outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
-    if outside or not os.path.isfile(os.path.join(base_dir, relative)):
+    if outside or not os.path.isfile(real_file):
         return None
     return relative.replace(os.sep, PATH_SEPARATOR)
 
@@ -826,6 +832,8 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
     ``approve`` leaves the paused stages approved by a human. ``return`` leaves them
     returned without counting a rejection, restarts the limit of rejections from their
     current count and records the note. Only the stages listed in the pause change.
+    Once saved, the pause that was removed is printed as one JSON line with ``since``,
+    ``reason``, ``detail``, ``stages`` and ``decision``, because the board no longer has it.
 
     Args:
         root: Project root.
@@ -848,7 +856,8 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
         note = relative_note_file(root, job["id"], args.note_file)
     elif args.note_file is not None:
         raise BoardError(NOTE_NOT_ALLOWED_MESSAGE)
-    stages = [find_stage(job, number) for number in job["pause"]["stages"]]
+    pause = job["pause"]
+    stages = [find_stage(job, number) for number in pause["stages"]]
     for stage in stages:
         if decision == DECISION_APPROVE:
             stage["status"] = STATUS_APPROVED
@@ -861,6 +870,14 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
     job["pause"] = None
     touch_job(job)
     save_board(root, board)
+    removed = {
+        "since": pause["since"],
+        "reason": pause["reason"],
+        "detail": pause["detail"],
+        "stages": pause["stages"],
+        "decision": decision,
+    }
+    print(json.dumps(removed, ensure_ascii=False))
 
 
 def publish_dashboard(root: str, args: argparse.Namespace) -> None:
@@ -988,6 +1005,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     """
     try:
         args = build_parser().parse_args(argv)
+        if getattr(args, "id", None) is not None:
+            check_job_id(args.id)
         HANDLERS[args.command](resolve_root(args.root), args)
     except BoardError as error:
         print(error, file=sys.stderr)
