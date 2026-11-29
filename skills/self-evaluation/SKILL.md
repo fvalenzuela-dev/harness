@@ -18,7 +18,7 @@ Cada plan ejecutado por tandas deja un reporte con lo que tardó y lo que costó
 
 ## 2. Qué se mide
 
-Con `date +%s` antes y después de cada delegación, anotado en un registro **fuera del repo** (scratchpad de la sesión o `$TMPDIR`). Guarda primero el valor en una variable (`NOW=$(date +%s)`) y escríbelo desde ahí, comprobando que la línea quedó con un número: un inicio perdido deja la tanda sin total.
+Con `date +%s` antes y después de cada delegación, anotado en un registro **fuera del repo** (scratchpad de la sesión o `$TMPDIR`). Guarda primero el valor en una variable (`NOW=$(date +%s)`) y escríbelo desde ahí, comprobando que la línea quedó con un número: un inicio perdido deja la tanda sin total. El registro también lleva la **lista de pendientes**: cada valor escrito como `no medido` / `null` a la espera del aviso de una delegación se anota ahí (qué línea, qué agente, qué iteración) y se tacha al completarlo.
 
 - `architect-howard`: una vez por delegación, solo en soluciones nuevas (antes del `planner`). Si el orquestador lo vuelve a delegar (por ejemplo, con las respuestas del usuario), cada delegación es una iteración nueva (1, 2…). Va en la cabecera del reporte.
 - `planner`: una vez, al crear el plan. Va en la cabecera del reporte.
@@ -32,15 +32,17 @@ Reglas de medición:
 
 - **Revisión en paralelo:** con `date +%s` solo se mide el **tiempo de pared** de la fase. El desglose por revisor se anota solo cuando hay datos fiables (el `## Tiempos` del `test-reviewer` o los datos de la herramienta); no se inventa.
 - **Espera de usuario:** el tiempo que el plan espera a una persona (pausas por confianza baja, decisiones) se anota aparte y **no cuenta** como tiempo del harness.
+- **Control de cordura de `segundos`:** antes de escribir cualquier `segundos` (reporte o `eventos.jsonl`, incluidas `tanda_total`, `etapa_total` y `directo_total`), se comprueba que el inicio y el fin son números y que `fin - inicio` es mayor que 0 y menor que 86 400 s (un día). Si el inicio falta o el valor queda fuera de rango (por ejemplo, restar contra una variable vacía da un valor enorme), se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, nunca la resta ni un valor estimado, y se anota como fricción ("tiempo no medido").
 - **Sin datos inventados:** lo que no se midió se escribe `no medido`, nunca se estima.
-- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se hace el commit de aprobación y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y se **reescribe la línea** correspondiente de `eventos.jsonl` (no se agrega una línea de corrección); ambos están fuera del repo, así que no hay commit.
+- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se anota en la lista de pendientes, se hace el commit de aprobación y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y se **reescribe la línea** correspondiente de `eventos.jsonl` (no se agrega una línea de corrección); ambos están fuera del repo, así que no hay commit.
+- **Puntos de control de pendientes (obligatorios):** se repasa la lista de pendientes y se completa lo que ya llegó (reporte, línea reescrita de `eventos.jsonl` y total de la tanda) al aprobar la tanda siguiente, antes de escribir la retrospectiva al cerrar el plan (sección 6), al detenerse por 3 rechazos y al cerrar un cambio directo (sección 7). Lo que en el último punto de control siga sin dato queda `no medido` / `null` y se anota como fricción ("tokens no recuperados"), sin inventar valores.
 
 ## 3. Qué se anota por tanda
 
 - Tabla de tiempos por agente e iteración, y el total de la tanda.
 - Por cada etapa de la tanda: su resultado final y su nº de rechazos (los rechazos se cuentan por etapa).
 - Cada rechazo, con su etapa, su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
-- Fricciones: plan B de la reanudación y la advertencia sobre los tokens de una vuelta reanudada (sección 5) (el `implementer` ya no existía o `SendMessage` falló), tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
+- Fricciones: plan B de la reanudación y la advertencia sobre los tokens de una vuelta reanudada (sección 5) (el `implementer` ya no existía o `SendMessage` falló), tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario, "tiempo no medido" (un `segundos` que no pasó el control de cordura) y "tokens no recuperados" (un `tokens` que siguió en `null` tras los puntos de control).
 - La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la tanda siguiente) y remite a este reporte.
 
 ## 4. Cuándo se escribe
@@ -114,7 +116,7 @@ Ejemplo de una tanda de tres etapas (delegación del revisor, veredicto de la et
 
 ## 6. Retrospectiva al cerrar el plan
 
-Al terminar todas las tandas, antes del push y del PR, el orquestador completa la sección `## Retrospectiva` del reporte global (sin commit: está fuera del repo). Contenido:
+Al terminar todas las tandas, antes del push y del PR, el orquestador repasa primero la lista de pendientes (punto de control de la sección 2) y luego completa la sección `## Retrospectiva` del reporte global (sin commit: está fuera del repo). Contenido:
 
 1. **Resumen numérico:** tiempo total del harness, espera de usuario, tiempo y tokens por tipo de agente (con su porcentaje) y nº de iteraciones por etapa y por tanda.
 2. **Cuello de botella:** dónde se fue la mayor parte del tiempo y de los tokens, con cifras del propio reporte.
@@ -131,7 +133,7 @@ Los cambios chicos que el orquestador resuelve por el camino directo (un solo `i
 - **Valores:** `camino` = `"directo"`, `plan` = `<id>` (el ticket o la descripción corta en kebab-case), y `reporte`, `tanda`, `etapas` y `etapa` en `null`. `directo_total` lleva el `resultado` `APROBADA`, `RECHAZADA` (3 rechazos) o `ESCALADO`.
 - **`camino` en toda línea nueva**, también las del flujo completo (`"completo"`); así las sumas por agente siguen siendo comparables y se filtran por camino.
 - **`directo_total`:** `segundos` va desde la hora de inicio (anotada junto al SHA base) hasta el último commit del encargo cuando no hay revisor, o hasta el veredicto final cuando lo hay, menos la espera de usuario; `iteracion` es la de la última ronda (1 si no hubo rechazos).
-- **No frenar el flujo por la telemetría:** también al cerrar un cambio directo; si falta el aviso de tokens de una delegación, va `null` y se completa después reescribiendo la línea.
+- **No frenar el flujo por la telemetría:** también al cerrar un cambio directo; si falta el aviso de tokens de una delegación, va `null`, se anota en la lista de pendientes y se completa después reescribiendo la línea. Cerrar el cambio directo es un punto de control (sección 2): se repasan los pendientes antes de dar por escrita la telemetría, y lo que siga sin dato queda `null`. Aquí no hay reporte `.md` ni campo de fricción en `eventos.jsonl`: las fricciones "tiempo no medido" y "tokens no recuperados" se mencionan en el aviso final al usuario y en `eventos.jsonl` basta el `null`. El control de cordura de `segundos` (sección 2) aplica a `directo_total`.
 - **Si se escala:** las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre. El tiempo y los tokens ya registrados como directos **no se vuelven a contar** en el total de la tanda 1: esta mide desde que empieza su propio trabajo.
 
 Ejemplo de la delegación del `implementer` y del cierre de un cambio directo aprobado:
