@@ -4,6 +4,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.12.0] - 2026-11-29
+
+### Cambiado
+- Mutación (`T-11`) más barata en la revisión: el `test-reviewer` la corre al final y la omite si la etapa ya tiene una observación bloqueante, y en una re-revisión la repite solo si cambiaron archivos de código o de pruebas de la etapa; si no, reutiliza el puntaje de su ronda anterior, que el orquestador le entrega. No cambia el contrato de veredicto.
+
 ## [0.11.0] - 2026-11-29
 
 ### Agregado
