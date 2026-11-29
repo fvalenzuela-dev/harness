@@ -574,3 +574,13 @@ def test_resume_prints_nothing_when_it_fails(tmp_path, capsys):
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert capsys.readouterr().out == ""
+
+
+def test_resume_prints_the_detail_with_its_accents_unescaped(tmp_path, capsys):
+    start_job(tmp_path)
+    run(tmp_path, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Revisión pendiente", "--stage", "1")
+    capsys.readouterr()
+
+    resume(tmp_path, "approve")
+
+    assert "Revisión pendiente" in capsys.readouterr().out
