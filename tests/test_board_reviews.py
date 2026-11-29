@@ -321,6 +321,99 @@ def test_verdict_with_a_symlink_to_a_file_outside_the_verdicts_folder_fails(tmp_
     assert_rejected(root, capsys, before, "No existe el archivo de veredicto", exit_code)
 
 
+OTHER_JOB_ID = "other"
+
+
+def verdict_with_file(root, file_option):
+    return run(
+        root, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER, "--result", "APROBADA",
+        "--confidence", "0.9", "--file", file_option, "--reviewed-sha", REVIEWED_SHA, "--stage", "1",
+    )
+
+
+def harness_file(root, relative):
+    path = root / ".harness" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("content", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    "relative",
+    ["board.json", "trabajos/demo/notas/nota.md", "trabajos/other/veredictos/t1-i1-reviewer.md", "index.html"],
+)
+def test_verdict_rejects_a_file_inside_harness_but_outside_the_verdicts_folder_of_the_job(
+    tmp_path, capsys, relative
+):
+    start_staged_job(tmp_path)
+    start_round(tmp_path)
+    harness_file(tmp_path, relative)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = verdict_with_file(tmp_path, relative)
+
+    assert_rejected(tmp_path, capsys, before, "No existe el archivo de veredicto", exit_code)
+
+
+def test_verdict_rejects_an_absolute_path_to_the_board_file(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    start_round(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = verdict_with_file(tmp_path, str(board_path(tmp_path)))
+
+    assert_rejected(tmp_path, capsys, before, "No existe el archivo de veredicto", exit_code)
+
+
+def test_verdict_rejects_a_link_in_the_verdicts_folder_that_points_inside_harness_but_outside_it(
+    tmp_path, capsys
+):
+    root = tmp_path.resolve()
+    start_staged_job(root)
+    start_round(root)
+    link = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "link.md"
+    link.parent.mkdir(parents=True)
+    os.symlink(board_path(root), link)
+    before = board_path(root).read_bytes()
+
+    exit_code = verdict_with_file(root, str(link))
+
+    assert_rejected(root, capsys, before, "No existe el archivo de veredicto", exit_code)
+
+
+def test_verdict_names_the_verdicts_folder_of_the_job_in_the_error(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    start_round(tmp_path)
+
+    verdict_with_file(tmp_path, "board.json")
+
+    folder = tmp_path / ".harness" / "trabajos" / JOB_ID / "veredictos"
+    assert str(folder) in capsys.readouterr().err
+
+
+def test_verdict_stores_the_path_relative_to_harness_for_a_file_in_a_subfolder_of_the_verdicts_folder(tmp_path):
+    start_staged_job(tmp_path)
+    start_round(tmp_path)
+    nested = harness_file(tmp_path, "trabajos/demo/veredictos/round1/answer.md")
+
+    exit_code = verdict_with_file(tmp_path, str(nested))
+
+    stored = get_job(tmp_path)["review"]["verdicts"][0]["file"]
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert stored == "trabajos/demo/veredictos/round1/answer.md"
+
+
+def test_verdict_accepts_a_path_relative_to_the_harness_folder_and_stores_it_unchanged(tmp_path):
+    start_staged_job(tmp_path)
+    start_round(tmp_path)
+    harness_file(tmp_path, "trabajos/demo/veredictos/answer.md")
+
+    exit_code = verdict_with_file(tmp_path, "trabajos/demo/veredictos/answer.md")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(tmp_path)["review"]["verdicts"][0]["file"] == "trabajos/demo/veredictos/answer.md"
+
+
 def test_pause_records_reason_stages_and_waiting_human_phase(tmp_path):
     start_staged_job(tmp_path)
 

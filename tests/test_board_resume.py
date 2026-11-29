@@ -438,6 +438,75 @@ def test_note_path_changes_with_the_time_and_keeps_existing_notes(tmp_path, monk
     assert existing.read_text(encoding="utf-8") == NOTE_TEXT
 
 
+def run_note_path_with_clock(root, monkeypatch, capsys, time=FIXED_TIME):
+    monkeypatch.setattr(board, "current_time", lambda: time)
+    exit_code = run(root, "note-path", "--id", JOB_ID)
+    assert exit_code == SUCCESS_EXIT_CODE
+    return capsys.readouterr().out.strip()
+
+
+def test_note_path_returns_a_free_name_when_a_note_already_has_the_name_of_this_second(
+    tmp_path, monkeypatch, capsys
+):
+    start_job(tmp_path)
+    existing = write_note(tmp_path, FIXED_NOTE_NAME)
+
+    printed = run_note_path_with_clock(tmp_path, monkeypatch, capsys)
+
+    assert printed == str(notes_dir(tmp_path) / "nota-20261129T150405Z-2.md")
+    assert existing.read_text(encoding="utf-8") == NOTE_TEXT
+
+
+def test_note_path_keeps_counting_while_the_numbered_names_are_taken(tmp_path, monkeypatch, capsys):
+    start_job(tmp_path)
+    write_note(tmp_path, FIXED_NOTE_NAME)
+    write_note(tmp_path, "nota-20261129T150405Z-2.md")
+    write_note(tmp_path, "nota-20261129T150405Z-3.md")
+
+    printed = run_note_path_with_clock(tmp_path, monkeypatch, capsys)
+
+    assert printed == str(notes_dir(tmp_path) / "nota-20261129T150405Z-4.md")
+
+
+def test_note_path_returns_the_plain_name_when_only_numbered_names_of_other_seconds_exist(
+    tmp_path, monkeypatch, capsys
+):
+    start_job(tmp_path)
+    write_note(tmp_path, "nota-20261129T150404Z-2.md")
+    write_note(tmp_path, LATER_NOTE_NAME)
+
+    printed = run_note_path_with_clock(tmp_path, monkeypatch, capsys)
+
+    assert printed == str(notes_dir(tmp_path) / FIXED_NOTE_NAME)
+
+
+def test_note_path_skips_a_name_taken_by_a_dangling_symlink(tmp_path, monkeypatch, capsys):
+    start_job(tmp_path)
+    notes = notes_dir(tmp_path)
+    notes.mkdir(parents=True)
+    os.symlink(tmp_path / "missing-target", notes / FIXED_NOTE_NAME)
+
+    printed = run_note_path_with_clock(tmp_path, monkeypatch, capsys)
+
+    assert printed == str(notes / "nota-20261129T150405Z-2.md")
+    assert not (tmp_path / "missing-target").exists()
+
+
+def test_note_path_skips_a_name_taken_by_a_symlink_to_a_file(tmp_path, monkeypatch, capsys):
+    root = tmp_path.resolve()
+    start_job(root)
+    target = root / "target.md"
+    target.write_text(NOTE_TEXT, encoding="utf-8")
+    notes = notes_dir(root)
+    notes.mkdir(parents=True)
+    os.symlink(target, notes / FIXED_NOTE_NAME)
+
+    printed = run_note_path_with_clock(root, monkeypatch, capsys)
+
+    assert printed == str(notes / "nota-20261129T150405Z-2.md")
+    assert target.read_text(encoding="utf-8") == NOTE_TEXT
+
+
 def test_note_path_for_one_job_does_not_touch_another(tmp_path, monkeypatch, capsys):
     start_job(tmp_path)
     start_job(tmp_path, OTHER_JOB_ID)
@@ -518,7 +587,9 @@ def test_return_accepts_a_note_file_reached_through_a_symlinked_project_root(tmp
 
 
 def printed_pause(capsys):
-    return json.loads(capsys.readouterr().out)
+    output = capsys.readouterr().out
+    assert output.strip() != ""
+    return json.loads(output)
 
 
 def test_resume_prints_the_pause_it_removed_when_approving(tmp_path, capsys):
