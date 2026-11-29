@@ -152,6 +152,7 @@ const TEXT_STATUS_RETRYING_TEMPLATE = "Sin conexión con el tablero; se reintent
 const TEXT_STATUS_RETRYING = fill(TEXT_STATUS_RETRYING_TEMPLATE, { seconds: POLL_INTERVAL_MS / SECOND_MS });
 const TEXT_NOTICE_MISSING = "No se encontró el archivo board.json. Aún no hay trabajos registrados o el tablero no se abrió desde la carpeta .harness; se sigue consultando.";
 const TEXT_NOTICE_INVALID = "El archivo board.json no tiene un formato válido; se sigue consultando.";
+const TEXT_NOTICE_RENDER_FAILED = "No se pudo dibujar el tablero con los datos recibidos; se sigue consultando.";
 const TEXT_EMPTY_COLUMN = "Sin trabajos";
 const TEXT_NO_JOBS = "Todavía no hay trabajos registrados.";
 const TEXT_PAUSE_TITLE = LABEL_WAITING_HUMAN;
@@ -464,9 +465,13 @@ async function poll() {
     if (text !== lastSignature) {
       lastSignature = text;
       currentBoard = parsed;
-      renderBoard(parsed);
-      if (selectedJobId !== null) {
-        renderDetail();
+      try {
+        renderBoard(parsed);
+        if (selectedJobId !== null) {
+          renderDetail();
+        }
+      } catch (malformed) {
+        setNotice(TEXT_NOTICE_RENDER_FAILED);
       }
     }
   } catch (failure) {
