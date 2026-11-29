@@ -289,6 +289,38 @@ def ensure_git_exclude(root: str) -> None:
         exclude_file.write(separator + EXCLUDE_ENTRY + "\n")
 
 
+def write_file_atomically(root: str, path: str, content: bytes, temp_prefix: str) -> None:
+    """Write ``content`` to ``path`` atomically and make sure ``.harness/`` stays out of git.
+
+    The bytes go to a temporary file in the same folder that then replaces ``path``,
+    so a reader never sees a half-written file.
+
+    Args:
+        root: Project root.
+        path: Destination file; its folder is created when missing.
+        content: Exact bytes to store.
+        temp_prefix: Prefix of the temporary file.
+
+    Raises:
+        BoardError: If the file cannot be written.
+    """
+    temp_path = None
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        descriptor, temp_path = tempfile.mkstemp(prefix=temp_prefix, dir=os.path.dirname(path))
+        with os.fdopen(descriptor, "wb") as temp_file:
+            temp_file.write(content)
+        os.chmod(temp_path, BOARD_FILE_MODE)
+        ensure_git_exclude(root)
+        os.replace(temp_path, path)
+        temp_path = None
+    except OSError as error:
+        raise BoardError(WRITE_ERROR_MESSAGE.format(path=path, detail=error))
+    finally:
+        if temp_path is not None and os.path.exists(temp_path):
+            os.remove(temp_path)
+
+
 def save_board(root: str, board: Board) -> None:
     """Write ``board`` atomically and make sure ``.harness/`` stays out of git.
 
@@ -299,25 +331,9 @@ def save_board(root: str, board: Board) -> None:
     Raises:
         BoardError: If the file cannot be written.
     """
-    path = board_file_path(root)
-    harness_dir = os.path.dirname(path)
     board["updated_at"] = now_iso()
-    temp_path = None
-    try:
-        os.makedirs(harness_dir, exist_ok=True)
-        descriptor, temp_path = tempfile.mkstemp(prefix=BOARD_TEMP_PREFIX, dir=harness_dir)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as temp_file:
-            json.dump(board, temp_file, ensure_ascii=False, indent=2)
-            temp_file.write("\n")
-        os.chmod(temp_path, BOARD_FILE_MODE)
-        ensure_git_exclude(root)
-        os.replace(temp_path, path)
-        temp_path = None
-    except OSError as error:
-        raise BoardError(WRITE_ERROR_MESSAGE.format(path=path, detail=error))
-    finally:
-        if temp_path is not None and os.path.exists(temp_path):
-            os.remove(temp_path)
+    text = json.dumps(board, ensure_ascii=False, indent=2) + "\n"
+    write_file_atomically(root, board_file_path(root), text.encode("utf-8"), BOARD_TEMP_PREFIX)
 
 
 def derive_phase(job: Job) -> str:
