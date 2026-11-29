@@ -45,6 +45,8 @@ JOBS_DIR_NAME = "trabajos"
 VERDICTS_DIR_NAME = "veredictos"
 NOTES_DIR_NAME = "notas"
 NOTE_NAME_TEMPLATE = "nota-{stamp}.md"
+NUMBERED_NOTE_NAME_TEMPLATE = "nota-{stamp}-{number}.md"
+FIRST_NOTE_SUFFIX = 2
 NOTE_STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 PATH_SEPARATOR = "/"
 BATCH_VERDICT_NAME = "t{batch}-i{iteration}-{reviewer}.md"
@@ -701,21 +703,45 @@ def relative_file_inside(base_dir: str, file_path: str) -> Optional[str]:
     return relative.replace(os.sep, PATH_SEPARATOR)
 
 
-def relative_verdict_file(root: str, file_option: str) -> str:
-    """Return ``file_option`` relative to ``.harness/``, checking that the file exists inside it.
+def relative_job_file(
+    root: str, job_id: str, folder: str, folder_name: str, file_option: str, missing_message: str
+) -> str:
+    """Return a file relative to ``.harness/``, checking it exists in one folder of a job.
+
+    Shared by the verdict and note files, so both are bounded the same way.
 
     Args:
         root: Project root.
+        job_id: Identifier of the job that owns the file.
+        folder: Absolute path of the folder of the job the file must live in.
+        folder_name: Name of that folder inside ``trabajos/<job_id>/``.
+        file_option: Absolute path (as printed by the ``*-path`` commands) or path relative to ``.harness/``.
+        missing_message: Message template with ``{file}`` and ``{folder}`` for a file that is not valid.
+
+    Raises:
+        BoardError: If the file does not exist or lies outside ``folder``.
+    """
+    file_path = os.path.join(root, HARNESS_DIR_NAME, file_option)
+    relative = relative_file_inside(folder, file_path)
+    if relative is None:
+        raise BoardError(missing_message.format(file=file_option, folder=folder))
+    return PATH_SEPARATOR.join((JOBS_DIR_NAME, job_id, folder_name, relative))
+
+
+def relative_verdict_file(root: str, job_id: str, file_option: str) -> str:
+    """Return the verdict file relative to ``.harness/``, checking it exists in the verdicts folder of the job.
+
+    Args:
+        root: Project root.
+        job_id: Identifier of the job that owns the verdict.
         file_option: Absolute path (as printed by ``verdict-path``) or path relative to ``.harness/``.
 
     Raises:
-        BoardError: If the file does not exist or lies outside ``.harness/``.
+        BoardError: If the file does not exist or lies outside the verdicts folder of the job.
     """
-    harness_dir = os.path.join(root, HARNESS_DIR_NAME)
-    relative = relative_file_inside(harness_dir, os.path.join(harness_dir, file_option))
-    if relative is None:
-        raise BoardError(MISSING_VERDICT_FILE_MESSAGE.format(file=file_option, folder=harness_dir))
-    return relative
+    return relative_job_file(
+        root, job_id, verdicts_dir(root, job_id), VERDICTS_DIR_NAME, file_option, MISSING_VERDICT_FILE_MESSAGE
+    )
 
 
 def record_verdict(root: str, args: argparse.Namespace) -> None:
@@ -750,7 +776,7 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
         "stage": args.stage,
         "result": result,
         "confidence": confidence,
-        "file": relative_verdict_file(root, args.file),
+        "file": relative_verdict_file(root, job["id"], args.file),
         "reviewed_sha": args.reviewed_sha,
     }
     review["verdicts"] = [
@@ -791,7 +817,8 @@ def notes_dir(root: str, job_id: str) -> str:
 def note_path(root: str, args: argparse.Namespace) -> None:
     """Print the absolute path where a person's note must be written, creating its folder.
 
-    The name carries the UTC time, so successive notes never overwrite each other.
+    The name carries the UTC time; when that name is taken (even by a link) a numeric
+    suffix is added, so a note never overwrites a file or follows a link.
 
     Args:
         root: Project root.
@@ -803,8 +830,26 @@ def note_path(root: str, args: argparse.Namespace) -> None:
     job = find_job(load_board(root), args.id, root)
     folder = notes_dir(root, job["id"])
     ensure_dir(folder)
-    name = NOTE_NAME_TEMPLATE.format(stamp=current_time().strftime(NOTE_STAMP_FORMAT))
-    print(os.path.join(folder, name))
+    stamp = current_time().strftime(NOTE_STAMP_FORMAT)
+    print(free_note_path(folder, stamp))
+
+
+def free_note_path(folder: str, stamp: str) -> str:
+    """Return a path in ``folder`` for the note of ``stamp`` that does not exist yet.
+
+    Args:
+        folder: Notes folder of the job.
+        stamp: UTC time used in the file name.
+
+    Returns:
+        The plain name when free, otherwise the first free name with a numeric suffix.
+    """
+    path = os.path.join(folder, NOTE_NAME_TEMPLATE.format(stamp=stamp))
+    number = FIRST_NOTE_SUFFIX
+    while os.path.lexists(path):
+        path = os.path.join(folder, NUMBERED_NOTE_NAME_TEMPLATE.format(stamp=stamp, number=number))
+        number += 1
+    return path
 
 
 def relative_note_file(root: str, job_id: str, file_option: str) -> str:
@@ -818,12 +863,9 @@ def relative_note_file(root: str, job_id: str, file_option: str) -> str:
     Raises:
         BoardError: If the file does not exist or lies outside the notes folder of the job.
     """
-    folder = notes_dir(root, job_id)
-    file_path = os.path.join(root, HARNESS_DIR_NAME, file_option)
-    relative = relative_file_inside(folder, file_path)
-    if relative is None:
-        raise BoardError(MISSING_NOTE_FILE_MESSAGE.format(file=file_option, folder=folder))
-    return PATH_SEPARATOR.join((JOBS_DIR_NAME, job_id, NOTES_DIR_NAME, relative))
+    return relative_job_file(
+        root, job_id, notes_dir(root, job_id), NOTES_DIR_NAME, file_option, MISSING_NOTE_FILE_MESSAGE
+    )
 
 
 def resume_job(root: str, args: argparse.Namespace) -> None:
