@@ -265,7 +265,7 @@ def test_mark_in_progress_without_a_line_fails(tmp_path, capsys):
     assert read_backlog(tmp_path) == MIXED_BACKLOG
 
 
-@pytest.mark.parametrize("job_id", ["", " ", "dos palabras", "salto\nde línea", "tab\tulador", "nulo\x00", "ctrl\x1b[0m", "fin\n"])
+@pytest.mark.parametrize("job_id", ["", " ", "dos palabras", "salto\nde línea", "tab\tulador", "nulo\x00", "ctrl\x1b[0m", "fin\n", "..", ".", "../x", "a/b", "a\\b"])
 @pytest.mark.parametrize("status", ["in_progress", "done"])
 def test_mark_rejects_a_job_id_with_blanks_or_control_characters(tmp_path, capsys, status, job_id):
     write_backlog(tmp_path, "- [ ] pendiente\n- [~] en curso — x\n")

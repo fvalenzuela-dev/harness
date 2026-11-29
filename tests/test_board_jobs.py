@@ -441,3 +441,21 @@ def test_usage_error_prints_spanish_message_and_changes_nothing(tmp_path, capsys
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert "Uso incorrecto:" in capsys.readouterr().err
     assert board_path(tmp_path).read_bytes() == before
+
+
+@pytest.mark.parametrize("job_id", ["..", ".", "../x", "a/b", "a\\b", "/abs", "x/..", "", " ", "dos palabras", "nulo\x00", "salto\nde línea"])
+def test_job_start_rejects_an_id_that_could_leave_the_jobs_folder(tmp_path, capsys, job_id):
+    exit_code = run(tmp_path, "job-start", "--id", job_id, "--title", "Demo", "--path", "directo", "--branch", BRANCH)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "--id" in capsys.readouterr().err
+    assert not board_path(tmp_path).exists()
+    assert not (tmp_path / ".harness" / "trabajos").exists()
+
+
+@pytest.mark.parametrize("job_id", ["LLT-101", "orquestador-conciso", "v1.2", "a..b", "ñandú_1", "x-", ".hidden"])
+def test_job_start_accepts_ticket_and_kebab_case_ids(tmp_path, job_id):
+    exit_code = run(tmp_path, "job-start", "--id", job_id, "--title", "Demo", "--path", "directo", "--branch", BRANCH)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert load(tmp_path)["jobs"][0]["id"] == job_id
