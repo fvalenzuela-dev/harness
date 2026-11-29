@@ -4,6 +4,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Estado durable en `.harness/` con `board/board.py` (trabajos, etapas, rondas de revisión, veredictos y pausas en `board.json`, escritura atómica y validada) y veredictos guardados como archivos por el orquestador (etapas 1 a 3 del plan `fabrica-visual`).
+
 ## [0.10.0] - 2026-11-20
 
 ### Agregado
