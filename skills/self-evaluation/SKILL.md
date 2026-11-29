@@ -14,6 +14,7 @@ Cada plan ejecutado por tandas deja un reporte con lo que tardó y lo que costó
 - **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada tanda, relativa a `<dir>` (por ejemplo `<dir>/harness/20261119_auto-evaluacion.md`), nunca expandida con el nombre de usuario local.
 - **Datos para análisis:** `<dir>/<proyecto>/eventos.jsonl` (ver la sección 5).
 - El reporte **no se commitea** ni vive en el repo. La primera escritura fuera del proyecto puede pedir permiso al usuario.
+- **Qué vive dónde:** el estado actual de los trabajos y los veredictos viven en `.harness/` del proyecto (`board.json` y `veredictos/`, ver `AGENTS.md`); aquí, en el reporte y en `eventos.jsonl`, viven tiempos, tokens, rechazos históricos y fricciones. `board.json` no lleva tiempos ni tokens y la telemetría no cambia.
 
 ## 2. Qué se mide
 
@@ -25,6 +26,7 @@ Con `date +%s` antes y después de cada delegación, anotado en un registro **fu
 - Por revisor: sus tokens y duración (ver "Tokens por agente") y, si participó, el total que informa el `test-reviewer` en `## Tiempos`.
 - Total de la tanda: desde que se anota el SHA base de la tanda hasta el commit de aprobación, **menos la espera de usuario**.
 - **Tokens por agente:** en cada delegación (`architect-howard`, `planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
+- **Herramientas de una vuelta reanudada:** del `implementer`, el `tool_uses` que informa la herramienta se anota **solo en el reporte `.md`** (columna `Herramientas` de la tabla de la tanda), sin campo en `eventos.jsonl`; en el camino directo, que no tiene reporte, no se anota y el ahorro se mide solo con `segundos`.
 
 Reglas de medición:
 
@@ -40,7 +42,7 @@ Reglas de medición:
 - Tabla de tiempos por agente e iteración, y el total de la tanda.
 - Por cada etapa de la tanda: su resultado final y su nº de rechazos (los rechazos se cuentan por etapa).
 - Cada rechazo, con su etapa, su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
-- Fricciones: tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario, "tiempo no medido" (un `segundos` que no pasó el control de cordura) y "tokens no recuperados" (un `tokens` que siguió en `null` tras los puntos de control).
+- Fricciones: plan B de la reanudación y la advertencia sobre los tokens de una vuelta reanudada (sección 5) (el `implementer` ya no existía o `SendMessage` falló), tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario, "tiempo no medido" (un `segundos` que no pasó el control de cordura) y "tokens no recuperados" (un `tokens` que siguió en `null` tras los puntos de control).
 - La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la tanda siguiente) y remite a este reporte.
 
 ## 4. Cuándo se escribe
@@ -62,12 +64,13 @@ Reglas de medición:
 
 ## Tanda <T> — etapas <lista>
 
-| Iteración | Agente | Tiempo | Tokens | Resultado |
-|---|---|---|---|---|
-| 1 | implementer | <N> s | <N> | — |
-| 1 | reviewer | <N> s | <N> | APROBADA / RECHAZADA (<confianza>) |
-| 1 | test-reviewer | <N> s | <N> | APROBADA / RECHAZADA (<confianza>) (o fila omitida si no participó) |
-| 1 | Revisión (pared) | <N> s | — | — |
+| Iteración | Agente | Tiempo | Tokens | Herramientas | Resultado |
+|---|---|---|---|---|---|
+| 1 | implementer | <N> s | <N> | <N> | — |
+| 1 | reviewer | <N> s | <N> | — | APROBADA / RECHAZADA (<confianza>) |
+| 1 | test-reviewer | <N> s | <N> | — | APROBADA / RECHAZADA (<confianza>) (o fila omitida si no participó) |
+| 1 | Revisión (pared) | <N> s | — | — | — |
+| 2 | implementer (reanudado) | <N> s | <N> (contexto, no consumo) | <N> | — |
 
 Con varias etapas, la columna Resultado de cada revisor lista el resultado de cada etapa (por ejemplo `E2 APROBADA (0.9) · E3 RECHAZADA (0.8)`).
 
@@ -75,7 +78,7 @@ Con varias etapas, la columna Resultado de cada revisor lista el resultado de ca
 - **Etapas:** una línea por etapa con su resultado final y sus rechazos (`E<N>: APROBADA, <k> rechazos`).
 - **Espera de usuario:** <N> s (o "ninguna").
 - **Rechazos:** <N> en total. <etapa> · <causa en una línea> (`R-XX` / `T-XX`).
-- **Fricciones:** <hook `S-XX`, comando fallido, revisor fuera de formato, pausa> o "ninguna".
+- **Fricciones:** <hook `S-XX`, comando fallido, revisor fuera de formato, pausa, plan B de una reanudación del `implementer` y, si hubo vueltas reanudadas, la advertencia de que sus tokens miden contexto y no se usan para calcular el ahorro> o "ninguna".
 - **Tiempos del test-reviewer:** <línea `## Tiempos` copiada> o "no participó".
 
 ## Retrospectiva
@@ -89,7 +92,11 @@ Con varias etapas, la columna Resultado de cada revisor lista el resultado de ca
 - **Veredicto por etapa** (solo en tandas de varias etapas): una línea por revisor y etapa, con `agente` igual al revisor, `etapa` = N, `segundos` y `tokens` en `null`, y su `resultado` y `confianza`. El `test-reviewer` solo aparece en las etapas con código.
 - **`etapa_total`:** una línea por etapa con su `resultado` final; `segundos` y `tokens` en `null` si la tanda tiene varias etapas (no se pueden separar; el costo está en `tanda_total`).
 - **Plan sin `## Tandas`:** cada etapa es su propia tanda y el número de tanda es el número de etapa (`tanda` = N, `etapas` = [N]).
-- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`; las líneas sin `camino` se leen como `"completo"`.
+- **`reanudado` (solo en las líneas del `implementer`):** `true` si esa vuelta fue una reanudación del mismo agente con `SendMessage` tras un rechazo (ver `agents/orchestrator.md`, paso 5 de "Ejecutar por tandas"), `false` si fue una delegación nueva (incluido el plan B, cuando el agente ya no existía y se creó uno nuevo). Las líneas sin el campo se leen como `false`; el resto del esquema no cambia. Cada vuelta reanudada es una iteración con su propia línea.
+  - **Cómo se anotan sus tokens:** tal cual los informa la herramienta, sin estimar ni restar (regla de "Tokens por agente"). Medición única que hizo el orquestador en una sesión real (no una prueba manual de una persona; no generalizar): la primera vuelta de un `implementer` informó `subagent_tokens` 54003 con `tool_uses` 4 y 38128 ms; la vuelta reanudada, una respuesta corta sin herramientas, informó 54625 con `tool_uses` 0 y 3847 ms. `tool_uses` y `duration_ms` son **por vuelta**; `subagent_tokens` no es el consumo de la vuelta ni un acumulado: parece el **tamaño del contexto del agente al terminar la vuelta**.
+  - **Una sola regla para los totales:** en `tanda_total` y `directo_total` los tokens se suman como siempre, por convención, pero la cifra mide contexto y no consumo, así que **no sirve para calcular el ahorro de la reanudación** ni se resta entre vueltas; no se sabe si la suma sobrestima o subestima el costo real. El ahorro se compara con `segundos` y con el `tool_uses` de cada vuelta (solo en el reporte `.md`, ver sección 2); en el camino directo, solo con `segundos`.
+  - **Pendiente de verificación por una persona:** la reanudación observada por una persona, qué ocurre al reanudar desde **otra sesión** (por eso existe el plan B) y si un agente reanudado relee el plan por su cuenta.
+- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`; las líneas sin `camino` se leen como `"completo"`; las líneas sin `reanudado` se leen como `false`.
 - Una tanda de una etapa produce las mismas líneas de antes más `tanda`, `etapas` y una línea `tanda_total`; los `null` no suman, así que las sumas de tokens por agente siguen siendo comparables.
 
 Ejemplo de una tanda de una etapa:

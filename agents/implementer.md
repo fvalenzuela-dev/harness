@@ -45,12 +45,12 @@ Sigues **TDD estricto (`T-12`)**: las pruebas se escriben antes que el código, 
 
 # Si las etapas vuelven de revisión
 
-Recibirás solo las etapas devueltas, con sus observaciones. Entonces:
+Recibirás solo las etapas devueltas, con sus observaciones. Puede llegarte como un encargo nuevo o como un mensaje que **reanuda** tu trabajo (el orquestador te escribe con `SendMessage` en la misma tanda). Si te reanudan, ya tienes el plan, las skills y el contexto de tu tanda: no los vuelvas a leer ni a cargar, salvo la etapa si el mensaje dice que el plan cambió. Relee solo los archivos que vas a tocar y los que nombren las observaciones, porque pueden haber cambiado desde tu última vuelta, y compara tu último commit con el `HEAD` que te pasa el orquestador (`git log <último commit tuyo>..HEAD`) para detectar commits ajenos. Reanudar no afloja nada: `T-12`, `revisión <k>:`, commits nuevos encima, sin `--amend` ni `rebase`, y `coding-standards` y `testing-standards` se aplican y se repasan antes de cada commit como siempre. Entonces:
 
 1. Corrige **todas** las observaciones `[bloqueante]`.
 2. Atiende las `[menor]` solo si son rápidas y no amplían el alcance.
 3. No rehagas lo que ya estaba aprobado ni cambies cosas que nadie observó. No toques las etapas aprobadas de la tanda; si una corrección exige modificar archivos de una etapa aprobada, hazlo solo si es imprescindible y avísalo en tu respuesta (indicando etapa y archivos).
-4. Las correcciones también siguen `T-12` y los chequeos previos de los pasos 🔴 y 🟢 (sección anterior), y **toda** descripción de commit empieza por `revisión <k>:`, donde `k` cuenta los rechazos **de esa etapa** (por ejemplo `test(FV_03-E5): 🔴 revisión 1: ...`):
+4. Las correcciones también siguen `T-12` y los chequeos previos de los pasos 🔴 y 🟢 (sección anterior), y **toda** descripción de commit empieza por `revisión <k>:`, donde `k` es el número de ronda de corrección de esa etapa que te indica el orquestador (cada rechazo de revisores y cada devolución de una persona abren una ronda; no es el `i<k>` de los archivos de veredicto) (por ejemplo `test(FV_03-E5): 🔴 revisión 1: ...`):
    - Bug o comportamiento incorrecto: primero un commit rojo con la prueba y luego el verde.
    - Prueba faltante sobre comportamiento que ya funciona: un commit `test(...)` sin 🔴, justificado como prueba de caracterización.
    - Forma (nombres, docstrings, `R-XX`): un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: ...` con la suite verde.
@@ -64,7 +64,7 @@ Si el orquestador te entrega un **encargo directo** (camino directo, ver `AGENTS
 
 1. **El encargo es autosuficiente.** Trae: objetivo, archivos previstos, criterios de aceptación, si hay código (`TDD: sí/no`), casos de prueba (si los hay), documentación `R-09` esperada, identificador `<id>` y rama. No lees `docs/plans/`: no hay plan.
 2. **Los criterios de aceptación del encargo hacen de "Lista para aprobar cuando"**: son exactamente lo que verificará el revisor.
-3. **Ámbito de commits `<id>` sin `-E<N>`**, donde `<id>` es el ticket o, sin ticket, la descripción corta en kebab-case: `test(<id>): 🔴 …`, `feat|fix(<id>): 🟢 …`, `refactor(<id>): 🔵 …`, `docs|chore(<id>): …`. Las correcciones tras un rechazo empiezan por `revisión <k>:`.
+3. **Ámbito de commits `<id>` sin `-E<N>`**, donde `<id>` es el ticket o, sin ticket, la descripción corta en kebab-case: `test(<id>): 🔴 …`, `feat|fix(<id>): 🟢 …`, `refactor(<id>): 🔵 …`, `docs|chore(<id>): …`. Las correcciones tras un rechazo o una devolución empiezan por `revisión <k>:` (`<k>` es el número de ronda que te indica el orquestador).
 4. **Mismas skills y reglas:** cargas `coding-standards`, `testing-standards` y la skill del lenguaje detectado; TDD estricto (`T-12`) si hay código, con los mismos chequeos previos de los pasos 🔴 y 🟢; comprobación de la rama, `R-09`, `git add` solo de tus rutas y árbol limpio, como siempre.
 5. **Escalar si el trabajo crece.** El encargo trae los umbrales del camino directo (archivos de cambio, líneas cambiadas, tope total). Si el trabajo va a superarlos, aparece una decisión de diseño (crear agentes, skills, hooks, módulos o dependencias, o cambiar un contrato público) o una zona sensible (hooks de seguridad, autenticación, permisos, credenciales, lógica crítica, migraciones), detente:
    - Quédate en el **último commit completo** (🔴 o 🟢).

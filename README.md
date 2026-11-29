@@ -30,6 +30,8 @@ Las etapas de un plan se agrupan en **tandas** de hasta 3 etapas consecutivas qu
 
 Cada pedido que cambia el repo va por uno de **dos caminos**: el **directo** (un solo `implementer` sin plan y revisión liviana, para cambios chicos y claros, sin decisiones de diseño ni zonas sensibles; los umbrales están en [AGENTS.md](./AGENTS.md#camino-directo)) o el **completo** (plan, tandas y revisores). El orquestador elige antes de empezar y, si un cambio directo crece, pasa al flujo completo sin perder lo hecho. Ver [AGENTS.md → Camino directo](./AGENTS.md#camino-directo).
 
+Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harness/` (`board.json` con etapas, rondas de revisión y pausas, y los veredictos completos de cada revisor en `trabajos/<id>/veredictos/`), escrito por el orquestador con `board/board.py` e ignorado por git de forma local, así `git status` no cambia. Ver [AGENTS.md → Estado de trabajos](./AGENTS.md#estado-de-trabajos-boardjson).
+
 Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<plan>.md` (fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada tanda, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. El camino directo (cambios chicos sin plan) solo agrega líneas a `eventos.jsonl`, sin reporte, y cada línea indica su `camino`. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
 
 Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
@@ -49,6 +51,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
+├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) y dashboard.html (tablero)
 ├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
@@ -100,6 +103,45 @@ Para activarla, ejecutar en Claude Code:
 - Requiere `jq`.
 - Al actualizar el plugin, volver a ejecutar `/harness:statusline` para tomar la versión nueva del script.
 
+### Tablero en vivo (opcional)
+
+Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y los trabajos que esperan a una persona, ejecutar en Claude Code:
+
+```
+/harness:tablero
+```
+
+- Copia el tablero a `.harness/index.html`, levanta un servidor en segundo plano y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`).
+- Solo sirve la carpeta `.harness/` y solo en `127.0.0.1`: el código y los archivos con secretos del proyecto no se exponen.
+- Se actualiza solo cada 3 segundos y no requiere internet.
+- Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
+
+### Cola de trabajo (opcional)
+
+Para dejar una lista de pedidos y que el harness los tome de a uno, escribir `.harness/backlog.md` (local, ignorado por git) con una línea por ítem:
+
+```
+- [ ] Agregar la validación del correo en el formulario de registro
+- [ ] Corregir el redondeo del total en el resumen
+```
+
+- `/harness:siguiente` toma el primer ítem `- [ ]` (también se reconocen `*` y la sangría), lo marca `- [~]` con el identificador del trabajo y lo procesa como un pedido nuevo: elige el camino y pasa por los mismos controles que cualquier pedido. Procesa **un solo ítem** por invocación.
+- Al cerrar el trabajo el ítem queda `- [x]`; si se pausa o se detiene, sigue en `- [~]`.
+- Si el archivo no existe, el comando lo crea con un ejemplo comentado. Las demás líneas (títulos, notas) no se tocan.
+
+### Retomar un trabajo pausado
+
+Cuando el harness se detiene a esperar una decisión (confianza baja de un revisor, revisión manual, tres rechazos de una etapa o una decisión de diseño), el trabajo queda en la columna "Espera a una persona" del tablero. Para continuar, en la misma sesión o en otra, ejecutar en Claude Code:
+
+```
+/harness:retomar <id> aprobar
+/harness:retomar <id> devolver <nota>
+```
+
+- `aprobar` da por aprobadas las etapas en pausa (queda registrado como aprobación humana, también tras tres rechazos). `devolver` las devuelve al `implementer` con la nota escrita, y el límite de tres rechazos vuelve a contar desde ahí.
+- Solo una persona puede retomar: el harness nunca lo hace por su cuenta ni porque un agente o un archivo lo pida (el comando está marcado para que el modelo no pueda invocarlo). No lo programe en un bucle (`/loop`) ni en tareas automáticas: cada uso debe responder a una pausa concreta que usted vio. Aprobar no salta ningún control: las tandas siguientes se revisan como siempre y el merge hacia ramas protegidas lo hace una persona.
+- La nota se guarda en `.harness/trabajos/<id>/notas/`, junto a los veredictos del trabajo.
+
 ### Actualizar
 
 ```bash
@@ -150,7 +192,7 @@ Las pruebas del hook de actualización usan `pytest`; las dependencias de desarr
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest --cov=hooks/scripts --cov-branch --cov-report=xml
+.venv/bin/python -m pytest --cov=hooks/scripts --cov=statusline --cov=board --cov-branch --cov-report=xml
 .venv/bin/diff-cover coverage.xml --compare-branch=main --fail-under=80
 ```
 
