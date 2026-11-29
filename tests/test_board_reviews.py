@@ -5,12 +5,11 @@ the resulting ``.harness/board.json``. Error cases assert a specific Spanish
 message so they cannot pass because of a generic usage error.
 """
 
-import json
 import re
 
 import pytest
 
-import board
+from board_support import board_path, load, run
 
 INVALID_USAGE_EXIT_CODE = 2
 SUCCESS_EXIT_CODE = 0
@@ -20,19 +19,6 @@ TEST_REVIEWER = "test-reviewer"
 BASE_SHA = "24257cd"
 REVIEWED_SHA = "abc1234"
 ISO_UTC_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-
-
-def run(root, *args):
-    """Run ``board.main`` for ``root`` and return its exit code."""
-    return board.main(["--root", str(root), *args])
-
-
-def board_path(root):
-    return root / ".harness" / "board.json"
-
-
-def load(root):
-    return json.loads(board_path(root).read_text(encoding="utf-8"))
 
 
 def get_job(root):
