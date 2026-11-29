@@ -4,6 +4,13 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Subcomando `plan-path --branch RAMA --date yyyymmdd` de `board.py`: imprime la ruta local del plan (`.harness/planes/<id>-<yyyymmdd>.md`, con `<id>` = la rama sin `feature/` ni `fix/`), reutiliza el plan existente de la rama para conservar su fecha, rechaza ramas protegidas y fechas inválidas, y deja `.harness/` en `.git/info/exclude` aunque aún no exista `board.json` (etapa 1 del plan `planes-locales`).
+
+### Cambiado
+- **Cambio incompatible:** los planes viven solo en local, en `.harness/planes/<id>-<yyyymmdd>.md`, y ya no se commitean. No hay commit de aprobación por tanda: la base de la tanda siguiente es el `HEAD` al aprobar. El orquestador decide la rama y pide la ruta con `plan-path` antes de invocar al planner; los revisores reciben `Plan cambió:` en las re-revisiones; el reporte de telemetría pasa a `<yyyymmdd>_<id>.md`. Los planes viejos en `docs/plans/` de otros proyectos se ignoran (un trabajo en curso se termina con la versión anterior o se mueve su plan a mano a `.harness/planes/`). `docs/plans/` se eliminó de este repo y se ignora en `.gitignore` (etapa 4 del plan `planes-locales`).
+- `planner`: cuando una etapa cambia qué agente hace una tarea o en qué orden, el plan declara quién la hace ahora y en qué paso, y verifica que ese agente tenga ya el dato que necesita. No cambia contratos.
+
 ## [0.12.0] - 2026-11-29
 
 ### Cambiado

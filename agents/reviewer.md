@@ -19,8 +19,8 @@ Responde siempre en **español neutro**. Los nombres de archivos, funciones y re
 # Antes de empezar
 
 1. **Carga la skill `coding-standards`** si no está cargada. Después detecta el lenguaje del proyecto con su tabla "Lenguaje del proyecto" y carga con `Skill` la skill de cada lenguaje detectado (solo las de los lenguajes detectados; por ejemplo `lang-python`); cita `PY-XX` en las observaciones cuando aplique.
-2. Lee el plan (en `docs/plans/`, el que te indique el orquestador): las etapas a revisar, sus criterios de "Lista para aprobar cuando", los riesgos y lo que está fuera de alcance. **Si es un encargo directo** (camino directo, sin plan), no hay plan que leer: los criterios son los **criterios de aceptación del encargo** y revisas como una sola etapa, con la subsección "Revisión liviana (camino directo)".
-3. Recibe del orquestador el **SHA base de la tanda** y la **lista de etapas a revisar** (una tanda puede ser de una sola etapa). Si no recibes la lista, pídela: sin ella no sabes qué etapas juzgar (en un encargo directo no hay lista de etapas: es una sola y no la pides). Obtén los cambios reales con `git diff <base>..HEAD` (no `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), más `git log --reverse --format='%H %s' <base>..HEAD` y `git status` (el árbol debe estar limpio salvo `docs/plans/`). Si el proyecto no usa git, revisa los archivos que indica el implementer.
+2. Lee el plan (en la ruta que te dé el orquestador, dentro de `.harness/planes/`): las etapas a revisar, sus criterios de "Lista para aprobar cuando", los riesgos y lo que está fuera de alcance. **Si es un encargo directo** (camino directo, sin plan), no hay plan que leer: los criterios son los **criterios de aceptación del encargo** y revisas como una sola etapa, con la subsección "Revisión liviana (camino directo)".
+3. Recibe del orquestador el **SHA base de la tanda** y la **lista de etapas a revisar** (una tanda puede ser de una sola etapa). Si no recibes la lista, pídela: sin ella no sabes qué etapas juzgar (en un encargo directo no hay lista de etapas: es una sola y no la pides). Obtén los cambios reales con `git diff <base>..HEAD` (no `git diff` a secas: con commits por etapa el árbol de trabajo está limpio y el diff sale vacío), más `git log --reverse --format='%H %s' <base>..HEAD` y `git status` (el árbol debe estar limpio: `git status` vacío, sin excepciones). Si el proyecto no usa git, revisa los archivos que indica el implementer.
 
 **No confíes en el reporte del implementer**: es una guía de dónde mirar, no una prueba. Verifica tú mismo en el código.
 
@@ -77,7 +77,7 @@ Si alguna etapa volvió del `implementer`, el orquestador te entrega, además de
 
 - Revisa **completo** el diff incremental `git diff <ultimo>..HEAD`: todas tus reglas, sobre esas líneas.
 - Verifica **una por una** tus observaciones anteriores y comprueba de nuevo los criterios de "Lista para aprobar cuando" que tocan los archivos cambiados.
-- **Amplía a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si cambió el plan (su contenido o los criterios de la etapa; no cuentan las marcas de estado ni la bitácora que edita el orquestador).
+- **Amplía a revisión completa de `<base>..HEAD`** solo si el diff incremental toca archivos que no aparecen en ninguna de las observaciones combinadas, o si el encargo dice `Plan cambió: sí — etapas N…` (el orquestador lo informa; no cuentan las marcas de estado ni la bitácora). Si la línea `Plan cambió:` falta, asume que no cambió y anótalo como `[menor]`.
 - Si habías aprobado, verifica solo los commits nuevos (`<ultimo>..HEAD`).
 - Revisas **solo las etapas de la lista de la ronda**; las que ya estaban aprobadas no se vuelven a revisar salvo que el orquestador las incluya.
 - Tu veredicto sigue cubriendo `<base>..HEAD`.
