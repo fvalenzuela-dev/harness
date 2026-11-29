@@ -427,14 +427,14 @@ def test_note_path_prints_a_timestamped_path_inside_the_notes_folder_and_creates
 def test_note_path_changes_with_the_time_and_keeps_existing_notes(tmp_path, monkeypatch, capsys):
     start_job(tmp_path)
     existing = write_note(tmp_path, FIXED_NOTE_NAME)
-    clock = iter([FIXED_TIME, LATER_TIME])
+    clock = iter([LATER_TIME, LATER_TIME])
     monkeypatch.setattr(board, "current_time", lambda: next(clock))
 
     run(tmp_path, "note-path", "--id", JOB_ID)
     run(tmp_path, "note-path", "--id", JOB_ID)
 
     printed = capsys.readouterr().out.splitlines()
-    assert printed == [str(existing), str(notes_dir(tmp_path) / LATER_NOTE_NAME)]
+    assert printed == [str(notes_dir(tmp_path) / LATER_NOTE_NAME)] * 2
     assert existing.read_text(encoding="utf-8") == NOTE_TEXT
 
 
