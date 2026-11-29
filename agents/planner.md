@@ -59,6 +59,8 @@ Para definir las pruebas de cada etapa, usa la skill `testing-standards` (ya car
 
 Ordena las etapas de menor a mayor riesgo cuando sea posible. Si una depende de otra, dilo explícitamente.
 
+- **Cambio de responsable:** si una etapa cambia qué agente hace una tarea o en qué orden (quién decide la rama, arma una ruta o escribe un archivo), el plan declara quién la hace ahora y en qué paso del flujo, y comprueba que ese agente ya tiene el dato que necesita en ese momento, sin depender de algo que se produce después. Ejemplo: al nombrar el plan desde la rama, la rama debe decidirla el orquestador antes de invocar al planner, y el plan debía decirlo.
+
 El flujo será: se implementa la tanda 1 (sus etapas, en orden) → uno o más agentes revisores dan un veredicto por etapa → las etapas aprobadas quedan aprobadas y, cuando lo están todas, se pasa a la tanda 2; las rechazadas vuelven a implementación. Solo se consulta al usuario si un revisor tiene dudas.
 
 Por eso los criterios de **"Lista para aprobar cuando"** son lo más importante del plan: es lo que usarán los revisores para decidir. Escríbelos **concretos y comprobables** (por ejemplo "el campo `telefono` se guarda en la tabla `usuarios` y se muestra al recargar el perfil"), nunca vagos (por ejemplo "funciona bien").
