@@ -39,7 +39,7 @@ Reglas de medición:
 - Tabla de tiempos por agente e iteración, y el total de la tanda.
 - Por cada etapa de la tanda: su resultado final y su nº de rechazos (los rechazos se cuentan por etapa).
 - Cada rechazo, con su etapa, su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
-- Fricciones: tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
+- Fricciones: plan B de la reanudación (el `implementer` ya no existía o `SendMessage` falló), tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
 - La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la tanda siguiente) y remite a este reporte.
 
 ## 4. Cuándo se escribe
@@ -88,7 +88,11 @@ Con varias etapas, la columna Resultado de cada revisor lista el resultado de ca
 - **Veredicto por etapa** (solo en tandas de varias etapas): una línea por revisor y etapa, con `agente` igual al revisor, `etapa` = N, `segundos` y `tokens` en `null`, y su `resultado` y `confianza`. El `test-reviewer` solo aparece en las etapas con código.
 - **`etapa_total`:** una línea por etapa con su `resultado` final; `segundos` y `tokens` en `null` si la tanda tiene varias etapas (no se pueden separar; el costo está en `tanda_total`).
 - **Plan sin `## Tandas`:** cada etapa es su propia tanda y el número de tanda es el número de etapa (`tanda` = N, `etapas` = [N]).
-- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`; las líneas sin `camino` se leen como `"completo"`.
+- **`reanudado` (solo en las líneas del `implementer`):** `true` si esa vuelta fue una reanudación del mismo agente con `SendMessage` tras un rechazo (ver `agents/orchestrator.md`, paso 5 de "Ejecutar por tandas"), `false` si fue una delegación nueva (incluido el plan B, cuando el agente ya no existía y se creó uno nuevo). Las líneas sin el campo se leen como `false`; el resto del esquema no cambia. Cada vuelta reanudada es una iteración con su propia línea.
+  - **Cómo se anotan sus tokens:** tal cual los informa la herramienta, sin estimar ni restar (regla de "Tokens por agente"). Medición única hecha en una sesión real (no generalizar): la primera vuelta de un `implementer` informó `subagent_tokens` 54003 con 4 herramientas y 38128 ms; la vuelta reanudada, una respuesta corta sin herramientas, informó 54625 con 0 herramientas y 3847 ms. Es decir, `tool_uses` y `duration_ms` son **por vuelta**, pero `subagent_tokens` **no** es el consumo de la vuelta ni un acumulado que se suma: parece el **tamaño del contexto del agente al terminar la vuelta**.
+  - **Consecuencias:** el número de una vuelta reanudada **no es comparable por resta ni por suma** con el de la vuelta anterior. El ahorro de reanudar se mide con `segundos` (duración) y con el número de herramientas usadas, **no restando tokens**. Los totales de tokens de una tanda con vueltas reanudadas suman el contexto final de cada vuelta (misma convención que el resto), lo que **sobrestima** el costo real de la reanudación; dilo en la línea de fricciones del reporte cuando haya habido una.
+  - **Pendiente de verificación por una persona:** qué ocurre al reanudar desde **otra sesión** (por eso existe el plan B) y si un agente reanudado relee el plan por su cuenta.
+- **Líneas viejas** sin `tanda` ni `etapas` se leen como `tanda = etapa` y `etapas = [etapa]`; las líneas sin `camino` se leen como `"completo"`; las líneas sin `reanudado` se leen como `false`.
 - Una tanda de una etapa produce las mismas líneas de antes más `tanda`, `etapas` y una línea `tanda_total`; los `null` no suman, así que las sumas de tokens por agente siguen siendo comparables.
 
 Ejemplo de una tanda de una etapa:
