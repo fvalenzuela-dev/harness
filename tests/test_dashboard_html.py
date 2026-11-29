@@ -13,27 +13,24 @@ from pathlib import Path
 import board
 
 DASHBOARD_PATH = Path(__file__).resolve().parent.parent / "board" / "dashboard.html"
-EXTERNAL_URL_ATTRIBUTE = re.compile(r"""\b(?:src|href)\s*=\s*["']\s*(?:https?:)?//""", re.IGNORECASE)
+EXTERNAL_URL_ATTRIBUTE = re.compile(r"""\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?//""", re.IGNORECASE)
 EXTERNAL_CSS_IMPORT = re.compile(r"""@import|url\(\s*["']?\s*(?:https?:)?//""", re.IGNORECASE)
 EXTERNAL_FETCH = re.compile(r"""fetch\(\s*["'`]\s*(?:https?:)?//""", re.IGNORECASE)
+ABSOLUTE_URL = re.compile(r"""https?://|(?<![\w:])//[\w.-]""", re.IGNORECASE)
+DYNAMIC_IMPORT = re.compile(r"\bimport\s*\(")
 FETCH_BOARD = re.compile(r"fetch\(", re.IGNORECASE)
 HTML_INJECTION_APIS = ("innerHTML", "insertAdjacentHTML", "outerHTML", "document.write")
 ENGLISH_UI_WORDS = ("Loading", "Error", "Waiting")
-POLL_INTERVAL_MS = "3000"
-ALL_LABELLED_VALUES = (
-    board.STAGE_STATUSES
-    + (
-        board.PHASE_PLANNING,
-        board.PHASE_IMPLEMENTING,
-        board.PHASE_REVIEWING,
-        board.PHASE_WAITING_HUMAN,
-        board.PHASE_DONE,
-        board.PHASE_STOPPED,
-    )
-    + board.PAUSE_REASONS
-    + board.VERDICT_RESULTS
-    + board.JOB_PATHS
-)
+POLL_INTERVAL_CONSTANT = re.compile(r"POLL_INTERVAL_MS\s*=\s*3000\s*;")
+POLL_TIMER = re.compile(r"set(?:Interval|Timeout)\([^;]*\bPOLL_INTERVAL_MS\b")
+PHASES = tuple(value for name, value in vars(board).items() if name.startswith("PHASE_"))
+LABEL_MAPS = {
+    "PHASE_LABELS": PHASES,
+    "STATUS_LABELS": board.STAGE_STATUSES,
+    "PATH_LABELS": board.JOB_PATHS,
+    "PAUSE_REASON_LABELS": board.PAUSE_REASONS,
+    "VERDICT_LABELS": board.VERDICT_RESULTS,
+}
 
 
 def read_dashboard() -> str:
@@ -51,10 +48,20 @@ def test_declares_spanish_language():
     assert 'lang="es"' in read_dashboard()
 
 
+def label_map_keys(text: str, map_name: str) -> list[str]:
+    """Return the keys declared inside the ``const <map_name> = {...};`` block."""
+    block = re.search(rf"const {map_name} = \{{(.*?)\n\}};", text, re.DOTALL)
+    if block is None:
+        return []
+    return re.findall(r'^\s*"([^"]+)":', block.group(1), re.MULTILINE)
+
+
 def test_references_no_external_resources():
     text = read_dashboard()
 
     assert text != ""
+    assert ABSOLUTE_URL.search(text) is None
+    assert DYNAMIC_IMPORT.search(text) is None
     assert EXTERNAL_URL_ATTRIBUTE.search(text) is None
     assert EXTERNAL_CSS_IMPORT.search(text) is None
     assert EXTERNAL_FETCH.search(text) is None
@@ -69,16 +76,23 @@ def test_fetches_board_json_without_cache():
 
 
 def test_polls_every_three_seconds():
-    assert POLL_INTERVAL_MS in read_dashboard()
+    text = read_dashboard()
+
+    assert POLL_INTERVAL_CONSTANT.search(text) is not None
+    assert POLL_TIMER.search(text) is not None
 
 
 def test_every_value_of_board_py_has_a_label():
     text = read_dashboard()
 
-    missing = [value for value in ALL_LABELLED_VALUES if f'"{value}":' not in text]
+    missing = {
+        map_name: [value for value in values if value not in label_map_keys(text, map_name)]
+        for map_name, values in LABEL_MAPS.items()
+    }
 
     assert text != ""
-    assert missing == []
+    assert PHASES != ()
+    assert missing == {map_name: [] for map_name in LABEL_MAPS}
 
 
 def test_never_injects_html():
