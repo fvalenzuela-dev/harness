@@ -38,6 +38,7 @@ MARK_TRANSITIONS = {
     STATUS_DONE: (BOX_IN_PROGRESS, BOX_DONE),
 }
 ID_SUFFIX_TEMPLATE = " — {job_id}"
+JOB_ID_PATTERN = re.compile(r"[^\s\x00-\x1f\x7f]+")
 EMPTY_EXIT_CODE = 3
 COMMAND_NEXT = "next"
 COMMAND_MARK = "mark"
@@ -56,6 +57,11 @@ MISSING_BACKLOG_MESSAGE = "No existe {path}; use next para crearlo."
 UNREADABLE_BACKLOG_MESSAGE = "No se pudo leer {path} como texto UTF-8: {detail}. No se modificó nada."
 LINE_OUT_OF_RANGE_MESSAGE = "La línea {line} no existe en {path}; tiene {total} líneas."
 NOT_AN_ITEM_MESSAGE = "La línea {line} no es un ítem con casilla (\"- [ ] texto\")."
+INVALID_JOB_ID_MESSAGE = "El valor de --id no es válido: no puede estar vacío ni tener espacios o caracteres de control."
+LINE_REQUIRED_MESSAGE = "Para pasar a {status} hay que indicar --line."
+NOT_THIS_JOB_MESSAGE = "La línea {line} no pertenece al trabajo {job_id}: su texto no termina en \"— {job_id}\". No se modificó nada."
+NO_JOB_ITEM_MESSAGE = "En {path} no hay ningún ítem [~] que termine en \"— {job_id}\". No se modificó nada."
+SEVERAL_JOB_ITEMS_MESSAGE = "En {path} hay más de un ítem [~] que termina en \"— {job_id}\" (líneas {lines}); use --line."
 WRONG_BOX_MESSAGE = "La línea {line} tiene la casilla [{box}]; para pasar a {status} debe tener [{expected}]."
 
 
@@ -95,6 +101,42 @@ def match_item(raw_line: str) -> Optional["re.Match[str]"]:
     return ITEM_PATTERN.match(body)
 
 
+def has_job_suffix(item: "re.Match[str]", job_id: str) -> bool:
+    """Return whether the text of ``item`` ends with the id suffix of ``job_id``."""
+    return item.group("text").endswith(ID_SUFFIX_TEMPLATE.format(job_id=job_id))
+
+
+def check_job_id(job_id: str) -> str:
+    """Return ``job_id`` when it is non-empty and free of whitespace and control characters.
+
+    Raises:
+        BoardError: If the id could break the structure of the backlog line.
+    """
+    if not JOB_ID_PATTERN.fullmatch(job_id):
+        raise BoardError(INVALID_JOB_ID_MESSAGE)
+    return job_id
+
+
+def find_job_line(lines: List[str], job_id: str, path: str) -> int:
+    """Return the number of the only ``[~]`` item that ends with the suffix of ``job_id``.
+
+    Raises:
+        BoardError: If no item or more than one item matches.
+    """
+    found = []
+    for number, raw_line in enumerate(lines, start=1):
+        item = match_item(raw_line)
+        if item and item.group("box") == BOX_IN_PROGRESS and has_job_suffix(item, job_id):
+            found.append(number)
+    if not found:
+        raise BoardError(NO_JOB_ITEM_MESSAGE.format(path=path, job_id=job_id))
+    if len(found) > 1:
+        raise BoardError(
+            SEVERAL_JOB_ITEMS_MESSAGE.format(path=path, job_id=job_id, lines=", ".join(map(str, found)))
+        )
+    return found[0]
+
+
 def next_item(root: str, args: argparse.Namespace) -> int:
     """Print the first pending item as ``<line>: <text>``, creating the file when missing.
 
@@ -113,7 +155,10 @@ def next_item(root: str, args: argparse.Namespace) -> int:
         board.write_file_atomically(root, path, BACKLOG_HEADER.encode("utf-8"), BACKLOG_TEMP_PREFIX)
         print(CREATED_MESSAGE.format(path=path))
         return EMPTY_EXIT_CODE
-    board.ensure_git_exclude(root)
+    try:
+        board.ensure_git_exclude(root)
+    except OSError as error:
+        raise BoardError(board.WRITE_ERROR_MESSAGE.format(path=path, detail=error))
     for number, raw_line in enumerate(read_backlog(path).split(LINE_SEPARATOR), start=1):
         item = match_item(raw_line)
         if item and item.group("box") == BOX_PENDING:
@@ -126,8 +171,10 @@ def next_item(root: str, args: argparse.Namespace) -> int:
 def mark_item(root: str, args: argparse.Namespace) -> int:
     """Move one item from ``[ ]`` to ``[~]`` or from ``[~]`` to ``[x]``, tagging it with the job id.
 
-    The id suffix is appended after the item text unless the line already ends with it.
-    Nothing else in the file changes.
+    Moving to ``[~]`` appends the id suffix after the item text unless it is already there. Moving to ``[x]`` requires
+    that the text already ends with that suffix, so an item of another job is never closed;
+    without ``--line`` the only ``[~]`` item ending with the suffix is used. Nothing else
+    in the file changes.
 
     Args:
         root: Project root.
@@ -137,29 +184,38 @@ def mark_item(root: str, args: argparse.Namespace) -> int:
         ``0`` once the line is rewritten.
 
     Raises:
-        BoardError: On an unknown status, a missing file, a line out of range or that is
-            not an item, or an item whose current box does not allow the transition.
+        BoardError: On an invalid id or status, a missing file, a missing ``--line`` when
+            moving to ``[~]``, a line out of range, that is not an item, whose box does not
+            allow the transition or that does not belong to the job, or when no single line
+            matches the id.
     """
+    job_id = check_job_id(args.id)
     status = board.choice(args.status, tuple(MARK_TRANSITIONS), board.INVALID_STATUS_MESSAGE)
     path = backlog_file_path(root)
     lines = read_backlog(path).split(LINE_SEPARATOR)
-    if not 1 <= args.line <= len(lines):
-        raise BoardError(LINE_OUT_OF_RANGE_MESSAGE.format(line=args.line, path=path, total=len(lines)))
-    raw_line = lines[args.line - 1]
+    line_number = args.line
+    if line_number is None:
+        if status != STATUS_DONE:
+            raise BoardError(LINE_REQUIRED_MESSAGE.format(status=status))
+        line_number = find_job_line(lines, job_id, path)
+    if not 1 <= line_number <= len(lines):
+        raise BoardError(LINE_OUT_OF_RANGE_MESSAGE.format(line=line_number, path=path, total=len(lines)))
+    raw_line = lines[line_number - 1]
     item = match_item(raw_line)
     if item is None:
-        raise BoardError(NOT_AN_ITEM_MESSAGE.format(line=args.line))
+        raise BoardError(NOT_AN_ITEM_MESSAGE.format(line=line_number))
     expected_box, new_box = MARK_TRANSITIONS[status]
     if item.group("box") != expected_box:
         raise BoardError(
-            WRONG_BOX_MESSAGE.format(line=args.line, box=item.group("box"), status=status, expected=expected_box)
+            WRONG_BOX_MESSAGE.format(line=line_number, box=item.group("box"), status=status, expected=expected_box)
         )
-    text_end = item.end("text")
-    suffix = ID_SUFFIX_TEMPLATE.format(job_id=args.id)
-    if not item.group("text").endswith(suffix):
-        raw_line = raw_line[:text_end] + suffix + raw_line[text_end:]
+    if status == STATUS_DONE and not has_job_suffix(item, job_id):
+        raise BoardError(NOT_THIS_JOB_MESSAGE.format(line=line_number, job_id=job_id))
+    if status != STATUS_DONE and not has_job_suffix(item, job_id):
+        text_end = item.end("text")
+        raw_line = raw_line[:text_end] + ID_SUFFIX_TEMPLATE.format(job_id=job_id) + raw_line[text_end:]
     box_start = item.start("box")
-    lines[args.line - 1] = raw_line[:box_start] + new_box + raw_line[box_start + len(expected_box) :]
+    lines[line_number - 1] = raw_line[:box_start] + new_box + raw_line[box_start + len(expected_box) :]
     board.write_file_atomically(
         root, path, LINE_SEPARATOR.join(lines).encode("utf-8"), BACKLOG_TEMP_PREFIX
     )
@@ -173,7 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True, parser_class=board.BoardArgumentParser)
     subparsers.add_parser(COMMAND_NEXT, help="Imprime el primer ítem pendiente.")
     mark = subparsers.add_parser(COMMAND_MARK, help="Cambia la casilla de un ítem.")
-    mark.add_argument("--line", required=True, type=int)
+    mark.add_argument("--line", type=int, default=None)
     mark.add_argument("--status", required=True)
     mark.add_argument("--id", required=True)
     return parser
