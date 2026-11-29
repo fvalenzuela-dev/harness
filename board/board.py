@@ -57,7 +57,7 @@ DASHBOARD_HOST = "127.0.0.1"
 DEFAULT_DASHBOARD_PORT = 8765
 MIN_DASHBOARD_PORT = 1024
 MAX_DASHBOARD_PORT = 65535
-SERVER_COMMAND_TEMPLATE = "python3 -m http.server {port} --bind {host} --directory {directory}"
+SERVER_COMMAND_TEMPLATE = "python3 -I -u -m http.server {port} --bind {host} --directory {directory}"
 DASHBOARD_URL_TEMPLATE = "http://{host}:{port}/"
 
 SUCCESS_EXIT_CODE = 0
@@ -137,7 +137,7 @@ UNREADABLE_BOARD_MESSAGE = (
     "corrija o elimine el archivo y vuelva a intentarlo."
 )
 INVALID_PORT_MESSAGE = "El puerto {value} no es válido; use un número entre {min} y {max}."
-DASHBOARD_COPY_ERROR_MESSAGE = "No se pudo copiar el dashboard {source} a {target}: {detail}. No se modificó nada."
+DASHBOARD_COPY_ERROR_MESSAGE = "No se pudo copiar el dashboard {source} a {target}: {detail}."
 USAGE_ERROR_MESSAGE = "Uso incorrecto: {detail}"
 WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}. No se modificó nada."
 
