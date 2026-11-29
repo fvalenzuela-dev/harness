@@ -287,7 +287,7 @@ def test_next_fails_with_a_message_when_the_git_exclude_cannot_be_written(tmp_pa
     exit_code = run_backlog(tmp_path, "next")
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
-    assert capsys.readouterr().err != ""
+    assert "No se pudo escribir" in capsys.readouterr().err
     assert read_backlog(tmp_path) == MIXED_BACKLOG
 
 
@@ -400,3 +400,83 @@ def test_next_fails_when_the_backlog_path_is_a_folder(tmp_path, capsys):
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert "backlog.md" in capsys.readouterr().err
+
+
+def mark_done_either_way(root, job_id, line):
+    """Close ``line`` with ``--line`` or by id alone, as the two ways to call ``mark``."""
+    if line is None:
+        return mark_by_id(root, "done", job_id)
+    return mark(root, line, "done", job_id)
+
+
+@pytest.mark.parametrize("line", [1, None])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "- [~] algo — otra-tarea\n",
+        "- [~] algo — tarea y más texto\n",
+        "- [~] algo —tarea\n",
+        "- [~] algo - tarea\n",
+        "- [~] algo — TAREA\n",
+    ],
+)
+def test_mark_done_requires_the_exact_suffix_at_the_end_of_the_item_text(tmp_path, capsys, content, line):
+    write_backlog(tmp_path, content)
+
+    exit_code = mark_done_either_way(tmp_path, "tarea", line)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "tarea" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == content
+
+
+@pytest.mark.parametrize("line", [1, None])
+def test_mark_done_ignores_trailing_spaces_after_the_suffix(tmp_path, line):
+    write_backlog(tmp_path, "- [~] algo — tarea   \n")
+
+    exit_code = mark_done_either_way(tmp_path, "tarea", line)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == "- [x] algo — tarea   \n"
+
+
+def test_mark_done_without_a_line_closes_only_the_in_progress_item_among_other_boxes(tmp_path):
+    content = "- [ ] x — ID\n- [x] y — ID\n- [~] z — ID\n"
+    write_backlog(tmp_path, content)
+
+    exit_code = mark_by_id(tmp_path, "done", "ID")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == "- [ ] x — ID\n- [x] y — ID\n- [x] z — ID\n"
+
+
+@pytest.mark.parametrize("content", ["- [ ] x — ID\n", "- [x] y — ID\n", "- [ ] x — ID\n- [x] y — ID\n"])
+def test_mark_done_without_a_line_fails_when_the_matching_items_are_not_in_progress(tmp_path, capsys, content):
+    write_backlog(tmp_path, content)
+
+    exit_code = mark_by_id(tmp_path, "done", "ID")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "no hay ningún ítem [~]" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == content
+
+
+def test_mark_in_progress_does_not_repeat_a_job_id_the_item_already_ends_with(tmp_path):
+    write_backlog(tmp_path, "- [ ] algo — %s\n" % JOB_ID)
+
+    exit_code = mark(tmp_path, 1, "in_progress")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert read_backlog(tmp_path) == "- [~] algo — %s\n" % JOB_ID
+
+
+@pytest.mark.parametrize("status", ["in_progress", "done"])
+def test_mark_rejects_a_line_with_a_checkbox_in_the_middle_that_is_not_an_item(tmp_path, capsys, status):
+    content = "texto con [ ] en medio — %s\n" % JOB_ID
+    write_backlog(tmp_path, content)
+
+    exit_code = mark(tmp_path, 1, status)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "no es un ítem" in capsys.readouterr().err
+    assert read_backlog(tmp_path) == content
