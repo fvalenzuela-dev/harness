@@ -459,3 +459,33 @@ def test_job_start_accepts_ticket_and_kebab_case_ids(tmp_path, job_id):
 
     assert exit_code == SUCCESS_EXIT_CODE
     assert load(tmp_path)["jobs"][0]["id"] == job_id
+
+
+INVALID_ID_COMMANDS = [
+    ("stage-set", "--stage", "1", "--status", "approved"),
+    ("close", "--result", "stopped"),
+    ("review-start", "--iteration", "1", "--base-sha", "abc1234", "--reviewer", "reviewer"),
+    ("verdict-path", "--iteration", "1", "--reviewer", "reviewer"),
+    (
+        "verdict", "--reviewer", "reviewer", "--result", "APROBADA", "--confidence", "0.9",
+        "--file", "x.md", "--reviewed-sha", "abc1234",
+    ),
+    ("pause", "--reason", "decision", "--detail", "Detalle"),
+    ("note-path",),
+    ("resume", "--decision", "approve"),
+]
+
+
+@pytest.mark.parametrize("command", INVALID_ID_COMMANDS, ids=[command[0] for command in INVALID_ID_COMMANDS])
+@pytest.mark.parametrize("job_id", ["../x", "a/b", "..", "dos palabras"])
+def test_every_command_with_an_id_rejects_one_that_could_leave_the_jobs_folder(tmp_path, capsys, command, job_id):
+    run(tmp_path, "job-start", "--id", "demo", "--title", "Demo", "--path", "directo", "--branch", BRANCH)
+    before = board_path(tmp_path).read_bytes()
+    capsys.readouterr()
+
+    exit_code = run(tmp_path, command[0], "--id", job_id, *command[1:])
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "El valor de --id no es válido" in capsys.readouterr().err
+    assert board_path(tmp_path).read_bytes() == before
+    assert not (tmp_path / ".harness" / "trabajos").exists()

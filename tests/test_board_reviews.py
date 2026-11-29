@@ -5,6 +5,7 @@ the resulting ``.harness/board.json``. Error cases assert a specific Spanish
 message so they cannot pass because of a generic usage error.
 """
 
+import os
 import re
 
 import pytest
@@ -299,6 +300,25 @@ def test_verdict_with_file_outside_harness_folder_fails(tmp_path, capsys):
     )
 
     assert_rejected(tmp_path, capsys, before, "No existe el archivo de veredicto", exit_code)
+
+
+def test_verdict_with_a_symlink_to_a_file_outside_the_verdicts_folder_fails(tmp_path, capsys):
+    root = tmp_path.resolve()
+    start_staged_job(root)
+    start_round(root)
+    outside = root / "outside.md"
+    outside.write_text("x", encoding="utf-8")
+    link = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "link.md"
+    link.parent.mkdir(parents=True)
+    os.symlink(outside, link)
+    before = board_path(root).read_bytes()
+
+    exit_code = run(
+        root, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER, "--result", "APROBADA",
+        "--confidence", "0.9", "--file", str(link), "--reviewed-sha", REVIEWED_SHA, "--stage", "1",
+    )
+
+    assert_rejected(root, capsys, before, "No existe el archivo de veredicto", exit_code)
 
 
 def test_pause_records_reason_stages_and_waiting_human_phase(tmp_path):

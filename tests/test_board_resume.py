@@ -7,6 +7,7 @@ stays identical byte for byte. The clock is injected through ``board.current_tim
 """
 
 import json
+import os
 from datetime import datetime, timezone
 
 import pytest
@@ -39,7 +40,9 @@ def stage_statuses(root):
 
 
 def start_job(root, job_id=JOB_ID, stage_count=3):
-    stages = [option for number in range(1, stage_count + 1) for option in ("--stage", "%d|Stage %d|1" % (number, number))]
+    stages = [
+        option for number in range(1, stage_count + 1) for option in ("--stage", "%d|Stage %d|1" % (number, number))
+    ]
     return run(
         root, "job-start", "--id", job_id, "--title", "Demo", "--path", "completo",
         "--branch", "feature/demo", *stages,
@@ -468,3 +471,106 @@ def test_note_path_fails_with_a_message_when_the_folder_cannot_be_created(tmp_pa
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert "No se pudo escribir" in error
     assert str(job_folder / "notas") in error
+
+
+def test_return_rejects_a_note_file_that_is_a_symlink_to_a_file_outside_the_notes_folder(tmp_path, capsys):
+    root = tmp_path.resolve()
+    paused_board(root)
+    outside = root / "outside.md"
+    outside.write_text(NOTE_TEXT, encoding="utf-8")
+    link = notes_dir(root) / "link.md"
+    link.parent.mkdir(parents=True)
+    os.symlink(outside, link)
+    before = board_path(root).read_bytes()
+
+    exit_code = resume(root, "return", "--note-file", str(link))
+
+    assert_rejected(root, capsys, before, "No existe el archivo de nota", exit_code)
+
+
+def test_return_rejects_a_note_file_inside_a_symlinked_folder_that_points_outside(tmp_path, capsys):
+    root = tmp_path.resolve()
+    paused_board(root)
+    outside_folder = root / "outside"
+    outside_folder.mkdir()
+    (outside_folder / "note.md").write_text(NOTE_TEXT, encoding="utf-8")
+    notes_dir(root).mkdir(parents=True)
+    os.symlink(outside_folder, notes_dir(root) / "linked")
+    before = board_path(root).read_bytes()
+
+    exit_code = resume(root, "return", "--note-file", str(notes_dir(root) / "linked" / "note.md"))
+
+    assert_rejected(root, capsys, before, "No existe el archivo de nota", exit_code)
+
+
+def test_return_accepts_a_note_file_reached_through_a_symlinked_project_root(tmp_path):
+    real_root = tmp_path / "real"
+    real_root.mkdir()
+    root_link = tmp_path / "link"
+    os.symlink(real_root, root_link)
+    paused_board(root_link)
+    note = write_note(root_link)
+
+    exit_code = resume(root_link, "return", "--note-file", str(note))
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(root_link)["notes"] == ["trabajos/demo/notas/nota.md"]
+
+
+def printed_pause(capsys):
+    return json.loads(capsys.readouterr().out)
+
+
+def test_resume_prints_the_pause_it_removed_when_approving(tmp_path, capsys):
+    start_job(tmp_path)
+    pause(tmp_path, "low_confidence", 1, 3)
+    removed = get_job(tmp_path)["pause"]
+    capsys.readouterr()
+
+    exit_code = resume(tmp_path, "approve")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert printed_pause(capsys) == {
+        "since": removed["since"],
+        "reason": "low_confidence",
+        "detail": "Detalle",
+        "stages": [1, 3],
+        "decision": "approve",
+    }
+
+
+def test_resume_prints_the_pause_it_removed_when_returning(tmp_path, capsys):
+    paused_board(tmp_path, "three_rejections", (2,))
+    removed = get_job(tmp_path)["pause"]
+    note = write_note(tmp_path)
+    capsys.readouterr()
+
+    exit_code = resume(tmp_path, "return", "--note-file", str(note))
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert printed_pause(capsys) == {
+        "since": removed["since"],
+        "reason": "three_rejections",
+        "detail": "Detalle",
+        "stages": [2],
+        "decision": "return",
+    }
+
+
+def test_resume_prints_an_empty_stage_list_for_a_pause_without_stages(tmp_path, capsys):
+    paused_board(tmp_path, "decision", ())
+    capsys.readouterr()
+
+    resume(tmp_path, "approve")
+
+    assert printed_pause(capsys)["stages"] == []
+
+
+def test_resume_prints_nothing_when_it_fails(tmp_path, capsys):
+    paused_board(tmp_path)
+    capsys.readouterr()
+
+    exit_code = resume(tmp_path, "return")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert capsys.readouterr().out == ""
