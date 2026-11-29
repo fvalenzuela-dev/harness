@@ -334,7 +334,8 @@ def verdict_with_file(root, file_option):
 def harness_file(root, relative):
     path = root / ".harness" / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("content", encoding="utf-8")
+    if not path.exists():
+        path.write_text("content", encoding="utf-8")
     return path
 
 
