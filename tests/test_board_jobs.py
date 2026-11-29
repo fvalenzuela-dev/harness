@@ -6,7 +6,10 @@ the resulting ``.harness/board.json``.
 
 import json
 import os
+import shutil
 import subprocess
+
+import pytest
 
 import board
 
@@ -14,6 +17,7 @@ INVALID_USAGE_EXIT_CODE = 2
 SUCCESS_EXIT_CODE = 0
 JOB_ID = "demo"
 BRANCH = "feature/demo"
+GIT_AVAILABLE = shutil.which("git") is not None
 
 
 def run(root, *args):
@@ -270,6 +274,71 @@ def test_git_exclude_keeps_existing_lines_and_adds_missing_newline(tmp_path):
     start_job(tmp_path)
 
     assert (info / "exclude").read_text(encoding="utf-8").splitlines() == ["*.log", ".harness/"]
+
+
+def git(cwd, *args):
+    """Run git in ``cwd`` with a fixed identity and return its stdout."""
+    completed = subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+        cwd=str(cwd), capture_output=True, text=True, check=True,
+    )
+    return completed.stdout
+
+
+@pytest.mark.skipif(not GIT_AVAILABLE, reason="git is not installed")
+def test_job_start_in_git_worktree_excludes_harness_folder_once(tmp_path):
+    main_repo = tmp_path / "main"
+    worktree = tmp_path / "wt"
+    main_repo.mkdir()
+    git(main_repo, "init", "-q")
+    git(main_repo, "commit", "-q", "--allow-empty", "-m", "init")
+    git(main_repo, "worktree", "add", "-q", str(worktree), "-b", "work")
+    assert worktree.joinpath(".git").is_file()
+
+    start_job(worktree)
+    start_job(worktree)
+
+    status = git(worktree, "status", "--porcelain")
+    exclude = (main_repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert ".harness" not in status
+    assert exclude.splitlines().count(".harness/") == 1
+
+
+def test_git_exclude_falls_back_to_git_folder_when_git_is_unavailable(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+
+    def missing_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(board.subprocess, "run", missing_git)
+
+    exit_code = start_job(tmp_path)
+
+    exclude = (tmp_path / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert exclude.splitlines() == [".harness/"]
+
+
+def test_git_exclude_failure_leaves_board_json_unchanged(tmp_path):
+    start_job(tmp_path)
+    before = board_path(tmp_path).read_text(encoding="utf-8")
+    (tmp_path / ".git" / "info" / "exclude").mkdir(parents=True)
+
+    exit_code = run(
+        tmp_path, "job-start", "--id", "other", "--title", "Other", "--path", "directo",
+        "--branch", BRANCH,
+    )
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert board_path(tmp_path).read_text(encoding="utf-8") == before
+
+
+def test_job_start_with_repeated_stage_numbers_fails_and_changes_nothing(tmp_path, capsys):
+    exit_code = start_job(tmp_path, "--stage", "1|First|1", "--stage", "1|Again|1")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert capsys.readouterr().err.strip() != ""
+    assert not board_path(tmp_path).exists()
 
 
 def test_job_start_without_git_folder_succeeds_and_does_not_touch_gitignore(tmp_path):
