@@ -7,6 +7,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ### Agregado
 - Estado durable en `.harness/` con `board/board.py` (trabajos, etapas, rondas de revisión, veredictos y pausas en `board.json`, escritura atómica y validada) y veredictos guardados como archivos por el orquestador (etapas 1 a 3 del plan `fabrica-visual`).
 - Tablero HTML en vivo (`board/dashboard.html`, sin dependencias externas) y comando `/harness:tablero`, que lo copia a `.harness/index.html` con el subcomando `dashboard` de `board.py` y levanta un servidor solo sobre `.harness/` y en `127.0.0.1` (etapas 4 y 5 del plan `fabrica-visual`).
+- Cola de trabajo: `board/backlog.py` (`next` y `mark` sobre `.harness/backlog.md`, sin tocar el resto del archivo) y comando `/harness:siguiente`, que toma un solo ítem por invocación y lo procesa como un pedido nuevo del usuario (etapa 6 del plan `fabrica-visual`).
 
 ## [0.10.0] - 2026-11-20
 

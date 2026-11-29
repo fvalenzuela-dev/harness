@@ -51,7 +51,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── board/                 # board.py (estado de trabajos en .harness/board.json) y dashboard.html (tablero)
+├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) y dashboard.html (tablero)
 ├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
@@ -115,6 +115,19 @@ Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y lo
 - Solo sirve la carpeta `.harness/` y solo en `127.0.0.1`: el código y los archivos con secretos del proyecto no se exponen.
 - Se actualiza solo cada 3 segundos y no requiere internet.
 - Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
+
+### Cola de trabajo (opcional)
+
+Para dejar una lista de pedidos y que el harness los tome de a uno, escribir `.harness/backlog.md` (local, ignorado por git) con una línea por ítem:
+
+```
+- [ ] Agregar la validación del correo en el formulario de registro
+- [ ] Corregir el redondeo del total en el resumen
+```
+
+- `/harness:siguiente` toma el primer ítem `- [ ]` (también se reconocen `*` y la sangría), lo marca `- [~]` con el identificador del trabajo y lo procesa como un pedido nuevo: elige el camino y pasa por los mismos controles que cualquier pedido. Procesa **un solo ítem** por invocación.
+- Al cerrar el trabajo el ítem queda `- [x]`; si se pausa o se detiene, sigue en `- [~]`.
+- Si el archivo no existe, el comando lo crea con un ejemplo comentado. Las demás líneas (títulos, notas) no se tocan.
 
 ### Actualizar
 

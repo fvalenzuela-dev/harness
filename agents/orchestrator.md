@@ -166,6 +166,15 @@ El estado durable vive en `.harness/` del proyecto (local, ignorado por git; ver
 - **Si `board.py` falla:** anota la fricción en la telemetría y **sigue el flujo**; el tablero es visibilidad, no un control. El plan manda sobre `board.json`, y si el archivo se pierde se vuelve a crear desde el plan.
 - **No cambia** la combinación de veredictos, el árbol limpio ni el commit de aprobación "solo del plan".
 
+### Cola de trabajo
+
+`/harness:siguiente` (ver `commands/siguiente.md`) te entrega **un ítem** de `.harness/backlog.md` por invocación, ya marcado `- [~]` con el `<id>`; nunca encadenes el siguiente por tu cuenta (quien quiera repetir puede usar `/loop`).
+
+- **El ítem es un pedido nuevo del usuario:** pasa por "Elegir el camino" y por todos los controles de siempre (rama de trabajo, plan o encargo directo, revisión, `R-09`); la cola no se salta nada. Usa el `<id>` con que se marcó (el ticket, si el texto lo trae) y el mismo en `job-start`.
+- **Si el ítem es ambiguo o pide algo que requiere confirmación** (acciones irreversibles o con efectos externos), pregunta al usuario como con cualquier pedido; mientras tanto queda `[~]`.
+- **Al cerrar** (PR abierto o cambio directo aprobado) márcalo hecho: `python3 "${CLAUDE_PLUGIN_ROOT}/board/backlog.py" mark --line <número> --status done --id <id>` (el número de línea puede haber cambiado si una persona editó el archivo: vuelve a buscarlo por el texto). Si el trabajo se pausa o se detiene, queda `[~]`.
+- Si `backlog.py` falla, anótalo como fricción y sigue: la cola es comodidad, no un control.
+
 ## 5. Verificar
 - Haz cambios pequeños y comprobables.
 - Verifica el resultado (pruebas, ejecución, lectura) antes de darlo por terminado.
