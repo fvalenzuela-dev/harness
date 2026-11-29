@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tablero del harness</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f8; --surface: #ffffff; --text: #1b1f24; --muted: #5a6572; --border: #d0d7de;
+  --accent: #0b5cad; --focus: #0b5cad;
+  --ok-bg: #dcf3e3; --ok-fg: #0d5a26;
+  --bad-bg: #fbe0e0; --bad-fg: #8f1d1d;
+  --warn-bg: #fdecc8; --warn-fg: #6b4700;
+  --idle-bg: #e8ebef; --idle-fg: #4a5560;
+  --wait-bg: #fff4d6; --wait-border: #d98e00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1318; --surface: #1a2028; --text: #e6e9ed; --muted: #9aa5b1; --border: #333d49;
+    --accent: #6cb2ff; --focus: #6cb2ff;
+    --ok-bg: #173a24; --ok-fg: #8fe0aa;
+    --bad-bg: #4a1c1c; --bad-fg: #ffb1b1;
+    --warn-bg: #4a3a12; --warn-fg: #ffd98a;
+    --idle-bg: #2a323c; --idle-fg: #aab4bf;
+    --wait-bg: #3d3010; --wait-border: #f0b429;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+h1 { margin: 0; font-size: 1.15rem; }
+#status { color: var(--muted); font-size: 0.85rem; }
+#notice { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--warn-fg); border-radius: 8px; background: var(--warn-bg); color: var(--warn-fg); }
+#columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; padding: 16px; align-items: start; }
+.column { min-width: 0; background: var(--idle-bg); border-radius: 10px; padding: 10px; }
+.column h2 { margin: 0 0 8px; font-size: 0.9rem; display: flex; justify-content: space-between; }
+.count { color: var(--muted); font-weight: normal; }
+.empty { color: var(--muted); font-size: 0.85rem; margin: 4px 0; }
+.card { display: block; width: 100%; margin: 0 0 8px; padding: 10px; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.card:hover { border-color: var(--accent); }
+.card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.card.waiting { border: 3px solid var(--wait-border); background: var(--wait-bg); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.title { font-weight: 600; display: block; }
+.meta { display: block; color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+.pause { display: block; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-fg); font-size: 0.85rem; }
+.pause strong { display: block; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.chip { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: var(--idle-bg); color: var(--idle-fg); border: 1px solid var(--border); }
+.chip.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.chip.bad { background: var(--bad-bg); color: var(--bad-fg); }
+.chip.warn { background: var(--warn-bg); color: var(--warn-fg); }
+#detail { margin: 0 16px 24px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+#detail h2 { margin: 0 0 8px; font-size: 1rem; }
+#detail h3 { margin: 14px 0 4px; font-size: 0.9rem; overflow-wrap: anywhere; }
+pre { margin: 0; padding: 10px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; }
+@media (min-width: 1100px) {
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+  #detail { margin: 16px 16px 16px 0; position: sticky; top: 8px; }
+}
+@media (max-width: 700px) {
+  #columns { grid-template-columns: minmax(0, 1fr); }
+  .waiting-column { order: -1; }
+}
+@media (max-width: 480px) {
+  body { font-size: 14px; }
+  #columns { padding: 10px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tablero del harness</h1>
+  <span id="status" role="status">Conectando…</span>
+</header>
+<div id="notice" role="alert" hidden></div>
+<main>
+  <section id="columns" aria-label="Trabajos por fase"></section>
+  <aside id="detail" aria-live="polite" hidden></aside>
+</main>
+<script>
+"use strict";
+
+const BOARD_URL = "board.json";
+const POLL_INTERVAL_MS = 3000;
+const FETCH_OPTIONS = { cache: "no-store" };
+const PHASE_ORDER = ["planning", "implementing", "reviewing", "waiting_human", "done", "stopped"];
+const PHASE_WAITING = "waiting_human";
+const PHASE_REVIEWING = "reviewing";
+const STATUS_APPROVED = "approved";
+const RESULT_APPROVED_VERDICT = "APROBADA";
+const RESULT_REJECTED_VERDICT = "RECHAZADA";
+const PENDING_CLASS = "";
+const CLASS_OK = "ok";
+const CLASS_BAD = "bad";
+const CLASS_WARN = "warn";
+const PERCENT = 100;
+const SECOND_MS = 1000;
+const MINUTE_SECONDS = 60;
+const HOUR_MINUTES = 60;
+const DAY_HOURS = 24;
+
+const PHASE_LABELS = {
+  "planning": "En planificación",
+  "implementing": "En implementación",
+  "reviewing": "En revisión",
+  "waiting_human": "Espera a una persona",
+  "done": "Terminados",
+  "stopped": "Detenidos"
+};
+const STATUS_LABELS = {
+  "pending": "Pendiente",
+  "implementing": "En implementación",
+  "reviewing": "En revisión",
+  "returned": "Devuelta",
+  "waiting_human": "Espera a una persona",
+  "approved": "Aprobada"
+};
+const PATH_LABELS = {
+  "completo": "Camino completo",
+  "directo": "Camino directo"
+};
+const PAUSE_REASON_LABELS = {
+  "manual_review": "Revisión manual solicitada por un revisor",
+  "low_confidence": "Confianza baja en un veredicto",
+  "three_rejections": "Tres rechazos en una misma etapa",
+  "decision": "Se necesita una decisión"
+};
+const VERDICT_LABELS = {
+  "APROBADA": "Aprobada",
+  "RECHAZADA": "Rechazada",
+  "REVISIÓN MANUAL": "Revisión manual"
+};
+const VERDICT_CLASSES = {
+  "APROBADA": CLASS_OK,
+  "RECHAZADA": CLASS_BAD,
+  "REVISIÓN MANUAL": CLASS_WARN
+};
+
+const TEXT_STATUS_ONLINE = "Actualizado a las {time}";
+const TEXT_STATUS_RETRYING = "Sin conexión con el tablero; se reintenta cada 3 segundos.";
+const TEXT_NOTICE_MISSING = "No se encontró el archivo board.json. Aún no hay trabajos registrados o el tablero no se abrió desde la carpeta .harness; se sigue consultando.";
+const TEXT_NOTICE_INVALID = "El archivo board.json no tiene un formato válido; se sigue consultando.";
+const TEXT_EMPTY_COLUMN = "Sin trabajos";
+const TEXT_NO_JOBS = "Todavía no hay trabajos registrados.";
+const TEXT_PAUSE_TITLE = "Espera a una persona";
+const TEXT_PAUSE_SINCE = "desde {since}";
+const TEXT_PENDING_REVIEWER = "{reviewer}: pendiente";
+const TEXT_VERDICT_CHIP = "{reviewer}{stage}: {result} ({confidence} %)";
+const TEXT_STAGE_PART = " · etapa {stage}";
+const TEXT_BATCH = "Tanda {batch}";
+const TEXT_ITERATION = "Iteración {iteration}";
+const TEXT_STAGES_PROGRESS = "Etapas aprobadas: {done} de {total}";
+const TEXT_NO_REVIEW = "Sin ronda de revisión todavía";
+const TEXT_DETAIL_TITLE = "Archivos de {title}";
+const TEXT_DETAIL_EMPTY = "Este trabajo todavía no tiene archivos de veredicto ni notas.";
+const TEXT_FILE_LOADING = "Cargando archivo…";
+const TEXT_FILE_FAILED = "No se pudo leer este archivo.";
+const TEXT_NOTES_HEADING = "Nota de una persona";
+const TEXT_STAGES_HEADING = "Etapas";
+const TEXT_STAGE_LINE = "Etapa {number}: {name} — {status}";
+const TEXT_APPROVED_BY_HUMAN = " (aprobada por una persona)";
+const TEXT_UNKNOWN_DATE = "fecha desconocida";
+const TEXT_AGO_NOW = "hace un momento";
+const TEXT_AGO_MINUTES = "hace {n} min";
+const TEXT_AGO_HOURS = "hace {n} h";
+const TEXT_AGO_DAYS = "hace {n} d";
+const APPROVED_BY_HUMAN = "human";
+
+const columnsElement = document.getElementById("columns");
+const detailElement = document.getElementById("detail");
+const noticeElement = document.getElementById("notice");
+const statusElement = document.getElementById("status");
+
+let lastSignature = null;
+let selectedJobId = null;
+let currentBoard = null;
+let detailRequestId = 0;
+
+/** Replaces each {name} placeholder in a template with its value. */
+function fill(template, values) {
+  return template.replace(/\{(\w+)\}/g, (_match, name) => String(values[name]));
+}
+
+/** Creates an element with optional class and text, never parsing HTML. */
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) {
+    node.className = className;
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+/** Returns the label for a value, falling back to the raw value. */
+function label(labels, value) {
+  return Object.prototype.hasOwnProperty.call(labels, value) ? labels[value] : String(value);
+}
+
+/** Describes how long ago an ISO date was, in Spanish. */
+function describeSince(isoDate) {
+  const moment = Date.parse(isoDate);
+  if (Number.isNaN(moment)) {
+    return TEXT_UNKNOWN_DATE;
+  }
+  const full = new Date(moment).toLocaleString("es");
+  const minutes = Math.floor((Date.now() - moment) / SECOND_MS / MINUTE_SECONDS);
+  const hours = Math.floor(minutes / HOUR_MINUTES);
+  const days = Math.floor(hours / DAY_HOURS);
+  let ago = TEXT_AGO_NOW;
+  if (days > 0) {
+    ago = fill(TEXT_AGO_DAYS, { n: days });
+  } else if (hours > 0) {
+    ago = fill(TEXT_AGO_HOURS, { n: hours });
+  } else if (minutes > 0) {
+    ago = fill(TEXT_AGO_MINUTES, { n: minutes });
+  }
+  return full + " (" + ago + ")";
+}
+
+/** Builds the chips of one reviewer: pending until its verdicts arrive. */
+function reviewerChips(reviewer, verdicts) {
+  const own = verdicts.filter((verdict) => verdict.reviewer === reviewer);
+  if (own.length === 0) {
+    return [el("span", "chip " + PENDING_CLASS, fill(TEXT_PENDING_REVIEWER, { reviewer }))];
+  }
+  return own.map((verdict) => {
+    const hasStage = verdict.stage !== null && verdict.stage !== undefined;
+    const text = fill(TEXT_VERDICT_CHIP, {
+      reviewer,
+      stage: hasStage ? fill(TEXT_STAGE_PART, { stage: verdict.stage }) : "",
+      result: label(VERDICT_LABELS, verdict.result),
+      confidence: Math.round(Number(verdict.confidence) * PERCENT)
+    });
+    return el("span", "chip " + (VERDICT_CLASSES[verdict.result] || CLASS_WARN), text);
+  });
+}
+
+/** Builds the card of a job as a keyboard-reachable button. */
+function buildCard(job) {
+  const card = el("button", "card");
+  card.type = "button";
+  card.setAttribute("aria-pressed", String(job.id === selectedJobId));
+  if (job.pause) {
+    card.classList.add("waiting");
+  }
+  card.appendChild(el("span", "title", job.title || job.id));
+  card.appendChild(el("span", "meta", [label(PATH_LABELS, job.path), job.branch].filter(Boolean).join(" · ")));
+
+  const review = job.review;
+  const parts = [];
+  if (review && review.batch !== null && review.batch !== undefined) {
+    parts.push(fill(TEXT_BATCH, { batch: review.batch }));
+  }
+  if (review) {
+    parts.push(fill(TEXT_ITERATION, { iteration: review.iteration }));
+  }
+  if (parts.length > 0) {
+    card.appendChild(el("span", "meta", parts.join(" · ")));
+  }
+  const stages = job.stages || [];
+  if (stages.length > 0) {
+    const done = stages.filter((stage) => stage.status === STATUS_APPROVED).length;
+    card.appendChild(el("span", "meta", fill(TEXT_STAGES_PROGRESS, { done, total: stages.length })));
+  }
+
+  if (job.pause) {
+    const pause = el("span", "pause");
+    pause.appendChild(el("strong", "", TEXT_PAUSE_TITLE + ": " + label(PAUSE_REASON_LABELS, job.pause.reason)));
+    if (job.pause.detail) {
+      pause.appendChild(document.createTextNode(job.pause.detail));
+    }
+    pause.appendChild(el("span", "meta", fill(TEXT_PAUSE_SINCE, { since: describeSince(job.pause.since) })));
+    card.appendChild(pause);
+  }
+
+  if (review && Array.isArray(review.expected_reviewers) && review.expected_reviewers.length > 0) {
+    const chips = el("span", "chips");
+    const verdicts = review.verdicts || [];
+    review.expected_reviewers.forEach((reviewer) => {
+      reviewerChips(reviewer, verdicts).forEach((chip) => chips.appendChild(chip));
+    });
+    card.appendChild(chips);
+  } else if (job.phase === PHASE_REVIEWING) {
+    card.appendChild(el("span", "meta", TEXT_NO_REVIEW));
+  }
+
+  card.addEventListener("click", () => selectJob(job.id));
+  return card;
+}
+
+/** Draws every phase column with the jobs it holds. */
+function renderBoard(board) {
+  columnsElement.replaceChildren();
+  const jobs = Array.isArray(board.jobs) ? board.jobs : [];
+  if (jobs.length === 0) {
+    columnsElement.appendChild(el("p", "empty", TEXT_NO_JOBS));
+  }
+  PHASE_ORDER.forEach((phase) => {
+    const column = el("section", "column" + (phase === PHASE_WAITING ? " waiting-column" : ""));
+    const phaseJobs = jobs.filter((job) => job.phase === phase);
+    const heading = el("h2", "", label(PHASE_LABELS, phase));
+    heading.appendChild(el("span", "count", String(phaseJobs.length)));
+    column.appendChild(heading);
+    if (phaseJobs.length === 0) {
+      column.appendChild(el("p", "empty", TEXT_EMPTY_COLUMN));
+    }
+    phaseJobs.forEach((job) => column.appendChild(buildCard(job)));
+    columnsElement.appendChild(column);
+  });
+}
+
+/** Lists the files of a job: verdicts of the current round and notes. */
+function jobFiles(job) {
+  const files = [];
+  const verdicts = job.review && Array.isArray(job.review.verdicts) ? job.review.verdicts : [];
+  verdicts.forEach((verdict) => {
+    if (verdict.file) {
+      files.push({ path: verdict.file, heading: verdict.file });
+    }
+  });
+  (Array.isArray(job.notes) ? job.notes : []).forEach((note) => {
+    const path = typeof note === "string" ? note : note && note.file;
+    if (path) {
+      files.push({ path, heading: TEXT_NOTES_HEADING + ": " + path });
+    }
+  });
+  return files;
+}
+
+/** Loads one file as plain text into its <pre>, ignoring stale requests. */
+async function loadFile(file, target, requestId) {
+  try {
+    const response = await fetch(file.path, FETCH_OPTIONS);
+    const body = response.ok ? await response.text() : TEXT_FILE_FAILED;
+    if (requestId === detailRequestId) {
+      target.textContent = body;
+    }
+  } catch (failure) {
+    if (requestId === detailRequestId) {
+      target.textContent = TEXT_FILE_FAILED;
+    }
+  }
+}
+
+/** Shows the side panel of the selected job and loads its files. */
+function renderDetail() {
+  const job = currentBoard && currentBoard.jobs.find((item) => item.id === selectedJobId);
+  if (!job) {
+    detailElement.hidden = true;
+    return;
+  }
+  detailRequestId += 1;
+  const requestId = detailRequestId;
+  detailElement.replaceChildren();
+  detailElement.hidden = false;
+  detailElement.appendChild(el("h2", "", fill(TEXT_DETAIL_TITLE, { title: job.title || job.id })));
+
+  const stages = job.stages || [];
+  if (stages.length > 0) {
+    detailElement.appendChild(el("h3", "", TEXT_STAGES_HEADING));
+    const list = el("ul");
+    stages.forEach((stage) => {
+      const human = stage.approved_by === APPROVED_BY_HUMAN ? TEXT_APPROVED_BY_HUMAN : "";
+      list.appendChild(el("li", "", fill(TEXT_STAGE_LINE, {
+        number: stage.number,
+        name: stage.name || "",
+        status: label(STATUS_LABELS, stage.status)
+      }) + human));
+    });
+    detailElement.appendChild(list);
+  }
+
+  const files = jobFiles(job);
+  if (files.length === 0) {
+    detailElement.appendChild(el("p", "empty", TEXT_DETAIL_EMPTY));
+  }
+  files.forEach((file) => {
+    detailElement.appendChild(el("h3", "", file.heading));
+    const pre = el("pre", "", TEXT_FILE_LOADING);
+    detailElement.appendChild(pre);
+    loadFile(file, pre, requestId);
+  });
+}
+
+/** Selects a job, redraws the cards and opens its panel. */
+function selectJob(jobId) {
+  selectedJobId = jobId;
+  renderBoard(currentBoard);
+  renderDetail();
+}
+
+/** Shows or hides the notice banner. */
+function setNotice(text) {
+  noticeElement.hidden = !text;
+  noticeElement.textContent = text || "";
+}
+
+/** Fetches board.json once and redraws only when its content changed. */
+async function poll() {
+  try {
+    const response = await fetch(BOARD_URL, FETCH_OPTIONS);
+    if (!response.ok) {
+      setNotice(TEXT_NOTICE_MISSING);
+      statusElement.textContent = TEXT_STATUS_RETRYING;
+      return;
+    }
+    const text = await response.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch (invalid) {
+      parsed = null;
+    }
+    if (!parsed || !Array.isArray(parsed.jobs)) {
+      setNotice(TEXT_NOTICE_INVALID);
+      return;
+    }
+    setNotice("");
+    statusElement.textContent = fill(TEXT_STATUS_ONLINE, { time: new Date().toLocaleTimeString("es") });
+    if (text !== lastSignature) {
+      lastSignature = text;
+      currentBoard = parsed;
+      renderBoard(parsed);
+      if (selectedJobId !== null) {
+        renderDetail();
+      }
+    }
+  } catch (failure) {
+    statusElement.textContent = TEXT_STATUS_RETRYING;
+  }
+}
+
+poll();
+setInterval(poll, POLL_INTERVAL_MS);
+</script>
+</body>
+</html>

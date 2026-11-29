@@ -51,7 +51,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── board/                 # board.py: estado de trabajos en .harness/board.json
+├── board/                 # board.py (estado de trabajos en .harness/board.json) y dashboard.html (tablero)
 ├── docs/                  # plans/ (planes por etapas) y architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
