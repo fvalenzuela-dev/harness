@@ -348,3 +348,91 @@ def test_pause_with_unknown_stage_fails_and_keeps_board(tmp_path, capsys):
     )
 
     assert_rejected(tmp_path, capsys, before, "no tiene la etapa 9", exit_code)
+
+
+def start_direct_job(root):
+    return run(
+        root, "job-start", "--id", JOB_ID, "--title", "Demo", "--path", "directo", "--branch", "feature/demo",
+    )
+
+
+def start_direct_round(root, reviewers=(REVIEWER,)):
+    reviewer_options = [option for name in reviewers for option in ("--reviewer", name)]
+    return run(
+        root, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA, *reviewer_options,
+    )
+
+
+def test_direct_job_without_a_round_stays_in_planning(tmp_path):
+    start_direct_job(tmp_path)
+
+    assert get_job(tmp_path)["phase"] == "planning"
+
+
+def test_direct_job_with_an_open_round_is_reviewing(tmp_path):
+    start_direct_job(tmp_path)
+
+    exit_code = start_direct_round(tmp_path)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(tmp_path)["phase"] == "reviewing"
+
+
+def test_direct_job_stays_reviewing_while_an_expected_reviewer_has_no_verdict(tmp_path):
+    start_direct_job(tmp_path)
+    start_direct_round(tmp_path, reviewers=(REVIEWER, TEST_REVIEWER))
+
+    record_verdict(tmp_path, stage=None)
+
+    job = get_job(tmp_path)
+    assert len(job["review"]["verdicts"]) == 1
+    assert job["phase"] == "reviewing"
+
+
+def test_direct_job_leaves_reviewing_when_every_expected_reviewer_has_a_verdict(tmp_path):
+    start_direct_job(tmp_path)
+    start_direct_round(tmp_path, reviewers=(REVIEWER, TEST_REVIEWER))
+
+    record_verdict(tmp_path, stage=None)
+    record_verdict(tmp_path, reviewer=TEST_REVIEWER, stage=None)
+
+    assert get_job(tmp_path)["phase"] == "implementing"
+
+
+def test_direct_job_is_reviewing_again_when_a_new_round_starts(tmp_path):
+    start_direct_job(tmp_path)
+    start_direct_round(tmp_path)
+    record_verdict(tmp_path, stage=None, result="RECHAZADA")
+
+    start_direct_round(tmp_path)
+
+    assert get_job(tmp_path)["phase"] == "reviewing"
+
+
+def test_direct_job_with_an_open_round_and_a_pause_is_waiting_human(tmp_path):
+    start_direct_job(tmp_path)
+    start_direct_round(tmp_path)
+
+    run(tmp_path, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Elegir diseño")
+
+    assert get_job(tmp_path)["phase"] == "waiting_human"
+
+
+@pytest.mark.parametrize(
+    "result, expected_phase", [("approved", "done"), ("stopped", "stopped"), ("escalated", "stopped")]
+)
+def test_direct_job_with_an_open_round_and_a_close_result_takes_the_closed_phase(tmp_path, result, expected_phase):
+    start_direct_job(tmp_path)
+    start_direct_round(tmp_path)
+
+    run(tmp_path, "close", "--id", JOB_ID, "--result", result)
+
+    assert get_job(tmp_path)["phase"] == expected_phase
+
+
+def test_staged_job_phase_does_not_depend_on_the_open_round(tmp_path):
+    start_staged_job(tmp_path)
+
+    start_round(tmp_path)
+
+    assert get_job(tmp_path)["phase"] == "implementing"
