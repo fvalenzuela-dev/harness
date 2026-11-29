@@ -123,3 +123,26 @@ def test_supports_light_and_dark_themes_and_small_screens():
     assert "prefers-color-scheme: dark" in text
     assert "name=\"viewport\"" in text
     assert "@media" in text
+
+
+def function_body(text: str, name: str) -> str:
+    """Return the source of ``function <name>(...) {...}`` or an empty string."""
+    block = re.search(rf"function {name}\(.*?\n\}}\n", text, re.DOTALL)
+    return block.group(0) if block else ""
+
+
+def test_cards_store_their_job_id_for_focus_restoration():
+    text = read_dashboard()
+
+    assert re.search(r"card\.dataset\.jobId\s*=\s*job\.id", text) is not None
+
+
+def test_render_board_restores_keyboard_focus_after_redrawing():
+    body = function_body(read_dashboard(), "renderBoard")
+
+    assert body != ""
+    assert "document.activeElement" in body
+    assert "dataset.jobId" in body
+    assert ".focus()" in body
+    assert body.index("document.activeElement") < body.index("replaceChildren")
+    assert body.index("replaceChildren") < body.index(".focus()")
