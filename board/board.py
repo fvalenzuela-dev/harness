@@ -37,6 +37,8 @@ STAGE_FIELD_COUNT = 3
 FIRST_STAGE_FIELD = 0
 SECOND_STAGE_FIELD = 1
 THIRD_STAGE_FIELD = 2
+REQUIRED_JOB_KEYS = ("id", "stages", "result", "pause")
+REQUIRED_STAGE_KEYS = ("number", "status", "rejections")
 
 SUCCESS_EXIT_CODE = 0
 USAGE_EXIT_CODE = 2
@@ -148,6 +150,18 @@ def board_file_path(root: str) -> str:
     return os.path.join(root, HARNESS_DIR_NAME, BOARD_FILE_NAME)
 
 
+def is_valid_job(job: Any) -> bool:
+    """Return whether ``job`` has the keys and list of stages the commands rely on."""
+    if not isinstance(job, dict) or any(key not in job for key in REQUIRED_JOB_KEYS):
+        return False
+    if not isinstance(job["stages"], list):
+        return False
+    return all(
+        isinstance(stage, dict) and all(key in stage for key in REQUIRED_STAGE_KEYS)
+        for stage in job["stages"]
+    )
+
+
 def load_board(root: str) -> Board:
     """Read ``board.json``, or return an empty board when the file is missing.
 
@@ -158,7 +172,8 @@ def load_board(root: str) -> Board:
         The parsed board.
 
     Raises:
-        BoardError: If the file exists but is not a JSON object with a ``jobs`` list.
+        BoardError: If the file exists but is not a JSON object with a ``jobs`` list
+            of complete jobs.
     """
     path = board_file_path(root)
     if not os.path.exists(path):
@@ -169,6 +184,8 @@ def load_board(root: str) -> Board:
     except (OSError, ValueError, RecursionError):
         raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
     if not isinstance(board, dict) or not isinstance(board.get("jobs"), list):
+        raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
+    if not all(is_valid_job(job) for job in board["jobs"]):
         raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
     return board
 
@@ -334,7 +351,16 @@ def parse_stage(spec: str) -> Dict[str, Any]:
 
 
 def find_job(board: Board, job_id: str, root: str) -> Job:
-    """Return the job with ``job_id`` or raise ``BoardError``."""
+    """Return the job with ``job_id``.
+
+    Args:
+        board: Loaded board.
+        job_id: Identifier of the job.
+        root: Project root, used only in the error message.
+
+    Raises:
+        BoardError: If the board has no job with ``job_id``.
+    """
     for job in board["jobs"]:
         if job.get("id") == job_id:
             return job
