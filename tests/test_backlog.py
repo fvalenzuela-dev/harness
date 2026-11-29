@@ -287,3 +287,25 @@ def test_mark_with_a_non_numeric_line_fails(tmp_path, capsys):
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert "--line" in capsys.readouterr().err
     assert read_backlog(tmp_path) == MIXED_BACKLOG
+
+
+def test_next_and_mark_fail_on_a_backlog_that_is_not_utf8(tmp_path, capsys):
+    backlog_path(tmp_path).parent.mkdir()
+    invalid_bytes = b"- [ ] \xff\xfe\n"
+    backlog_path(tmp_path).write_bytes(invalid_bytes)
+
+    next_exit_code = run_backlog(tmp_path, "next")
+    mark_exit_code = mark(tmp_path, 1, "in_progress")
+
+    assert (next_exit_code, mark_exit_code) == (INVALID_USAGE_EXIT_CODE, INVALID_USAGE_EXIT_CODE)
+    assert "UTF-8" in capsys.readouterr().err
+    assert backlog_path(tmp_path).read_bytes() == invalid_bytes
+
+
+def test_next_fails_when_the_backlog_path_is_a_folder(tmp_path, capsys):
+    backlog_path(tmp_path).mkdir(parents=True)
+
+    exit_code = run_backlog(tmp_path, "next")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "backlog.md" in capsys.readouterr().err
