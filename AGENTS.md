@@ -113,7 +113,7 @@ Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harne
 - **Pausa (`pause`):** `null` o `{reason, stages, since, detail}`; `pause` deja las etapas indicadas en `waiting_human` y la fase del trabajo en `waiting_human`.
 - **Esquema (versión 1):** `schema_version`, `updated_at` y `jobs[]`; cada trabajo tiene `id`, `title`, `path`, `branch`, `plan`, `phase`, `base_sha`, `current_batch`, `created_at`, `updated_at`, `result`, `stages[]`, `review`, `pause` y `notes`. Cada etapa: `number`, `name`, `batch`, `status`, `rejections`, `rejection_base`, `approved_by`. Claves y estados en inglés.
 - **Estados de etapa:** `pending`, `implementing`, `reviewing`, `returned`, `waiting_human`, `approved` (equivalen a ⬜ 🔨 🔍 🔁 ✋ ✅ del plan). `rejections` sube solo cuando una etapa pasa de `reviewing` a `returned`.
-- **Fase del trabajo (derivada por el script, nunca escrita a mano):** `planning` (sin etapas), `implementing`, `reviewing` (alguna etapa en revisión o todas aprobadas hasta el `close`), `waiting_human` (hay `pause`), `done` (`result` = `approved`) y `stopped` (`stopped` o `escalated`).
+- **Fase del trabajo (derivada por el script, nunca escrita a mano):** `planning` (sin etapas ni ronda de revisión), `implementing`, `reviewing` (alguna etapa en revisión o todas aprobadas hasta el `close`; en el camino directo, sin etapas, mientras la ronda tenga un revisor esperado sin veredicto, y `implementing` cuando ya respondieron todos), `waiting_human` (hay `pause`), `done` (`result` = `approved`) y `stopped` (`stopped` o `escalated`).
 - **Qué dato vive dónde:**
 
   | Dato | Dónde |

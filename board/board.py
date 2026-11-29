@@ -342,6 +342,24 @@ def save_board(root: str, board: Board) -> None:
     write_file_atomically(root, board_file_path(root), text.encode("utf-8"), BOARD_TEMP_PREFIX)
 
 
+def has_open_round(job: Job) -> bool:
+    """Return whether the current review round still lacks a verdict from an expected reviewer."""
+    review = job.get("review")
+    if not review:
+        return False
+    answered = {verdict["reviewer"] for verdict in review["verdicts"]}
+    return any(name not in answered for name in review["expected_reviewers"])
+
+
+def derive_stageless_phase(job: Job) -> str:
+    """Return the phase of an open job without stages (direct path) from its review round."""
+    if has_open_round(job):
+        return PHASE_REVIEWING
+    if job.get("review"):
+        return PHASE_IMPLEMENTING
+    return PHASE_PLANNING
+
+
 def derive_phase(job: Job) -> str:
     """Compute the phase of a job from its result, pause and stages.
 
@@ -359,7 +377,7 @@ def derive_phase(job: Job) -> str:
         return PHASE_WAITING_HUMAN
     stages = job["stages"]
     if not stages:
-        return PHASE_PLANNING
+        return derive_stageless_phase(job)
     statuses = [stage["status"] for stage in stages]
     if STATUS_REVIEWING in statuses or all(status == STATUS_APPROVED for status in statuses):
         return PHASE_REVIEWING
