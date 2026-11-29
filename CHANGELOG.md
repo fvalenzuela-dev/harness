@@ -5,7 +5,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ## [Sin publicar]
 
 ### Cambiado
-- Telemetría (`self-evaluation`): antes de escribir cualquier `segundos` se comprueba que inicio y fin son números y que la diferencia está entre 0 y 86 400 s (si no, `no medido` / `null` y fricción), y los valores `no medido` / `null` pendientes del aviso de una delegación se anotan en una lista de pendientes que se repasa en puntos de control obligatorios (aprobar la tanda siguiente, antes de la retrospectiva, 3 rechazos y cierre del cambio directo). No cambia el esquema de `eventos.jsonl`.
+- Telemetría (`self-evaluation`): antes de escribir cualquier `segundos` se comprueba que inicio y fin son números y que la diferencia es mayor que 0 y menor que 86 400 s (si no, `no medido` / `null` y fricción), y los valores `no medido` / `null` pendientes del aviso de una delegación se anotan en una lista de pendientes que se repasa en puntos de control obligatorios (aprobar la tanda siguiente, antes de la retrospectiva, 3 rechazos y cierre del cambio directo). No cambia el esquema de `eventos.jsonl`.
 
 ## [0.10.0] - 2026-11-20
 

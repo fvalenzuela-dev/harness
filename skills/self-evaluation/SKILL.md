@@ -40,7 +40,7 @@ Reglas de medición:
 - Tabla de tiempos por agente e iteración, y el total de la tanda.
 - Por cada etapa de la tanda: su resultado final y su nº de rechazos (los rechazos se cuentan por etapa).
 - Cada rechazo, con su etapa, su causa en una línea y la regla citada (`R-XX`, `T-XX`), o `sin regla` si el revisor no citó ninguna.
-- Fricciones: tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario.
+- Fricciones: tanda que superó 600 líneas u 8 archivos al medir el diff antes de revisar (dato para ajustar al `planner`), hook que bloqueó y su código `S-XX`, comando fallido, revisor fuera de formato o con confianza < 0.7, pausas al usuario, "tiempo no medido" (un `segundos` que no pasó el control de cordura) y "tokens no recuperados" (un `tokens` que siguió en `null` tras los puntos de control).
 - La línea `## Tiempos` del `test-reviewer`, si participó. La bitácora del plan conserva solo la cobertura global (referencia de la tanda siguiente) y remite a este reporte.
 
 ## 4. Cuándo se escribe
@@ -126,7 +126,7 @@ Los cambios chicos que el orquestador resuelve por el camino directo (un solo `i
 - **Valores:** `camino` = `"directo"`, `plan` = `<id>` (el ticket o la descripción corta en kebab-case), y `reporte`, `tanda`, `etapas` y `etapa` en `null`. `directo_total` lleva el `resultado` `APROBADA`, `RECHAZADA` (3 rechazos) o `ESCALADO`.
 - **`camino` en toda línea nueva**, también las del flujo completo (`"completo"`); así las sumas por agente siguen siendo comparables y se filtran por camino.
 - **`directo_total`:** `segundos` va desde la hora de inicio (anotada junto al SHA base) hasta el último commit del encargo cuando no hay revisor, o hasta el veredicto final cuando lo hay, menos la espera de usuario; `iteracion` es la de la última ronda (1 si no hubo rechazos).
-- **No frenar el flujo por la telemetría:** también al cerrar un cambio directo; si falta el aviso de tokens de una delegación, va `null`, se anota en la lista de pendientes y se completa después reescribiendo la línea. Cerrar el cambio directo es un punto de control (sección 2): se repasan los pendientes antes de dar por escrita la telemetría, y lo que siga sin dato queda `null` con la fricción "tokens no recuperados". El control de cordura de `segundos` (sección 2) aplica a `directo_total`.
+- **No frenar el flujo por la telemetría:** también al cerrar un cambio directo; si falta el aviso de tokens de una delegación, va `null`, se anota en la lista de pendientes y se completa después reescribiendo la línea. Cerrar el cambio directo es un punto de control (sección 2): se repasan los pendientes antes de dar por escrita la telemetría, y lo que siga sin dato queda `null`. Aquí no hay reporte `.md` ni campo de fricción en `eventos.jsonl`: las fricciones "tiempo no medido" y "tokens no recuperados" se mencionan en el aviso final al usuario y en `eventos.jsonl` basta el `null`. El control de cordura de `segundos` (sección 2) aplica a `directo_total`.
 - **Si se escala:** las líneas ya escritas quedan con `camino: "directo"` y el plan empieza su propio reporte como siempre. El tiempo y los tokens ya registrados como directos **no se vuelven a contar** en el total de la tanda 1: esta mide desde que empieza su propio trabajo.
 
 Ejemplo de la delegación del `implementer` y del cierre de un cambio directo aprobado:
