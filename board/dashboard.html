@@ -95,6 +95,10 @@ const PENDING_CLASS = "";
 const CLASS_OK = "ok";
 const CLASS_BAD = "bad";
 const CLASS_WARN = "warn";
+const PATH_SEPARATOR = "/";
+const PARENT_SEGMENT = "..";
+const CARD_CLASS = "card";
+const TYPE_STRING = "string";
 const PERCENT = 100;
 const SECOND_MS = 1000;
 const MINUTE_SECONDS = 60;
@@ -249,7 +253,7 @@ function reviewerChips(reviewer, verdicts) {
 
 /** Builds the card of a job as a keyboard-reachable button. */
 function buildCard(job) {
-  const card = el("button", "card");
+  const card = el("button", CARD_CLASS);
   card.type = "button";
   card.dataset.jobId = job.id;
   card.setAttribute("aria-pressed", String(job.id === selectedJobId));
@@ -304,7 +308,7 @@ function buildCard(job) {
 /** Draws every phase column with the jobs it holds. */
 function renderBoard(board) {
   const active = document.activeElement;
-  const focusedJobId = active && active.classList.contains("card") ? active.dataset.jobId : null;
+  const focusedJobId = active && active.classList.contains(CARD_CLASS) ? active.dataset.jobId : null;
   columnsElement.replaceChildren();
   const jobs = Array.isArray(board.jobs) ? board.jobs : [];
   if (jobs.length === 0) {
@@ -323,7 +327,7 @@ function renderBoard(board) {
     columnsElement.appendChild(column);
   });
   if (focusedJobId !== null && focusedJobId !== undefined) {
-    const cards = Array.from(columnsElement.querySelectorAll(".card"));
+    const cards = Array.from(columnsElement.querySelectorAll("." + CARD_CLASS));
     const restored = cards.find((card) => card.dataset.jobId === focusedJobId);
     if (restored) {
       restored.focus();
@@ -333,7 +337,7 @@ function renderBoard(board) {
 
 /** Tells whether a file path stays on this origin and under the board folder. */
 function isSafePath(path) {
-  if (typeof path !== "string" || path.split("/").includes("..")) {
+  if (typeof path !== TYPE_STRING || path.split(PATH_SEPARATOR).includes(PARENT_SEGMENT)) {
     return false;
   }
   try {
@@ -355,7 +359,7 @@ function jobFiles(job) {
     }
   });
   (Array.isArray(job.notes) ? job.notes : []).forEach((note) => {
-    const path = typeof note === "string" ? note : note && note.file;
+    const path = typeof note === TYPE_STRING ? note : note && note.file;
     if (isSafePath(path)) {
       files.push({ path, heading: TEXT_NOTES_HEADING + ": " + path });
     }
