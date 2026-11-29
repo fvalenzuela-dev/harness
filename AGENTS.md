@@ -42,14 +42,14 @@ Catálogo y convenciones de los agentes del harness. Este archivo también sirve
 | [`coding-standards`](./skills/coding-standards/SKILL.md) | Reglas de código y de documentación obligatorias (`R-01` a `R-10`, ampliable) y la tabla "Lenguaje del proyecto" (manifiesto → skill de lenguaje), único lugar de la detección | `planner` (define y detecta el lenguaje), `implementer` (aplica), `reviewer` (verifica); `test-reviewer` la usa solo para la tabla de detección |
 | [`testing-standards`](./skills/testing-standards/SKILL.md) | Reglas de pruebas obligatorias (`T-01` a `T-12`, ampliable): cobertura ≥ 80 % sobre el diff, tipo de prueba según el cambio, calidad, carga, mutación y TDD estricto | `planner` (define), `implementer` (aplica), `test-reviewer` (verifica) |
 | [`lang-python`](./skills/lang-python/SKILL.md) | Reglas específicas de Python (`PY-01` a `PY-08`, ampliable): nombres, type hints, docstrings estilo Google, versión mínima y comandos de pruebas, cobertura, mutación, linter y tipos. Complementa a `coding-standards` y `testing-standards` | `planner`, `implementer`, `reviewer` y `test-reviewer`, a demanda con la herramienta `Skill`, cuando la detección de `coding-standards` encuentra un proyecto Python |
-| [`self-evaluation`](./skills/self-evaluation/SKILL.md) | Medición de tiempos, tokens por agente, rechazos (por etapa) y fricciones de cada tanda y plantilla del reporte por tanda, guardado fuera del repo en `$HARNESS_TELEMETRY_DIR/<proyecto>/<yyyymmdd>_<plan>.md` (por defecto `~/.harness/telemetria`), y datos en `eventos.jsonl` (con `tanda`, `etapas` y `camino` en cada línea, y `reanudado` en las del `implementer`, ver la skill: sus tokens miden contexto y no sirven para calcular el ahorro). Registra también el camino directo, con una línea por medición y sin reporte `.md` | `orchestrator` |
+| [`self-evaluation`](./skills/self-evaluation/SKILL.md) | Medición de tiempos, tokens por agente, rechazos (por etapa) y fricciones de cada tanda y plantilla del reporte por tanda, guardado fuera del repo en `$HARNESS_TELEMETRY_DIR/<proyecto>/<yyyymmdd>_<id>.md` (por defecto `~/.harness/telemetria`), y datos en `eventos.jsonl` (con `tanda`, `etapas` y `camino` en cada línea, y `reanudado` en las del `implementer`, ver la skill: sus tokens miden contexto y no sirven para calcular el ahorro). Registra también el camino directo, con una línea por medición y sin reporte `.md` | `orchestrator` |
 
 ## Identificador de trabajo (`<TICKET>`)
 
 El ticket es **opcional**. En las plantillas, `<TICKET>` vale:
 
-- **Con ticket:** el código tal como lo dio el usuario (por ejemplo `LLT-101`). Plan: `docs/plans/<TICKET>_<descripcion>.md`. Rama: `feature/<TICKET>-<descripcion>`.
-- **Sin ticket:** la descripción corta de la tarea en kebab-case (por ejemplo `orquestador-conciso`). Plan: `docs/plans/<descripcion>.md`. Rama: `feature/<descripcion>`.
+- **Con ticket:** el código tal como lo dio el usuario (por ejemplo `LLT-101`). Plan: `.harness/planes/<id>-<yyyymmdd>.md`, con `<id>` = `<TICKET>-<descripcion>` (la rama sin `feature/` ni `fix/`). Rama: `feature/<TICKET>-<descripcion>`.
+- **Sin ticket:** la descripción corta de la tarea en kebab-case (por ejemplo `orquestador-conciso`). Plan: `.harness/planes/<id>-<yyyymmdd>.md`, con `<id>` = `<descripcion>`. Rama: `feature/<descripcion>`.
 
 Nunca se inventa un código de ticket ni se detiene el trabajo por no tenerlo.
 
@@ -59,7 +59,7 @@ Una **tanda** es un grupo de 1 a 3 etapas **consecutivas** que se implementan ju
 
 - La decide el `planner`: la declara en la sección `## Tandas` del plan (tabla `| Tanda | Etapas | Por qué juntas |`, con una línea de justificación por tanda) y en el campo `**Tanda:**` de cada etapa.
 - Una etapa va **sola** si necesita una decisión del usuario o una prueba manual, si es crítica (`T-11`), si su revisión depende de que la anterior ya esté aprobada o si es un refactor puro que no sería la primera de su tanda.
-- Tope: 8 archivos distintos (sin contar `docs/plans/`) y unas 400 líneas cambiadas por tanda, porque la efectividad de una revisión cae con diffs más grandes.
+- Tope: 8 archivos distintos (contando pruebas) y unas 400 líneas cambiadas por tanda, porque la efectividad de una revisión cae con diffs más grandes.
 - Un plan sin `## Tandas` se ejecuta etapa por etapa: cada etapa es su propia tanda.
 
 El detalle de cómo agrupa vive en [`agents/planner.md`](./agents/planner.md).
@@ -84,7 +84,7 @@ Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills
 1. El orquestador asegura la rama de trabajo y anota el SHA base de la tanda.
 2. El `implementer` implementa las etapas de la tanda en orden; en cada una hace un commit 🔴 rojo con solo pruebas y un commit 🟢 verde con el código (🔵 refactor opcional), y cierra una etapa antes de empezar la siguiente.
 3. Los revisores reciben el SHA base de la tanda y la lista de etapas, y verifican el rango `<base>..HEAD`; el `test-reviewer` comprueba la evidencia TDD de cada etapa con código y corre la suite completa una sola vez, en `HEAD` y con cobertura (`T-12`).
-4. Cuando todas las etapas de la tanda se aprueban, el orquestador escribe la sección de la tanda en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y hace **un commit de aprobación por tanda**, solo del plan: `docs(<TICKET>): plan — etapa N aprobada` (tanda de 1), `docs(<TICKET>): plan — etapas N y M aprobadas` (de 2) o `docs(<TICKET>): plan — etapas N a M aprobadas` (de 3); ese SHA es la base de la tanda siguiente.
+4. Cuando todas las etapas de la tanda se aprueban, el orquestador escribe la sección de la tanda en el reporte de telemetría, fuera del repo (tiempos, tokens, rechazos y fricciones, ver [`self-evaluation`](./skills/self-evaluation/SKILL.md)) y anota la línea de la tanda en la bitácora del plan. **No hay commit de aprobación** (el plan es local): la base de la tanda siguiente es el `HEAD` al aprobar, anotado como `base siguiente: <SHA>`.
 
 Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo o una devolución de una persona empiezan por `revisión <k>:` (`<k>` es el número de ronda de corrección de la etapa, que fija el orquestador; no es el `i<k>` de los archivos de veredicto). Detalle y casos especiales en `T-12`. En el [camino directo](#camino-directo) (sin plan) el ámbito es `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …`, `refactor(<id>): 🔵 …`.
 
@@ -123,8 +123,9 @@ Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harne
   | Estado actual de trabajos, etapas, ronda en curso y pausas | `.harness/board.json` |
   | Texto completo de cada veredicto, por tanda e iteración | `.harness/trabajos/<id>/veredictos/` |
   | Tiempos, tokens, rechazos históricos y fricciones | `eventos.jsonl` y el reporte `.md` (fuera del repo; no cambian) |
-  | Estado aprobado y bitácora | El plan en `docs/plans/` (manda sobre `board.json`) |
+  | Estado aprobado y bitácora | El plan en `.harness/planes/` (manda sobre `board.json`) |
 
+- **Planes locales:** los planes viven en `.harness/planes/<id>-<yyyymmdd>.md`, locales y fuera de git, y no viajan con la rama: para seguir un trabajo en otra máquina o clon hay que copiar `.harness/` a mano; sin plan, el orquestador se detiene y pregunta, nunca lo reconstruye desde `board.json`. Los planes que versiones anteriores del harness dejaron versionados en el repo se ignoran: un trabajo en curso se termina con la versión anterior o se mueve su plan a mano. El orquestador pide la ruta con `plan-path` antes de delegar en el `planner` y, si falla, arma la ruta con la misma regla y comprueba `git check-ignore -q <ruta>`.
 - **Veredictos:** los escribe el **orquestador**, tal cual los respondió el revisor, en la ruta que da `verdict-path` y luego los registra con `verdict`; los revisores siguen sin herramientas de escritura. Si `board.py` falla, el orquestador anota la fricción y sigue: es visibilidad, no un control.
 - **Pruebas:** `tests/test_board_jobs.py`, `tests/test_board_reviews.py`, `tests/test_board_resume.py`, `tests/test_board_plan_path.py`, `tests/test_board_dashboard.py` y `tests/test_dashboard_html.py` (helpers compartidos en `tests/board_support.py`).
 

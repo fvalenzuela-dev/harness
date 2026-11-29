@@ -11,7 +11,7 @@ Cada plan ejecutado por tandas deja un reporte con lo que tardó y lo que costó
 
 - **Carpeta raíz `<dir>`:** la variable de entorno `HARNESS_TELEMETRY_DIR`; si no está definida o está vacía, `~/.harness/telemetria`. El orquestador la resuelve con `echo "${HARNESS_TELEMETRY_DIR:-$HOME/.harness/telemetria}"` (nunca `printenv` ni `env`, prohibidos por `S-02`).
 - **Proyecto `<proyecto>`:** el `basename` de `git rev-parse --show-toplevel`.
-- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<plan>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<plan>` es el **mismo nombre de archivo que el plan**, sin la extensión (con ticket `<TICKET>_<descripcion>`, sin ticket `<descripcion>`; ver "Identificador de trabajo" en `AGENTS.md`). Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada tanda, relativa a `<dir>` (por ejemplo `<dir>/harness/20261119_auto-evaluacion.md`), nunca expandida con el nombre de usuario local.
+- **Reporte legible:** `<dir>/<proyecto>/<yyyymmdd>_<id>.md`. `<yyyymmdd>` es la fecha en que se crea el reporte (al medir el `planner`) y se mantiene durante todo el plan; `<id>` es el identificador del plan: la rama sin `feature/` ni `fix/`, es decir, el nombre del archivo del plan en `.harness/planes/` sin la fecha ni la extensión (con ticket `LLT-101-descripcion`, sin ticket la descripción; ver "Identificador de trabajo" en `AGENTS.md`). La fecha va una sola vez, en el nombre del reporte; el campo `plan` de `eventos.jsonl` vale `<id>`, igual que en el camino directo. Si ya existe un archivo con ese nombre de otro plan o ejecución, se agrega el sufijo `_2`, `_3`… El orquestador anota la ruta elegida en la bitácora del plan para reusarla en cada tanda, relativa a `<dir>` (por ejemplo `<dir>/harness/20261119_auto-evaluacion.md`), nunca expandida con el nombre de usuario local.
 - **Datos para análisis:** `<dir>/<proyecto>/eventos.jsonl` (ver la sección 5).
 - El reporte **no se commitea** ni vive en el repo. La primera escritura fuera del proyecto puede pedir permiso al usuario.
 - **Qué vive dónde:** el estado actual de los trabajos y los veredictos viven en `.harness/` del proyecto (`board.json` y `veredictos/`, ver `AGENTS.md`); aquí, en el reporte y en `eventos.jsonl`, viven tiempos, tokens, rechazos históricos y fricciones. `board.json` no lleva tiempos ni tokens y la telemetría no cambia.
@@ -24,7 +24,7 @@ Con `date +%s` antes y después de cada delegación, anotado en un registro **fu
 - `planner`: una vez, al crear el plan. Va en la cabecera del reporte.
 - Por tanda e iteración: el `implementer` y la **fase de revisión** completa.
 - Por revisor: sus tokens y duración (ver "Tokens por agente") y, si participó, el total que informa el `test-reviewer` en `## Tiempos`.
-- Total de la tanda: desde que se anota el SHA base de la tanda hasta el commit de aprobación, **menos la espera de usuario**.
+- Total de la tanda: desde que se anota el SHA base de la tanda hasta la aprobación de la tanda, **menos la espera de usuario**.
 - **Tokens por agente:** en cada delegación (`architect-howard`, `planner`, `implementer`, cada revisor y cada iteración) se anotan los tokens y la duración que informa la herramienta de delegación al terminar el sub-agente (en Claude Code, el bloque `usage` de la notificación de la tarea: `subagent_tokens` y `duration_ms`). Se copian tal cual, sin estimar ni desglosar entrada y salida si la herramienta no lo hace. Los tokens del propio orquestador no se ven desde la sesión: se escriben `no medido`.
 - **Herramientas de una vuelta reanudada:** del `implementer`, el `tool_uses` que informa la herramienta se anota **solo en el reporte `.md`** (columna `Herramientas` de la tabla de la tanda), sin campo en `eventos.jsonl`; en el camino directo, que no tiene reporte, no se anota y el ahorro se mide solo con `segundos`.
 
@@ -34,7 +34,7 @@ Reglas de medición:
 - **Espera de usuario:** el tiempo que el plan espera a una persona (pausas por confianza baja, decisiones) se anota aparte y **no cuenta** como tiempo del harness.
 - **Control de cordura de `segundos`:** antes de escribir cualquier `segundos` (reporte o `eventos.jsonl`, incluidas `tanda_total`, `etapa_total` y `directo_total`), se comprueba que el inicio y el fin son números y que `fin - inicio` es mayor que 0 y menor que 86 400 s (un día). Si el inicio falta o el valor queda fuera de rango (por ejemplo, restar contra una variable vacía da un valor enorme), se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, nunca la resta ni un valor estimado, y se anota como fricción ("tiempo no medido").
 - **Sin datos inventados:** lo que no se midió se escribe `no medido`, nunca se estima.
-- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se anota en la lista de pendientes, se hace el commit de aprobación y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y se **reescribe la línea** correspondiente de `eventos.jsonl` (no se agrega una línea de corrección); ambos están fuera del repo, así que no hay commit.
+- **No frenar el flujo por la telemetría:** si al aprobar la tanda todavía no llegó el aviso con los tokens y la duración de un revisor, se escribe `no medido` en el reporte y `null` en `eventos.jsonl`, se anota en la lista de pendientes, se cierra la tanda y se sigue con la tanda siguiente. Cuando llega el aviso, se completan esos valores (y el total de la tanda) en el reporte y se **reescribe la línea** correspondiente de `eventos.jsonl` (no se agrega una línea de corrección); ambos están fuera del repo, así que no hay commit.
 - **Puntos de control de pendientes (obligatorios):** se repasa la lista de pendientes y se completa lo que ya llegó (reporte, línea reescrita de `eventos.jsonl` y total de la tanda) al aprobar la tanda siguiente, antes de escribir la retrospectiva al cerrar el plan (sección 6), al detenerse por 3 rechazos y al cerrar un cambio directo (sección 7). Lo que en el último punto de control siga sin dato queda `no medido` / `null` y se anota como fricción ("tokens no recuperados"), sin inventar valores.
 
 ## 3. Qué se anota por tanda
@@ -47,17 +47,17 @@ Reglas de medición:
 
 ## 4. Cuándo se escribe
 
-- **Durante la tanda:** los datos viven en un registro temporal fuera del repo, para que el árbol siga limpio salvo `docs/plans/` y los revisores no cambien su condición de árbol limpio.
-- **Al aprobar cada tanda:** justo antes de su commit de aprobación (`docs(<TICKET>): plan — etapa N aprobada`, `etapas N y M aprobadas` o `etapas N a M aprobadas`), que incluye solo el plan. En ese momento se escribe la sección de la tanda en el reporte global y se agregan las líneas de `eventos.jsonl`.
+- **Durante la tanda:** los datos viven en un registro temporal fuera del repo, para que el árbol siga limpio (`git status` vacío, sin excepciones) y los revisores no cambien su condición de árbol limpio.
+- **Al aprobar cada tanda:** en cuanto todas sus etapas quedan aprobadas (no hay commit de aprobación: el plan es local). En ese momento se escribe la sección de la tanda en el reporte global y se agregan las líneas de `eventos.jsonl`.
 - **Si una etapa se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido de la tanda, en el reporte global. No hay commit; las etapas ya aprobadas conservan su marca.
 - Si la sesión se cortó y el registro se perdió, la sección se escribe con `no medido`.
 
 ## 5. Plantilla y esquema de `eventos.jsonl`
 
 ```markdown
-# Reporte — <plan>
+# Reporte — <id>
 
-- **Plan:** `docs/plans/<plan>.md`
+- **Plan:** `.harness/planes/<id>-<yyyymmdd>.md`
 - **Rama:** `<rama de trabajo>`
 - **Arquitecto:** <N> s · <N> tokens por delegación (o `no medido`; o `no aplica` si no es una solución nueva)
 - **Planner:** <N> s · <N> tokens (o `no medido`)
