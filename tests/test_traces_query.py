@@ -466,3 +466,20 @@ def test_job_events_tolerate_corrupt_detail(conn):
 
     assert event["detail"] == {}
     assert event["internal"] is False
+
+
+def test_orchestrator_lane_survives_when_the_session_moves_to_another_job(conn):
+    traces_store.upsert_session(conn, SESSION, current_job_id=JOB, started_at=at(0))
+    traces_store.upsert_agent(
+        conn, "main:s1", session_id=SESSION, agent_type="orchestrator", started_at=at(0)
+    )
+    add_event(conn, "turn_end", 10)
+    traces_store.set_session_job(conn, SESSION, OTHER_JOB)
+    add_event(conn, "job_start", 20, job_id=OTHER_JOB, detail={"title": "B", "branch": "b"})
+
+    first = traces_query.job_timeline(conn, JOB, now=at(100))
+    second = traces_query.job_timeline(conn, OTHER_JOB, now=at(100))
+
+    assert [lane["agent_id"] for lane in first] == ["main:s1"]
+    assert [lane["agent_id"] for lane in second] == ["main:s1"]
+    assert traces_query.list_jobs(conn, now=at(100))[-1]["agent_count"] == 1
