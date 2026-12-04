@@ -19,11 +19,14 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, NoReturn, Optional
+
+import traces_store
 
 SCHEMA_VERSION = 1
 HARNESS_DIR_NAME = ".harness"
@@ -130,6 +133,18 @@ VERDICT_APPROVED = "APROBADA"
 VERDICT_REJECTED = "RECHAZADA"
 VERDICT_MANUAL_REVIEW = "REVISIÓN MANUAL"
 VERDICT_RESULTS = (VERDICT_APPROVED, VERDICT_REJECTED, VERDICT_MANUAL_REVIEW)
+
+TRACE_ACTOR_ORCHESTRATOR = "orchestrator"
+TRACE_ACTOR_HUMAN = "human"
+TRACE_ACTOR_REVIEWER_PREFIX = "reviewer:"
+TRACE_KIND_JOB_START = "job_start"
+TRACE_KIND_STAGE_SET = "stage_set"
+TRACE_KIND_REVIEW_START = "review_start"
+TRACE_KIND_VERDICT = "verdict"
+TRACE_KIND_PAUSE = "pause"
+TRACE_KIND_RESUME = "resume"
+TRACE_KIND_CLOSE = "close"
+TRACE_KIND_PLAN_PATH = "plan_path"
 
 PAUSE_REASONS = ("manual_review", "low_confidence", "three_rejections", "decision")
 
@@ -524,6 +539,40 @@ def find_job(board: Board, job_id: str, root: str) -> Job:
     raise BoardError(UNKNOWN_JOB_MESSAGE.format(job_id=job_id, path=board_file_path(root)))
 
 
+def record_trace_event(root: str, kind: str, create_store: bool = False, **fields: Any) -> None:
+    """Append one harness event to ``.harness/traces.db``; a failure is ignored.
+
+    The database is only created when ``create_store`` is true (``plan-path``, the first
+    call of a job); otherwise a missing database is left missing, so a state change does
+    not add files to ``.harness/`` on its own.
+
+    The trace is visibility, not a control: ``board.json`` stays the source of the current
+    state, so any database problem (missing, corrupt, locked) must not change the exit code
+    or the output of the subcommand.
+
+    Args:
+        root: Project root.
+        kind: Event kind (``job_start``, ``verdict``...).
+        create_store: Whether the database may be created when it does not exist yet.
+        **fields: ``job_id``, ``batch``, ``stage``, ``iteration``, ``actor`` and ``detail``
+            as accepted by ``traces_store.append_event``; ``actor`` defaults to the orchestrator.
+    """
+    fields.setdefault("actor", TRACE_ACTOR_ORCHESTRATOR)
+    store_path = os.path.join(root, HARNESS_DIR_NAME, traces_store.DB_FILE_NAME)
+    if not create_store and not os.path.exists(store_path):
+        return
+    try:
+        conn = traces_store.open_store(root)
+        if conn is None:
+            return
+        try:
+            traces_store.append_event(conn, kind, at=traces_store.utc_now_iso(), **fields)
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return
+
+
 def job_start(root: str, args: argparse.Namespace) -> None:
     """Create a job, or update ``path``, ``plan`` and ``stages`` of an existing one.
 
@@ -561,6 +610,10 @@ def job_start(root: str, args: argparse.Namespace) -> None:
     job.update({"path": job_path, "plan": args.plan, "stages": stages})
     touch_job(job)
     save_board(root, board)
+    record_trace_event(
+        root, TRACE_KIND_JOB_START, job_id=job_id,
+        detail={"path": job_path, "title": job["title"], "branch": job["branch"], "stages": numbers},
+    )
 
 
 def stage_set(root: str, args: argparse.Namespace) -> None:
@@ -582,6 +635,10 @@ def stage_set(root: str, args: argparse.Namespace) -> None:
     stage["status"] = status
     touch_job(job)
     save_board(root, board)
+    record_trace_event(
+        root, TRACE_KIND_STAGE_SET, job_id=job["id"], batch=stage["batch"], stage=stage["number"],
+        detail={"status": status},
+    )
 
 
 def close_job(root: str, args: argparse.Namespace) -> None:
@@ -600,6 +657,7 @@ def close_job(root: str, args: argparse.Namespace) -> None:
     job["result"] = result
     touch_job(job)
     save_board(root, board)
+    record_trace_event(root, TRACE_KIND_CLOSE, job_id=job["id"], detail={"result": result})
 
 
 def check_reviewer_name(name: str) -> str:
@@ -657,6 +715,10 @@ def review_start(root: str, args: argparse.Namespace) -> None:
     }
     touch_job(job)
     save_board(root, board)
+    record_trace_event(
+        root, TRACE_KIND_REVIEW_START, job_id=job["id"], batch=args.batch, iteration=args.iteration,
+        detail={"reviewers": reviewers, "stages": job["review"]["stages"], "base_sha": args.base_sha},
+    )
 
 
 def verdict_path(root: str, args: argparse.Namespace) -> None:
@@ -752,6 +814,9 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
     ensure_git_exclude(root)
     name = latest_plan_name(folder, job_id) or PLAN_NAME_TEMPLATE.format(job_id=job_id, date=date)
     print(os.path.join(folder, name))
+    record_trace_event(
+        root, TRACE_KIND_PLAN_PATH, create_store=True, job_id=job_id, detail={"branch": args.branch, "plan": name},
+    )
 
 
 def parse_confidence(text: str) -> float:
@@ -873,6 +938,11 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
     ] + [verdict]
     touch_job(job)
     save_board(root, board)
+    record_trace_event(
+        root, TRACE_KIND_VERDICT, job_id=job["id"], batch=review["batch"], stage=args.stage,
+        iteration=review["iteration"], actor=TRACE_ACTOR_REVIEWER_PREFIX + args.reviewer,
+        detail={"result": result, "confidence": confidence, "file": verdict["file"]},
+    )
 
 
 def pause_job(root: str, args: argparse.Namespace) -> None:
@@ -894,6 +964,10 @@ def pause_job(root: str, args: argparse.Namespace) -> None:
     job["pause"] = {"reason": reason, "stages": list(args.stage), "since": now_iso(), "detail": args.detail}
     touch_job(job)
     save_board(root, board)
+    record_trace_event(
+        root, TRACE_KIND_PAUSE, job_id=job["id"],
+        detail={"reason": reason, "stages": list(args.stage), "detail": args.detail},
+    )
 
 
 def notes_dir(root: str, job_id: str) -> str:
@@ -1006,6 +1080,7 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
         "stages": pause["stages"],
         "decision": decision,
     }
+    record_trace_event(root, TRACE_KIND_RESUME, job_id=job["id"], actor=TRACE_ACTOR_HUMAN, detail=removed)
     print(json.dumps(removed, ensure_ascii=False))
 
 
