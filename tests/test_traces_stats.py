@@ -360,3 +360,22 @@ def test_overall_stats_count_the_shared_orchestrator_tokens_once_in_the_average(
     stats = traces_stats.overall_stats(conn, now=at(2000))
 
     assert stats["avg_tokens_per_job"] == (100 + 100 + 1000) / 2
+
+
+def test_the_same_stage_rejected_in_two_batches_counts_both_rejections(conn):
+    add_verdict(conn, 10, JOB, 1, REJECTED, batch=1)
+    add_verdict(conn, 20, JOB, 1, REJECTED, batch=2)
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 2
+
+
+def test_a_verdict_of_another_batch_does_not_replace_a_rejection(conn):
+    add_verdict(conn, 10, JOB, 1, REJECTED, batch=1)
+    add_verdict(conn, 20, JOB, 1, APPROVED, batch=2)
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 1
+    assert stats["approvals"]["reviewers"] == 1
