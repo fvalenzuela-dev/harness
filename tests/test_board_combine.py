@@ -546,3 +546,27 @@ def test_pause_detail_names_stage_or_direct_round():
 
     assert staged["pause"]["detail"] == "etapa 1: low_confidence"
     assert direct["pause"]["detail"] == "ronda directa: low_confidence"
+
+
+def test_single_reviewer_rejection_with_low_confidence_returns():
+    """Row: a stage with any RECHAZADA returns even when its own confidence is below 0.7."""
+    job = make_job(stages=(1,), verdicts=[verdict(1, result=REJECTED, confidence=0.5)])
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "return"
+    assert outcome["pause"] is None
+    assert outcome["return"] == [1]
+
+
+def test_omission_of_the_first_reviewer_does_not_hide_a_later_rejection():
+    """Row: a stage with any RECHAZADA returns; the omission of an earlier reviewer is only context."""
+    job = make_job(
+        stages=(1,), reviewers=(TEST_REVIEWER, REVIEWER), verdicts=[verdict(1, result=REJECTED)],
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "return"
+    assert outcome["pause"] is None
+    assert any(OMITTED_FRAGMENT in reason for reason in stage_entry(outcome, 1)["reasons"])
