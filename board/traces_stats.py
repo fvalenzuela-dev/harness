@@ -190,7 +190,9 @@ def job_stats(conn: sqlite3.Connection, job_id: str, now: Optional[str] = None) 
         ``human_wait_seconds``, consumed ``tokens``, ``by_agent_type`` (agents, seconds,
         tokens), ``rounds_by_batch``, ``rejections_by_stage`` (``RECHAZADA`` verdicts),
         ``tools`` (calls, errors, error rate), ``tool_error_rate`` (errors / closed calls;
-        running calls do not count) and ``approvals`` (approved verdicts vs ``resume approve``).
+        running calls do not count) and ``approvals`` (approved verdicts vs ``resume approve``;
+        ``reviewers`` counts the ``APROBADA`` verdicts of every batch, so a stage re-reviewed and
+        approved in another batch adds 2).
     """
     return _job_data(conn, job_id, now or traces_store.utc_now_iso())[1]
 
@@ -243,7 +245,8 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
         ``avg_tokens_per_job`` (tokens of every agent counted once, over the number of
         jobs), ``avg_rejections_per_stage`` (rejections over the (job, stage) pairs that
         got a verdict), ``human_wait_percent`` (share of the total
-        time spent waiting for a person) and ``approvals`` (reviewers vs person). Rates are
+        time spent waiting for a person) and ``approvals`` (reviewers vs person; reviewer
+        approvals are counted per batch, see ``job_stats``). Rates are
         ``None`` when there is nothing to divide by.
     """
     current = now or traces_store.utc_now_iso()
