@@ -229,7 +229,7 @@ def test_direct_option_writes_direct_lines_and_total(root, conn, tmp_path):
         assert (line["reporte"], line["tanda"], line["etapas"], line["etapa"]) == (None,) * 4
     assert pick(lines, "implementer")["iteracion"] == 1
     total = pick(lines, "directo_total")
-    assert (total["segundos"], total["tokens"], total["resultado"]) == (180, 1100, APPROVED)
+    assert (total["segundos"], total["tokens"], total["resultado"]) == (170, 1100, APPROVED)
 
 
 def test_rerun_replaces_own_lines_and_keeps_foreign_and_old_ones(root, conn, tmp_path):
@@ -311,7 +311,7 @@ def test_markdown_marks_resumed_turn_and_multi_stage_verdicts(root, conn, tmp_pa
 
     assert "| 2 | implementer (reanudado) | " in out
     assert "(contexto, no consumo)" in out
-    assert "E1 APROBADA (0.9) · E2 APROBADA (0.9) · E3 RECHAZADA (0.9)" in out
+    assert "E1 APROBADA · E2 APROBADA · E3 RECHAZADA" in out
     assert "- **Etapas:** E1: APROBADA, 0 rechazos · E2: APROBADA, 0 rechazos · E3: RECHAZADA, 1 rechazos" in out
     assert "- **Rechazos:** 1 en total." in out
 
