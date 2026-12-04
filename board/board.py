@@ -18,7 +18,6 @@ import math
 import os
 import re
 import shlex
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -69,13 +68,12 @@ MAX_CONFIDENCE = 1.0
 REQUIRED_JOB_KEYS = ("id", "stages", "result", "pause")
 REQUIRED_STAGE_KEYS = ("number", "status", "rejections")
 
-DASHBOARD_SOURCE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
-DASHBOARD_INDEX_NAME = "index.html"
+TRACE_SERVER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_server.py")
 DASHBOARD_HOST = "127.0.0.1"
 DEFAULT_DASHBOARD_PORT = 8765
 MIN_DASHBOARD_PORT = 1024
 MAX_DASHBOARD_PORT = 65535
-SERVER_COMMAND_TEMPLATE = "python3 -I -u -m http.server {port} --bind {host} --directory {directory}"
+SERVER_COMMAND_TEMPLATE = "python3 -I -u {script} --root {root} --port {port}"
 DASHBOARD_URL_TEMPLATE = "http://{host}:{port}/"
 
 SUCCESS_EXIT_CODE = 0
@@ -192,7 +190,8 @@ UNREADABLE_BOARD_MESSAGE = (
     "corrija o elimine el archivo y vuelva a intentarlo."
 )
 INVALID_PORT_MESSAGE = "El puerto {value} no es válido; use un número entre {min} y {max}."
-DASHBOARD_COPY_ERROR_MESSAGE = "No se pudo copiar el dashboard {source} a {target}: {detail}."
+DASHBOARD_SERVER_ERROR_MESSAGE = "No se encontró el servidor del tablero {script} (trace_server.py)."
+DASHBOARD_FOLDER_ERROR_MESSAGE = "No se pudo crear la carpeta {folder}: {detail}."
 USAGE_ERROR_MESSAGE = "Uso incorrecto: {detail}"
 WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}. No se modificó nada."
 
@@ -1085,35 +1084,35 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
 
 
 def publish_dashboard(root: str, args: argparse.Namespace) -> None:
-    """Copy the plugin dashboard to ``.harness/index.html`` and print how to serve it.
+    """Prepare ``.harness`` and print how to start the board server.
 
-    The printed command serves only the ``.harness`` folder and binds to loopback,
-    so the project sources and any secret file are never exposed over HTTP.
+    The printed command runs ``trace_server.py``, which binds to loopback and serves only a
+    whitelist of files of ``.harness`` plus the trace API, so the project sources, the
+    database and the plans are never exposed over HTTP.
 
     Args:
         root: Project root.
         args: Parsed options of ``dashboard``.
 
     Raises:
-        BoardError: If the port is out of range or the dashboard cannot be copied.
+        BoardError: If the port is out of range, the server script is missing or ``.harness``
+            cannot be created.
     """
     if not MIN_DASHBOARD_PORT <= args.port <= MAX_DASHBOARD_PORT:
         raise BoardError(
             INVALID_PORT_MESSAGE.format(value=args.port, min=MIN_DASHBOARD_PORT, max=MAX_DASHBOARD_PORT)
         )
+    if not os.path.isfile(TRACE_SERVER_PATH):
+        raise BoardError(DASHBOARD_SERVER_ERROR_MESSAGE.format(script=TRACE_SERVER_PATH))
     harness_dir = os.path.join(root, HARNESS_DIR_NAME)
-    target = os.path.join(harness_dir, DASHBOARD_INDEX_NAME)
     try:
         os.makedirs(harness_dir, exist_ok=True)
-        shutil.copyfile(DASHBOARD_SOURCE_PATH, target)
     except OSError as error:
-        raise BoardError(
-            DASHBOARD_COPY_ERROR_MESSAGE.format(source=DASHBOARD_SOURCE_PATH, target=target, detail=error)
-        )
+        raise BoardError(DASHBOARD_FOLDER_ERROR_MESSAGE.format(folder=harness_dir, detail=error))
     ensure_git_exclude(root)
     print(
         SERVER_COMMAND_TEMPLATE.format(
-            port=args.port, host=DASHBOARD_HOST, directory=shlex.quote(harness_dir)
+            script=shlex.quote(TRACE_SERVER_PATH), root=shlex.quote(root), port=args.port
         )
     )
     print(DASHBOARD_URL_TEMPLATE.format(host=DASHBOARD_HOST, port=args.port))

@@ -53,7 +53,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) y dashboard.html (tablero)
+├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) dashboard.html (tablero) y trace_server.py (servidor local del tablero)
 ├── docs/                  # architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
@@ -113,8 +113,8 @@ Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y lo
 /harness:tablero
 ```
 
-- Copia el tablero a `.harness/index.html`, levanta un servidor en segundo plano y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`).
-- Solo sirve la carpeta `.harness/` y solo en `127.0.0.1`: el código y los archivos con secretos del proyecto no se exponen.
+- Levanta en segundo plano un servidor propio del plugin (`board/trace_server.py`) y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`). Además del estado de los trabajos, el servidor responde con las trazas y las estadísticas guardadas en `.harness/traces.db` (la base se abre solo en lectura).
+- Solo escucha en `127.0.0.1`, rechaza cualquier `Host` ajeno y sirve únicamente una lista blanca de archivos (la página del tablero, `board.json` y los veredictos y notas de cada trabajo): nunca la base de trazas, los planes ni el código y los archivos con secretos del proyecto.
 - Se actualiza solo cada 3 segundos y no requiere internet.
 - Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
 
