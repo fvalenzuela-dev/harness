@@ -20,11 +20,16 @@ PROMPT_LIMIT = 300
 MAX_DEPTH = 10
 TRUNCATED_DEPTH_VALUE = "[anidamiento recortado]"
 TRUNCATION_MARKER = "…[recortado {count}]"
+PRE_CUT_MARGIN = 4096
+NAME_CHARS = r"[A-Za-z0-9_]*"
+NAME_START = r"(?<![A-Za-z0-9_])"
 
-CONTENT_TOOLS = frozenset({"Write", "Edit", "NotebookEdit"})
+CONTENT_TOOLS = frozenset({"Write", "Edit", "NotebookEdit", "MultiEdit"})
 READ_TOOL = "Read"
 PATH_KEYS = ("file_path", "notebook_path")
 CONTENT_KEYS = ("content", "new_string", "new_source")
+EDITS_KEY = "edits"
+EDIT_CONTENT_KEY = "new_string"
 PATH_OUTPUT_KEY = "file_path"
 SIZE_OUTPUT_KEY = "content_chars"
 RESPONSE_CONTENT_KEY = "content"
@@ -33,6 +38,8 @@ LINES_RESULT = "lines: {count}"
 CHARS_RESULT = "chars: {count}"
 
 KEYWORD_NAMES = r"(?:password|passwd|pwd|secret|api[_-]?key|token)"
+SECRET_NAME = NAME_CHARS + KEYWORD_NAMES + NAME_CHARS
+SECRET_KEY_PATTERN = re.compile(SECRET_NAME, re.IGNORECASE)
 SECRET_PATTERNS = (
     (
         re.compile(
@@ -51,16 +58,24 @@ SECRET_PATTERNS = (
     ),
     (
         re.compile(
-            r"(\b" + KEYWORD_NAMES + r"\b\s*[=:]\s*[\"']?)[^\s\"'&;]+",
+            r"(" + NAME_START + SECRET_NAME + r"[\"']?\s*[=:]\s*[\"']?)[^\s\"'&;,}]+",
             re.IGNORECASE,
         ),
         r"\g<1>" + REDACTED,
     ),
     (
-        re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]+:)[^\s@/]+(?=@)"),
+        re.compile(r"((?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]+:)[^\s@/]+(?=@)"),
         r"\g<1>" + REDACTED,
     ),
 )
+
+
+def _safe_str(value: Any) -> str:
+    """Return ``str(value)``, or an empty string when the conversion fails."""
+    try:
+        return str(value)
+    except Exception:
+        return ""
 
 
 def _to_text(value: Any) -> str:
@@ -80,7 +95,7 @@ def _to_text(value: Any) -> str:
     try:
         return json.dumps(value, ensure_ascii=False, default=str)
     except Exception:
-        return str(value)
+        return _safe_str(value)
 
 
 def redact_text(text: Any, limit: int) -> str:
@@ -95,14 +110,20 @@ def redact_text(text: Any, limit: int) -> str:
 
     Returns:
         The masked text; when longer than ``limit`` it is cut and ends with
-        ``…[recortado N]``, where ``N`` is the number of characters removed.
+        ``…[recortado N]``, where ``N`` is the total number of characters removed.
+
+    The text is cut to ``limit`` plus a fixed margin before masking, which keeps the
+    cost of the patterns bounded for huge or hostile inputs.
     """
-    masked = _to_text(text)
+    full_text = _to_text(text)
+    cap = limit + PRE_CUT_MARGIN
+    masked = full_text[:cap]
     for pattern, replacement in SECRET_PATTERNS:
         masked = pattern.sub(replacement, masked)
-    if len(masked) <= limit:
+    removed = max(len(full_text) - cap, 0) + max(len(masked) - limit, 0)
+    if removed == 0:
         return masked
-    return masked[:limit] + TRUNCATION_MARKER.format(count=len(masked) - limit)
+    return masked[:limit] + TRUNCATION_MARKER.format(count=removed)
 
 
 def _redact_value(value: Any, depth: int) -> Any:
@@ -120,10 +141,18 @@ def _redact_value(value: Any, depth: int) -> Any:
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, dict):
-        return {str(key): _redact_value(item, depth + 1) for key, item in value.items()}
+        return {str(key): _redact_entry(key, item, depth) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_redact_value(item, depth + 1) for item in value]
     return redact_text(value, INPUT_LIMIT)
+
+
+def _redact_entry(key: Any, item: Any, depth: int) -> Any:
+    """Redact one dictionary entry; a secret-named key hides its text or numeric value."""
+    is_scalar = isinstance(item, (str, int, float)) and not isinstance(item, bool)
+    if is_scalar and SECRET_KEY_PATTERN.fullmatch(str(key)):
+        return REDACTED
+    return _redact_value(item, depth + 1)
 
 
 def _first_text(source: Dict[str, Any], keys: tuple) -> Optional[str]:
@@ -133,6 +162,17 @@ def _first_text(source: Dict[str, Any], keys: tuple) -> Optional[str]:
         if isinstance(candidate, str):
             return candidate
     return None
+
+
+def _content_size(tool_input: Dict[str, Any]) -> int:
+    """Count the characters a write-like tool would store (``content`` or every edit)."""
+    size = len(_first_text(tool_input, CONTENT_KEYS) or "")
+    edits = tool_input.get(EDITS_KEY)
+    if isinstance(edits, list):
+        for edit in edits:
+            if isinstance(edit, dict):
+                size += len(_first_text(edit, (EDIT_CONTENT_KEY,)) or "")
+    return size
 
 
 def redact_tool_input(tool_name: Any, tool_input: Any) -> Dict[str, Any]:
@@ -154,7 +194,7 @@ def redact_tool_input(tool_name: Any, tool_input: Any) -> Dict[str, Any]:
         path = _first_text(tool_input, PATH_KEYS)
         if path is not None:
             summary[PATH_OUTPUT_KEY] = redact_text(path, INPUT_LIMIT)
-        summary[SIZE_OUTPUT_KEY] = len(_first_text(tool_input, CONTENT_KEYS) or "")
+        summary[SIZE_OUTPUT_KEY] = _content_size(tool_input)
         return summary
     result = _redact_value(tool_input, 0)
     return result if isinstance(result, dict) else {}
