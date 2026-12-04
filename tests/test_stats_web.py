@@ -31,7 +31,18 @@ from traces_support import JOB, SESSION, add_agent, add_event, add_tool, add_ver
 
 STATS_PATH = BOARD_DIR / "stats.js"
 SHARED_NAMES = ("svg", "getJson", "formatDuration", "formatCount")
-TAB_EVENT_CONSTANT = re.compile(r'const EVENT_TAB_SHOWN = "([^"]+)";')
+STRING_CONSTANT = re.compile(r'^const ([A-Z][A-Z_0-9]+) = "([^"]*)";', re.MULTILINE)
+SHARED_CONSTANTS = (
+    "EVENT_TAB_SHOWN", "API_JOBS", "API_JOB_PREFIX", "TEXT_NO_TRACES", "TEXT_NO_JOBS", "TEXT_SHARED_NOTE",
+)
+PAGE_CONSTANTS = ("TEXT_STATUS_ONLINE", "PERCENT")
+PARAM_MARK = "*"
+QUERY_MARK = "?"
+EXPECTED_FORMATS = (
+    ("seconds", "FORMAT_SECONDS"), ("percent", "FORMAT_PERCENT"), ("error_rate", "FORMAT_FRACTION"),
+    ("avg_rejections_per_stage", "FORMAT_DECIMAL"), ("batch", "FORMAT_DECIMAL"), ("stage", "FORMAT_DECIMAL"),
+)
+FORMAT_ENTRY = re.compile(r'"([a-z0-9_]+)": (FORMAT_[A-Z]+)')
 NO_DATA_CONSTANT = re.compile(r'const TEXT_NO_DATA = "Sin datos";')
 
 
@@ -130,13 +141,100 @@ def test_traces_js_shares_its_helpers_and_announces_the_tab():
     assert "dispatchEvent(" in function_body(traces, "showTab")
 
 
-def test_listens_to_the_same_tab_event_that_traces_js_announces():
-    traces_event = TAB_EVENT_CONSTANT.search(read_source(TRACES_PATH))
-    stats_event = TAB_EVENT_CONSTANT.search(read_stats())
+def string_constants(text: str) -> dict:
+    return dict(STRING_CONSTANT.findall(text))
 
-    assert traces_event is not None and stats_event is not None
-    assert traces_event.group(1) == stats_event.group(1)
-    assert "addEventListener(EVENT_TAB_SHOWN" in read_stats()
+
+def server_route_paths() -> set:
+    """Return the API routes of ``trace_server`` as ``/api/jobs/*/stats`` strings."""
+    return {
+        "/api/" + "/".join(PARAM_MARK if part is trace_server.PARAM else part for part in route[0])
+        for route in trace_server.API_ROUTES
+    }
+
+
+def test_shares_constants_with_traces_js_instead_of_redeclaring_them():
+    traces, stats = read_source(TRACES_PATH), read_stats()
+    shared = re.search(r"window\.harnessShared = \{(.*?)\};", traces, re.DOTALL).group(1)
+    destructured = re.search(r"const \{(.*?)\} = window\.harnessShared;", stats, re.DOTALL).group(1)
+    page = read_source(DASHBOARD_PATH)
+
+    assert [name for name in SHARED_CONSTANTS if f"const {name} =" not in traces] == []
+    assert [name for name in SHARED_CONSTANTS if not re.search(rf"\b{name}\b", shared)] == []
+    assert [name for name in SHARED_CONSTANTS if not re.search(rf"\b{name}\b", destructured)] == []
+    assert [name for name in SHARED_CONSTANTS + PAGE_CONSTANTS if f"const {name} =" in stats] == []
+    assert [name for name in PAGE_CONSTANTS if f"const {name} =" not in page] == []
+    assert "addEventListener(EVENT_TAB_SHOWN" in stats
+
+
+def test_every_api_route_used_by_the_tab_exists_in_the_server_table():
+    constants = {**string_constants(read_source(TRACES_PATH)), **string_constants(read_stats())}
+    used = {
+        constants["API_STATS"], constants["API_JOBS"],
+        constants["API_JOB_PREFIX"] + PARAM_MARK + constants["SUFFIX_STATS"],
+        constants["API_JOB_PREFIX"] + PARAM_MARK + constants["SUFFIX_TIMELINE"],
+        constants["API_JOB_PREFIX"] + PARAM_MARK + constants["SUFFIX_EVENTS"].split(QUERY_MARK)[0],
+        constants["API_AGENT_PREFIX"] + PARAM_MARK + constants["SUFFIX_TOOLS"].split(QUERY_MARK)[0],
+    }
+
+    assert sorted(used - server_route_paths()) == []
+
+
+def test_tab_id_and_every_looked_up_element_exist_in_the_dashboard():
+    text, page = read_stats(), read_source(DASHBOARD_PATH)
+    tab_id = string_constants(text)["TAB_STATS"]
+
+    assert f'id="{tab_id}"' in page
+    assert re.search(rf'id="{tab_id}"[^>]*role="tab"|role="tab"[^>]*id="{tab_id}"', page)
+    assert [name for name in re.findall(r'getElementById\("([\w-]+)"\)', text) if f'id="{name}"' not in page] == []
+
+
+def test_refresh_button_and_tab_event_trigger_the_refresh():
+    text = read_stats()
+
+    assert 'refresh: document.getElementById("stats-refresh")' in text
+    assert re.search(r'statsElements\.refresh\.addEventListener\("click", \(\) => refreshStats\(\)', text)
+    assert re.search(r"event\.detail === TAB_STATS\) \{\s*refreshStats\(\)", text)
+
+
+def test_every_format_matches_the_type_of_the_key():
+    formats = dict(FORMAT_ENTRY.findall(map_block(read_stats(), "STAT_FORMATS")))
+
+    def expected(key):
+        return next((fmt for part, fmt in EXPECTED_FORMATS if key.endswith(part) or key == part), "FORMAT_COUNT")
+
+    assert formats != {}
+    assert {key: fmt for key, fmt in formats.items() if fmt != expected(key)} == {}
+
+
+def map_block(text: str, map_name: str) -> str:
+    block = re.search(rf"const {map_name} = \{{(.*?)\n\}};", text, re.DOTALL)
+    return block.group(1) if block else ""
+
+
+def test_shared_label_has_no_nested_parentheses():
+    label = string_constants(read_stats())["TEXT_SHARED_LABEL"]
+
+    assert "(" not in label
+
+
+def test_a_failed_paint_of_a_job_shows_the_render_message_and_success_clears_the_failure():
+    text = read_stats()
+    body = function_body(text, "refreshJobStats")
+
+    assert "try {" in body and "TEXT_RENDER_FAILED" in function_body(text, "showRenderFailure") + body
+    assert body.index("try {") < body.index("paintJob(")
+    assert "showOnline()" in body
+    assert "TEXT_STATUS_ONLINE" in function_body(text, "showOnline")
+
+
+def test_empty_lists_show_no_data_instead_of_an_empty_chart_or_table():
+    text = read_stats()
+
+    for name in ("buildBarChart", "buildTable"):
+        body = function_body(text, name)
+        assert re.search(r"rows\.length|!rows", body) is not None
+        assert "TEXT_NO_DATA" in body
 
 
 def test_dashboard_loads_stats_js_after_traces_js_and_drops_the_placeholder():
