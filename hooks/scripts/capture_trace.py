@@ -25,12 +25,8 @@ BOARD_DIR = os.path.join(
 if BOARD_DIR not in sys.path:
     sys.path.insert(0, BOARD_DIR)
 
-try:
-    import traces_redact
-    import traces_store
-except Exception:
-    traces_redact = None
-    traces_store = None
+traces_redact: Any = None
+traces_store: Any = None
 
 SUCCESS_EXIT_CODE = 0
 TRACES_SWITCH_VARIABLE = "HARNESS_TRACES"
@@ -75,6 +71,20 @@ CONTEXT_INDEX = 4
 
 Payload = Dict[str, Any]
 Handler = Callable[[Any, Payload, str], None]
+
+
+def load_storage() -> None:
+    """Import the redaction and storage modules (and with them ``sqlite3``) on first use.
+
+    They are loaded only once the project is known to use the harness, so a project
+    without ``.harness/`` does not pay for these imports on every hook call.
+    """
+    global traces_redact, traces_store
+    import traces_redact as redact_module
+    import traces_store as store_module
+
+    traces_redact = redact_module
+    traces_store = store_module
 
 
 def text_field(payload: Payload, key: str) -> Optional[str]:
@@ -475,6 +485,9 @@ def run(stdin_text: Optional[str], environ: Dict[str, str]) -> None:
     root = environ.get(PROJECT_DIR_VARIABLE) or text_field(payload, "cwd")
     if handler is None or not root:
         return
+    if not os.path.isdir(os.path.join(root, HARNESS_DIR_NAME)):
+        return
+    load_storage()
     conn = traces_store.open_store(root)
     if conn is None:
         return
