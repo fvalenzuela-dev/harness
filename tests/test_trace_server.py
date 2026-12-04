@@ -18,6 +18,7 @@ import traces_store
 from traces_support import JOB, SESSION, add_agent, add_event, add_tool
 
 PORT = 8765
+POLL_INTERVAL = 0.01
 OK = 200
 BAD_REQUEST = 400
 FORBIDDEN = 403
@@ -80,7 +81,7 @@ def start_server(project):
     def start():
         root, web = project
         server = trace_server.create_server(str(root), 0, str(web))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(POLL_INTERVAL,), daemon=True)
         thread.start()
         servers.append(server)
         return server
@@ -469,3 +470,39 @@ def test_main_reports_a_port_in_use(project, capsys):
         assert trace_server.BIND_ERROR_MESSAGE.format(port=port, detail="").split("{")[0] in capsys.readouterr().err
     finally:
         first.server_close()
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("/", []),
+        ("/a/b", ["a", "b"]),
+        ("/a%20b/c", ["a b", "c"]),
+        ("/a//b", None),
+        ("/a/../b", None),
+        ("/a/./b", None),
+        ("/a/%2e%2e/b", None),
+        ("/a/%2e/b", None),
+        ("/a%2Fb", None),
+        ("/a%00b", None),
+        ("a/b", None),
+    ],
+)
+def test_request_segments_decodes_and_refuses_climbing(path, expected):
+    assert trace_server.request_segments(path) == expected
+
+
+def test_resolve_static_checks_each_part_of_a_job_file_on_its_own(project):
+    root, web = project
+    harness = root / ".harness"
+    (harness / "trabajos" / ".hid" / "notas").mkdir(parents=True)
+    (harness / "trabajos" / ".hid" / "notas" / "a.md").write_text("a", encoding="utf-8")
+    (harness / "trabajos" / JOB / "notas" / ".hidden.md").write_text("h", encoding="utf-8")
+
+    paths = [
+        "/trabajos/.hid/notas/a.md",
+        "/trabajos/%s/notas/.hidden.md" % JOB,
+        "/otra/%s/veredictos/t1-i1-reviewer.md" % JOB,
+    ]
+
+    assert [trace_server.resolve_static(path, str(harness), str(web)) for path in paths] == [None] * 3
