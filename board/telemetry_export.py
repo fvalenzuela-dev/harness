@@ -40,7 +40,7 @@ EVENTS_FILE_NAME = "eventos.jsonl"
 SOURCE_HOOKS = "hooks"
 PATH_COMPLETE = "completo"
 PATH_DIRECT = "directo"
-AGENT_PARED = "revision_pared"
+AGENT_WALL = "revision_pared"
 AGENT_BATCH_TOTAL = "tanda_total"
 AGENT_STAGE_TOTAL = "etapa_total"
 AGENT_DIRECT_TOTAL = "directo_total"
@@ -64,7 +64,7 @@ TOKEN_FIELDS = (
     ("tokens_cache_lectura", "cache_read"),
     ("tokens_cache_escritura", "cache_creation"),
 )
-FECHA_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 NOT_MEASURED = "no medido"
 NO_VALUE = "—"
 CONTEXT_NOTE = "(contexto, no consumo)"
@@ -109,9 +109,9 @@ class Meta(NamedTuple):
     plan: str
     report: Optional[str]
     path: str
-    tanda: Optional[int]
-    etapas: Optional[List[int]]
-    fecha: str
+    batch: Optional[int]
+    stages: Optional[List[int]]
+    date: str
 
 
 class Export(NamedTuple):
@@ -150,15 +150,15 @@ def sum_token_fields(token_list: Sequence[Optional[Row]]) -> Row:
 
 
 def make_line(
-    meta: Meta, agent: str, iteration: Optional[int], *, etapa: Optional[int], camino: str,
+    meta: Meta, agent: str, iteration: Optional[int], *, stage: Optional[int], path_kind: str,
     seconds: Optional[int], tokens: Row, result: Optional[str] = None,
     confidence: Optional[float] = None, resumed: Optional[bool] = None,
     kind: str = KIND_DELEGATION, tool_uses: Optional[int] = None,
 ) -> Row:
     """Build one ``eventos.jsonl`` line (keys starting with ``_`` are for the table only)."""
     line: Row = {
-        "fecha": meta.fecha, "proyecto": meta.project, "plan": meta.plan, "reporte": meta.report,
-        "tanda": meta.tanda, "etapas": meta.etapas, "etapa": etapa, "camino": camino,
+        "fecha": meta.date, "proyecto": meta.project, "plan": meta.plan, "reporte": meta.report,
+        "tanda": meta.batch, "etapas": meta.stages, "etapa": stage, "camino": path_kind,
         "iteracion": iteration, "agente": agent, "segundos": seconds, "tokens": tokens["tokens"],
         "resultado": result, "confianza": confidence,
     }
@@ -203,13 +203,13 @@ def delegation_turns(lanes: Sequence[Row], events: Sequence[Row]) -> List[Row]:
     return sorted(turns, key=lambda turn: turn["start"] or "")
 
 
-def turn_line(meta: Meta, turn: Row, iteration: Optional[int], etapa: Optional[int],
-              camino: str, verdict: Tuple[Optional[str], Optional[float]] = (None, None)) -> Row:
+def turn_line(meta: Meta, turn: Row, iteration: Optional[int], stage: Optional[int],
+              path_kind: str, verdict: Tuple[Optional[str], Optional[float]] = (None, None)) -> Row:
     """Build the delegation line of one turn; only the last turn carries the lane tokens."""
     lane = turn["lane"]
     is_implementer = lane["agent_type"] == IMPLEMENTER
     return make_line(
-        meta, lane["agent_type"], iteration, etapa=etapa, camino=camino,
+        meta, lane["agent_type"], iteration, stage=stage, path_kind=path_kind,
         seconds=span_seconds(turn["start"], turn["end"]),
         tokens=token_fields(lane["tokens"] if turn["last"] else None),
         result=verdict[0], confidence=verdict[1],
@@ -218,14 +218,14 @@ def turn_line(meta: Meta, turn: Row, iteration: Optional[int], etapa: Optional[i
     )
 
 
-def counted_lines(meta: Meta, turns: Sequence[Row], etapa: Optional[int], camino: str) -> List[Row]:
+def counted_lines(meta: Meta, turns: Sequence[Row], stage: Optional[int], path_kind: str) -> List[Row]:
     """Delegation lines numbered 1, 2... per agent type in start order (planner and direct)."""
     counters: Dict[str, int] = {}
     lines = []
     for turn in turns:
         agent_type = turn["lane"]["agent_type"]
         counters[agent_type] = counters.get(agent_type, 0) + 1
-        lines.append(turn_line(meta, turn, counters[agent_type], etapa, camino))
+        lines.append(turn_line(meta, turn, counters[agent_type], stage, path_kind))
     return lines
 
 
@@ -328,7 +328,7 @@ def wall_lines(meta: Meta, lanes: Sequence[Row], events: Sequence[Row], batch: i
         ended = [lane["ended_at"] for lane in round_lanes]
         end = None if None in ended else max(ended)
         lines.append(make_line(
-            meta, AGENT_PARED, iteration, etapa=single, camino=PATH_COMPLETE,
+            meta, AGENT_WALL, iteration, stage=single, path_kind=PATH_COMPLETE,
             seconds=span_seconds(min(starts, default=None), end), tokens=token_fields(None),
             kind=KIND_WALL,
         ))
@@ -353,7 +353,7 @@ def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Exp
     if not lanes and not stages:
         return None
     approved = human_approved_stages(events)
-    meta = meta._replace(tanda=batch, etapas=stages)
+    meta = meta._replace(batch=batch, stages=stages)
     single = stages[0] if len(stages) == 1 else None
     lines = []
     for turn in delegation_turns(lanes, events):
@@ -364,7 +364,7 @@ def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Exp
     if single is None:
         for (reviewer, stage, iteration), (result, confidence) in sorted(verdicts.items()):
             lines.append(make_line(
-                meta, reviewer, iteration, etapa=stage, camino=PATH_COMPLETE, seconds=None,
+                meta, reviewer, iteration, stage=stage, path_kind=PATH_COMPLETE, seconds=None,
                 tokens=token_fields(None), result=result, confidence=confidence,
                 kind=KIND_VERDICT_LINE,
             ))
@@ -377,12 +377,12 @@ def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Exp
     for stage in stages:
         stage_rounds = [key[2] for key in verdicts if key[1] == stage]
         lines.append(make_line(
-            meta, AGENT_STAGE_TOTAL, max(stage_rounds, default=1), etapa=stage, camino=PATH_COMPLETE,
+            meta, AGENT_STAGE_TOTAL, max(stage_rounds, default=1), stage=stage, path_kind=PATH_COMPLETE,
             seconds=total if single else None, tokens=totals if single else token_fields(None),
             result=stage_result(verdicts, stage, approved), kind=KIND_TOTAL,
         ))
     lines.append(make_line(
-        meta, AGENT_BATCH_TOTAL, max(rounds, default=1), etapa=None, camino=PATH_COMPLETE,
+        meta, AGENT_BATCH_TOTAL, max(rounds, default=1), stage=None, path_kind=PATH_COMPLETE,
         seconds=total, tokens=totals, kind=KIND_TOTAL,
     ))
     return Export(lines, BATCH_TITLE.format(batch, ", ".join(map(str, stages))),
@@ -421,7 +421,7 @@ def planner_export(conn: Any, job_id: str, meta: Meta) -> Optional[Export]:
     lanes = agent_lanes(traces_query.job_timeline(conn, job_id), tuple(traces_query.PLANNING_TYPES))
     if not lanes:
         return None
-    meta = meta._replace(tanda=traces_query.PLANNING_BATCH, etapas=[PLANNING_STAGE])
+    meta = meta._replace(batch=traces_query.PLANNING_BATCH, stages=[PLANNING_STAGE])
     events = traces_query.fetch_job_events(conn, job_id)
     lines = counted_lines(meta, delegation_turns(lanes, events), PLANNING_STAGE, PATH_COMPLETE)
     return Export(lines, PLANNING_TITLE, [])
@@ -434,7 +434,7 @@ def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> 
     lanes = agent_lanes(timeline, DELEGATED_TYPES)
     if not lanes:
         return None
-    meta = meta._replace(report=None, tanda=None, etapas=None)
+    meta = meta._replace(report=None, batch=None, stages=None)
     lines = counted_lines(meta, delegation_turns(lanes, events), None, PATH_DIRECT)
     start, end = batch_interval(events, lanes, None)
     job_starts = [e["at"] for e in events if e["kind"] == KIND_JOB_START]
@@ -443,8 +443,8 @@ def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> 
     waits, total = interval_total(timeline, start, end)
     totals = sum_token_fields([lane["tokens"] for lane in lanes])
     lines.append(make_line(
-        meta, AGENT_DIRECT_TOTAL, max((line["iteracion"] or 1) for line in lines), etapa=None,
-        camino=PATH_DIRECT, seconds=total, tokens=totals, result=result, kind=KIND_TOTAL,
+        meta, AGENT_DIRECT_TOTAL, max((line["iteracion"] or 1) for line in lines), stage=None,
+        path_kind=PATH_DIRECT, seconds=total, tokens=totals, result=result, kind=KIND_TOTAL,
     ))
     bullet = DIRECT_TOTAL_BULLET.format(format_seconds(total), tokens_text(totals["tokens"]))
     return Export(lines, DIRECT_TITLE, [bullet])
@@ -453,7 +453,7 @@ def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> 
 def table_row(line: Row, verdict_lines: Sequence[Row]) -> str:
     """Render one delegation or wall line as a row of the report table."""
     agent = line["agente"]
-    if agent == AGENT_PARED:
+    if agent == AGENT_WALL:
         return ROW_TEMPLATE.format(
             line["iteracion"], WALL_LABEL, format_seconds(line["segundos"]), NO_VALUE, NO_VALUE, NO_VALUE)
     resumed = line.get("reanudado")
@@ -503,7 +503,7 @@ def public_line(line: Row) -> Row:
     return {key: value for key, value in line.items() if not key.startswith(EXTRA_PREFIX)}
 
 
-def is_replaced(raw: str, meta: Meta, camino: str) -> bool:
+def is_replaced(raw: str, meta: Meta, path_kind: str) -> bool:
     """Tell whether a stored line is one of this export (same plan, batch and source)."""
     try:
         line = json.loads(raw)
@@ -511,18 +511,18 @@ def is_replaced(raw: str, meta: Meta, camino: str) -> bool:
         return False
     return isinstance(line, dict) and (
         line.get("fuente") == SOURCE_HOOKS and line.get("plan") == meta.plan
-        and line.get("tanda") == meta.tanda and line.get("camino") == camino
+        and line.get("tanda") == meta.batch and line.get("camino") == path_kind
     )
 
 
-def write_events(path: str, export: Export, meta: Meta, camino: str) -> None:
+def write_events(path: str, export: Export, meta: Meta, path_kind: str) -> None:
     """Replace this export's lines in ``eventos.jsonl`` atomically, keeping every other line."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     kept: List[str] = []
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as handle:
-            kept = [raw for raw in handle.read().splitlines() if not is_replaced(raw, meta, camino)]
+            kept = [raw for raw in handle.read().splitlines() if not is_replaced(raw, meta, path_kind)]
     kept += [json.dumps(public_line(line), ensure_ascii=False) for line in export.lines]
     descriptor, temp_path = tempfile.mkstemp(prefix=EVENTS_FILE_NAME + ".", suffix=".tmp", dir=folder)
     try:
@@ -590,10 +590,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     meta = Meta(
         project, args.id, args.report or default_report(root, args.id),
         os.path.join(telemetry, project, EVENTS_FILE_NAME), None, None,
-        datetime.now(timezone.utc).strftime(FECHA_FORMAT),
+        datetime.now(timezone.utc).strftime(DATE_FORMAT),
     )
     try:
-        export, camino = build_export(conn, args, meta)
+        export, path_kind = build_export(conn, args, meta)
     except sqlite3.Error as error:
         print(READ_ERROR_MESSAGE.format(path=db_path, detail=error), file=sys.stderr)
         return EXIT_ERROR
@@ -602,9 +602,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if export is None:
         print(NO_JOB_MESSAGE.format(job=args.id), file=sys.stderr)
         return EXIT_ERROR
-    meta = meta._replace(tanda=export.lines[0]["tanda"])
+    meta = meta._replace(batch=export.lines[0]["tanda"])
     try:
-        write_events(meta.path, export, meta, camino)
+        write_events(meta.path, export, meta, path_kind)
     except OSError as error:
         print(WRITE_ERROR_MESSAGE.format(path=meta.path, detail=error), file=sys.stderr)
         return EXIT_ERROR
