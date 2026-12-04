@@ -115,6 +115,7 @@ Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y lo
 
 - Levanta en segundo plano un servidor propio del plugin (`board/trace_server.py`) y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`). Además del estado de los trabajos, el servidor responde con las trazas y las estadísticas guardadas en `.harness/traces.db` (la base se abre solo en lectura).
 - Solo escucha en `127.0.0.1`, rechaza cualquier `Host` ajeno y sirve únicamente una lista blanca de archivos (la página del tablero, `board.json` y los veredictos y notas de cada trabajo): nunca la base de trazas, los planes ni el código y los archivos con secretos del proyecto.
+- Un `.harness/index.html` que dejó el tablero anterior ya no se usa (el servidor nunca lo sirve) y se puede borrar.
 - Se actualiza solo cada 3 segundos y no requiere internet.
 - Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
 

@@ -139,11 +139,14 @@ def _inside(real_path: str, allowed: str) -> bool:
 def _safe_file(candidate: str, allowed: str) -> Optional[str]:
     """Return ``candidate`` when it is a regular file whose real path stays inside ``allowed``.
 
-    Symbolic links are resolved first, so a link that points out of ``allowed`` is refused.
+    Only ``candidate`` is resolved. ``allowed`` must already be a resolved base path that the
+    caller built from the real ``.harness`` or web folder: it is never resolved again, so a
+    link standing in for the allowed folder or file itself (``trabajos`` or ``board.json``)
+    is refused instead of redefining the limit.
     """
     if not os.path.isfile(candidate):
         return None
-    if _inside(os.path.realpath(candidate), os.path.realpath(allowed)):
+    if _inside(os.path.realpath(candidate), allowed):
         return candidate
     return None
 
@@ -176,15 +179,16 @@ def resolve_static(path: str, harness_dir: str, web_dir: str) -> Optional[str]:
     segments = request_segments(path)
     if segments is None:
         return None
+    web_root = os.path.realpath(web_dir)
     if not segments:
-        return _safe_file(os.path.join(web_dir, PAGE_FILE), web_dir)
+        return _safe_file(os.path.join(web_root, PAGE_FILE), web_root)
     if len(segments) == JOB_PATH_LENGTH:
         return _job_file(segments, harness_dir)
     if len(segments) != SINGLE_SEGMENT_LENGTH:
         return None
     name = segments[0]
     if name in WEB_FILES:
-        return _safe_file(os.path.join(web_dir, name), web_dir)
+        return _safe_file(os.path.join(web_root, name), web_root)
     if name == BOARD_FILE:
         board_path = os.path.join(os.path.realpath(harness_dir), BOARD_FILE)
         return _safe_file(board_path, board_path)
@@ -297,6 +301,11 @@ def api_response(root: str, segments: Segments, query: str) -> Tuple[int, Row]:
         conn.close()
 
 
+def encode_json(payload: Row) -> bytes:
+    """Serialize a payload as UTF-8 JSON."""
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
 class TraceRequestHandler(BaseHTTPRequestHandler):
     """Handler that serves the whitelist and the API; any other method is refused."""
 
@@ -315,7 +324,7 @@ class TraceRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_json(self, status: int, payload: Row, extra: Sequence[Tuple[str, str]] = ()) -> None:
-        self._send(status, JSON_TYPE, json.dumps(payload, ensure_ascii=False).encode("utf-8"), extra)
+        self._send(status, JSON_TYPE, encode_json(payload), extra)
 
     def _host_is_valid(self) -> bool:
         """Answer 403 and return ``False`` when the ``Host`` header is not loopback."""
@@ -330,7 +339,7 @@ class TraceRequestHandler(BaseHTTPRequestHandler):
                 STATUS_METHOD_NOT_ALLOWED, {"error": METHOD_NOT_ALLOWED_MESSAGE}, (("Allow", ALLOWED_METHOD),)
             )
 
-    do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _reject_method
+    do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_TRACE = do_CONNECT = _reject_method
 
     def do_GET(self) -> None:
         """Serve one ``GET``: ``Host`` check, then the API or a whitelisted file."""
@@ -346,9 +355,11 @@ class TraceRequestHandler(BaseHTTPRequestHandler):
     def _serve_api(self, segments: Segments, query: str) -> None:
         try:
             status, payload = api_response(self.server.root, segments, query)
+            body = encode_json(payload)
         except Exception:
-            status, payload = STATUS_SERVER_ERROR, {"error": INTERNAL_ERROR_MESSAGE}
-        self._send_json(status, payload)
+            status = STATUS_SERVER_ERROR
+            body = encode_json({"error": INTERNAL_ERROR_MESSAGE})
+        self._send(status, JSON_TYPE, body)
 
     def _serve_file(self, path: str) -> None:
         file_path = resolve_static(path, self.server.harness_dir, self.server.web_dir)
