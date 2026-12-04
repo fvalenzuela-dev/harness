@@ -13,6 +13,7 @@ The first write adds ``.harness/`` to the git ``info/exclude`` file (never to
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import math
 import os
@@ -22,6 +23,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from pathlib import PurePosixPath
 from datetime import datetime, timezone
 from typing import Any, Dict, List, NoReturn, Optional
 
@@ -200,6 +202,7 @@ GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
 
 COMMAND_NEXT_K = "next-k"
 COMMAND_OVERLAP_CHECK = "overlap-check"
+COMMAND_DIFF_CHECK = "diff-check"
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
 GIT_TIMEOUT_SECONDS = 30
 GIT_FIELD_SEPARATOR = "\x1f"
@@ -208,6 +211,27 @@ FIRST_STAGE_NUMBER = 1
 DIRECT_SCOPE_TEMPLATE = "({job_id})"
 STAGE_SCOPE_TEMPLATE = "({job_id}-E{stage})"
 REVISION_PATTERN = re.compile(r"revisión (\d+):")
+DIFF_SAFE_ARGUMENTS = ["--no-renames", "--no-ext-diff", "--no-textconv"]
+MODE_DIRECT = "direct"
+MODE_BATCH = "batch"
+DIFF_MODES = (MODE_DIRECT, MODE_BATCH)
+INVALID_MODE_MESSAGE = "El modo '{value}' no es válido; use uno de: {allowed}."
+NUMSTAT_FIELD_SEPARATOR = "\t"
+NUMSTAT_FIELD_COUNT = 3
+NUMSTAT_BINARY_COUNT = "-"
+MAX_DIRECT_CHANGE_FILES = 3
+MAX_DIRECT_CHANGE_LINES = 100
+MAX_DIRECT_TOTAL_LINES = 250
+MAX_BATCH_LINES = 600
+MAX_BATCH_FILES = 8
+TEST_DIR_NAMES = frozenset(("tests", "test", "__tests__"))
+TEST_FILE_PATTERNS = (
+    "test_*.py", "*_test.*", "*.test.*", "*.spec.*", "conftest.py", "pytest.ini", ".coveragerc", "jest.config.*",
+)
+DOC_FILE_NAMES = frozenset(("README.md", "AGENTS.md", "CHANGELOG.md"))
+KIND_TEST = "test"
+KIND_DOC = "doc"
+KIND_CHANGE = "change"
 
 Job = Dict[str, Any]
 Board = Dict[str, Any]
@@ -957,7 +981,7 @@ def overlap_check(root: str, args: argparse.Namespace) -> None:
     """
     base = resolve_commit(root, args.base)
     last = resolve_commit(root, args.last)
-    diff_arguments = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", last, "HEAD"]
+    diff_arguments = ["diff", "--name-only", "-z", *DIFF_SAFE_ARGUMENTS, last, "HEAD"]
     changed = sorted(split_nul(run_git(root, diff_arguments)))
     reopen = []
     for stage in args.stage:
@@ -967,6 +991,84 @@ def overlap_check(root: str, args: argparse.Namespace) -> None:
         if shared:
             reopen.append({"stage": stage, "files": shared})
     print(json.dumps({"changed": changed, "reopen": reopen}, ensure_ascii=False))
+
+
+def classify_path(path: str) -> str:
+    """Classify a changed file as ``test``, ``doc`` (``R-09`` files) or ``change``.
+
+    Tests are the "only tests" list of ``T-12``; documentation is ``README.md``,
+    ``AGENTS.md`` or ``CHANGELOG.md`` in any folder; everything else is a change file.
+    """
+    parts = PurePosixPath(path).parts
+    name = parts[-1]
+    in_test_dir = any(folder in TEST_DIR_NAMES for folder in parts[:-1])
+    if in_test_dir or any(fnmatch.fnmatchcase(name, pattern) for pattern in TEST_FILE_PATTERNS):
+        return KIND_TEST
+    if name in DOC_FILE_NAMES:
+        return KIND_DOC
+    return KIND_CHANGE
+
+
+def changed_line_counts(root: str, base: str) -> List[Dict[str, Any]]:
+    """Return ``path`` and ``lines`` (added plus deleted) of every file changed in ``<base>..HEAD``.
+
+    Renames count as a deletion and an addition; a binary file counts as zero lines.
+    """
+    output = run_git(root, ["diff", "--numstat", "-z", *DIFF_SAFE_ARGUMENTS, base, "HEAD"])
+    changes = []
+    for entry in split_nul(output):
+        added, deleted, path = entry.split(NUMSTAT_FIELD_SEPARATOR, NUMSTAT_FIELD_COUNT - 1)
+        counted = NUMSTAT_BINARY_COUNT not in (added, deleted)
+        changes.append({"path": path, "lines": int(added) + int(deleted) if counted else 0})
+    return changes
+
+
+def exceeded_limits(measured: Dict[str, int], limits: Dict[str, int]) -> List[str]:
+    """Return the names of the ``limits`` that ``measured`` goes over, in the order of ``limits``."""
+    return [name for name, limit in limits.items() if measured[name] > limit]
+
+
+def diff_check(root: str, args: argparse.Namespace) -> None:
+    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of a batch.
+
+    Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``diff-check``.
+
+    Raises:
+        BoardError: On an invalid mode or SHA, or if git cannot be queried.
+    """
+    mode = choice(args.mode, DIFF_MODES, INVALID_MODE_MESSAGE)
+    changes = changed_line_counts(root, resolve_commit(root, args.base))
+    total_lines = sum(change["lines"] for change in changes)
+    if mode == MODE_BATCH:
+        limits = {"files": MAX_BATCH_FILES, "lines": MAX_BATCH_LINES}
+        measured = {"files": len(changes), "lines": total_lines}
+        result = {"mode": mode, **measured, "limits": limits, "exceeded": exceeded_limits(measured, limits)}
+    else:
+        limits = {
+            "change_files": MAX_DIRECT_CHANGE_FILES,
+            "change_lines": MAX_DIRECT_CHANGE_LINES,
+            "total_lines": MAX_DIRECT_TOTAL_LINES,
+        }
+        files_of = {KIND_CHANGE: 0, KIND_TEST: 0, KIND_DOC: 0}
+        lines_of = dict(files_of)
+        for change in changes:
+            kind = classify_path(change["path"])
+            files_of[kind] += 1
+            lines_of[kind] += change["lines"]
+        measured = {
+            "change_files": files_of[KIND_CHANGE], "change_lines": lines_of[KIND_CHANGE],
+            "total_lines": total_lines,
+        }
+        result = {
+            "mode": mode, "change_files": measured["change_files"], "change_lines": measured["change_lines"],
+            "test_lines": lines_of[KIND_TEST], "doc_lines": lines_of[KIND_DOC], "total_lines": total_lines,
+            "limits": limits, "exceeded": exceeded_limits(measured, limits),
+        }
+    print(json.dumps(result, ensure_ascii=False))
 
 
 def parse_confidence(text: str) -> float:
@@ -1347,6 +1449,10 @@ def build_parser() -> argparse.ArgumentParser:
     overlap.add_argument("--last", required=True)
     overlap.add_argument("--stage", type=int, action="append", required=True)
 
+    diff = subparsers.add_parser(COMMAND_DIFF_CHECK, help="Mide <base>..HEAD contra los umbrales de tamaño.")
+    diff.add_argument("--base", required=True)
+    diff.add_argument("--mode", required=True)
+
     dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
     dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
@@ -1365,6 +1471,7 @@ HANDLERS = {
     COMMAND_PLAN_PATH: plan_path,
     COMMAND_NEXT_K: next_k,
     COMMAND_OVERLAP_CHECK: overlap_check,
+    COMMAND_DIFF_CHECK: diff_check,
     COMMAND_DASHBOARD: publish_dashboard,
 }
 
