@@ -25,7 +25,7 @@ import sys
 import tempfile
 from pathlib import PurePosixPath
 from datetime import datetime, timezone
-from typing import Any, Dict, List, NoReturn, Optional
+from typing import Any, Dict, List, NoReturn, Optional, Tuple
 
 import traces_store
 
@@ -146,7 +146,10 @@ TRACE_KIND_RESUME = "resume"
 TRACE_KIND_CLOSE = "close"
 TRACE_KIND_PLAN_PATH = "plan_path"
 
-PAUSE_REASONS = ("manual_review", "low_confidence", "three_rejections", "decision")
+PAUSE_MANUAL_REVIEW = "manual_review"
+PAUSE_LOW_CONFIDENCE = "low_confidence"
+PAUSE_THREE_REJECTIONS = "three_rejections"
+PAUSE_REASONS = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIONS, "decision")
 
 INVALID_PATH_MESSAGE = "El camino '{value}' no es válido; use uno de: {allowed}."
 INVALID_STATUS_MESSAGE = "El estado '{value}' no es válido; use uno de: {allowed}."
@@ -209,6 +212,25 @@ GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
 COMMAND_NEXT_K = "next-k"
 COMMAND_OVERLAP_CHECK = "overlap-check"
 COMMAND_DIFF_CHECK = "diff-check"
+COMMAND_COMBINE = "combine"
+MIN_APPROVAL_CONFIDENCE = 0.7
+MAX_REJECTIONS = 3
+ACTION_PAUSE = "pause"
+ACTION_RETURN = "return"
+ACTION_APPROVE_BATCH = "approve_batch"
+PAUSE_PRECEDENCE = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIONS)
+STAGE_PAUSE = "pause"
+STAGE_RETURN = "return"
+STAGE_APPROVE = "approve"
+REASON_MANUAL_MESSAGE = "{reviewer} pidió revisión manual."
+REASON_LOW_CONFIDENCE_MESSAGE = "{reviewer} dio confianza {confidence}, menor que {minimum}."
+REASON_OMITTED_MESSAGE = "{reviewer} omitió la etapa."
+REASON_NO_REVIEWERS_MESSAGE = "Ningún revisor debía opinar sobre la etapa."
+REASON_REJECTED_MESSAGE = "{reviewer} rechazó la etapa."
+REASON_THIRD_REJECTION_MESSAGE = "Sería el rechazo número {count} desde la última decisión de una persona."
+PAUSE_DETAIL_STAGE_TEMPLATE = "etapa {stage}: {reason}"
+PAUSE_DETAIL_DIRECT_TEMPLATE = "ronda directa: {reason}"
+PAUSE_DETAIL_SEPARATOR = "; "
 SCOPE_SEPARATOR = "="
 SCOPE_STAGE_SEPARATOR = ","
 SCOPE_STAGE_PATTERN = re.compile(r"[0-9]+")
@@ -904,6 +926,163 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
     )
 
 
+def stage_reviewers(review: Dict[str, Any], stage: Optional[int]) -> List[str]:
+    """Return the reviewers that must give a verdict on ``stage`` (all, unless a scope limits them)."""
+    scopes = review.get("scopes", {})
+    return [
+        reviewer
+        for reviewer in review["expected_reviewers"]
+        if reviewer not in scopes or stage in scopes[reviewer]
+    ]
+
+
+def evaluate_stage(
+    review: Dict[str, Any], stage: Optional[int], job_stage: Optional[Dict[str, Any]]
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Decide one stage from the verdicts of the reviewers that had to answer it.
+
+    Pause beats return and return beats approval (see "Contrato de veredicto" in
+    ``AGENTS.md``): a manual review, a confidence below the minimum or an omission
+    pauses; a rejection that would be the third since ``rejection_base`` pauses;
+    any other rejection returns; otherwise the stage is approved.
+
+    Args:
+        review: The current round of the job.
+        stage: Stage number, or ``None`` on the direct path.
+        job_stage: The stage entry of the job, or ``None`` when there is none.
+
+    Returns:
+        The stage entry of the output and its pause reason (``None`` unless it pauses).
+    """
+    answers = {
+        verdict["reviewer"]: verdict for verdict in review["verdicts"] if verdict["stage"] == stage
+    }
+    reviewers = stage_reviewers(review, stage)
+    reasons: List[str] = []
+    manual = low = rejected = False
+    for reviewer in reviewers:
+        answer = answers.get(reviewer)
+        if answer is None:
+            low = True
+            reasons.append(REASON_OMITTED_MESSAGE.format(reviewer=reviewer))
+            continue
+        if answer["result"] == VERDICT_MANUAL_REVIEW:
+            manual = True
+            reasons.append(REASON_MANUAL_MESSAGE.format(reviewer=reviewer))
+        if answer["confidence"] < MIN_APPROVAL_CONFIDENCE:
+            low = True
+            reasons.append(REASON_LOW_CONFIDENCE_MESSAGE.format(
+                reviewer=reviewer, confidence=answer["confidence"], minimum=MIN_APPROVAL_CONFIDENCE,
+            ))
+        if answer["result"] == VERDICT_REJECTED:
+            rejected = True
+            reasons.append(REASON_REJECTED_MESSAGE.format(reviewer=reviewer))
+    if not reviewers:
+        low = True
+        reasons.append(REASON_NO_REVIEWERS_MESSAGE)
+    rejections_so_far = 0
+    if job_stage is not None:
+        rejections_so_far = job_stage["rejections"] - job_stage.get("rejection_base", 0)
+    third = rejected and rejections_so_far + 1 >= MAX_REJECTIONS
+    if third:
+        reasons.append(REASON_THIRD_REJECTION_MESSAGE.format(count=rejections_so_far + 1))
+    pause_reason = None
+    if manual:
+        pause_reason = PAUSE_MANUAL_REVIEW
+    elif low:
+        pause_reason = PAUSE_LOW_CONFIDENCE
+    elif third:
+        pause_reason = PAUSE_THREE_REJECTIONS
+    if pause_reason is not None:
+        decision = STAGE_PAUSE
+    elif rejected:
+        decision = STAGE_RETURN
+    else:
+        decision = STAGE_APPROVE
+    entry = {"stage": stage, "decision": decision, "reasons": reasons, "rejections_so_far": rejections_so_far}
+    return entry, pause_reason
+
+
+def combine_round(job: Job) -> Dict[str, Any]:
+    """Combine the verdicts of the current round into the action the orchestrator must take.
+
+    Pure function: it reads ``job`` and returns a new dictionary. The batch pauses if any
+    stage pauses, else returns if any stage returns, else is approved. The pause reason
+    follows ``PAUSE_PRECEDENCE`` and its stages are the union of the paused stages; every
+    reason found is listed in ``detail``. On the direct path the single evaluated stage
+    has ``stage: None`` and the stage lists stay empty.
+
+    Args:
+        job: A job with an open review round.
+
+    Returns:
+        ``id``, ``path``, ``batch``, ``iteration``, ``action``, ``stages``, ``pause``
+        (or ``None``), ``return`` and ``approved``.
+    """
+    review = job["review"]
+    stage_numbers = review["stages"] if review["stages"] is not None else [None]
+    job_stages = {stage["number"]: stage for stage in job["stages"]}
+    entries = []
+    pauses = []
+    for number in stage_numbers:
+        entry, pause_reason = evaluate_stage(review, number, job_stages.get(number))
+        entries.append(entry)
+        if pause_reason is not None:
+            pauses.append((number, pause_reason, entry["reasons"]))
+    numbered = [entry for entry in entries if entry["stage"] is not None]
+    returned = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_RETURN]
+    approved = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_APPROVE]
+    pause = None
+    if pauses:
+        found = {reason for _, reason, _ in pauses}
+        details = [
+            (PAUSE_DETAIL_DIRECT_TEMPLATE if number is None else PAUSE_DETAIL_STAGE_TEMPLATE).format(
+                stage=number, reason=reason
+            )
+            for number, reason, _ in pauses
+        ]
+        pause = {
+            "reason": next(reason for reason in PAUSE_PRECEDENCE if reason in found),
+            "stages": [number for number, _, _ in pauses if number is not None],
+            "detail": PAUSE_DETAIL_SEPARATOR.join(details),
+        }
+    if pause is not None:
+        action = ACTION_PAUSE
+    elif any(entry["decision"] == STAGE_RETURN for entry in entries):
+        action = ACTION_RETURN
+    else:
+        action = ACTION_APPROVE_BATCH
+    return {
+        "id": job["id"],
+        "path": job["path"],
+        "batch": review["batch"],
+        "iteration": review["iteration"],
+        "action": action,
+        "stages": entries,
+        "pause": pause,
+        "return": returned,
+        "approved": approved,
+    }
+
+
+def combine_verdicts(root: str, args: argparse.Namespace) -> None:
+    """Print the combined outcome of the current review round of a job.
+
+    Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``combine``.
+
+    Raises:
+        BoardError: On an unknown job, a job without a review round or an unreadable board.
+    """
+    job = find_job(load_board(root), args.id, root)
+    if not job.get("review"):
+        raise BoardError(NO_REVIEW_MESSAGE.format(job_id=args.id))
+    print(json.dumps(combine_round(job), ensure_ascii=False))
+
+
 def run_git(root: str, args: List[str]) -> str:
     """Run ``git -C root <args>`` without a shell and return its standard output.
 
@@ -1509,6 +1688,9 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("--base", required=True)
     diff.add_argument("--mode", required=True)
 
+    combine = subparsers.add_parser(COMMAND_COMBINE, help="Combina los veredictos de la ronda actual.")
+    combine.add_argument("--id", required=True)
+
     dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
     dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
@@ -1528,6 +1710,7 @@ HANDLERS = {
     COMMAND_NEXT_K: next_k,
     COMMAND_OVERLAP_CHECK: overlap_check,
     COMMAND_DIFF_CHECK: diff_check,
+    COMMAND_COMBINE: combine_verdicts,
     COMMAND_DASHBOARD: publish_dashboard,
 }
 
