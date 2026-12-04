@@ -29,9 +29,6 @@ CONNECTION_STRING = "postgresql://appuser:s3cretpw@db.example.com/shop"
 BEARER_COMMAND = "curl -H 'Authorization: Bearer abc123def456' https://api.example.com/v1"
 
 
-# --- redact_text ---------------------------------------------------------------
-
-
 def test_redact_text_masks_bearer_token_and_keeps_the_rest():
     result = traces_redact.redact_text(BEARER_COMMAND, INPUT_LIMIT)
 
@@ -150,9 +147,6 @@ def test_redact_text_prompt_limit_applies():
     result = traces_redact.redact_text("p" * 400, PROMPT_LIMIT)
 
     assert result == "p" * 300 + "…[recortado 100]"
-
-
-# --- redact_tool_input ---------------------------------------------------------
 
 
 def test_redact_tool_input_bash_masks_bearer():
@@ -285,9 +279,6 @@ def test_redact_tool_input_nesting_within_limit_is_kept():
     assert result == {"a": {"b": {"c": "value"}}}
 
 
-# --- redact_tool_result --------------------------------------------------------
-
-
 def test_redact_tool_result_read_returns_only_line_count_for_text():
     result = traces_redact.redact_tool_result("Read", "line one\nline two\nline three\n")
 
@@ -368,9 +359,6 @@ def test_redact_tool_result_unserializable_value_does_not_raise():
 def test_redact_tool_result_other_types_are_stringified():
     assert traces_redact.redact_tool_result("Bash", 42) == "42"
     assert traces_redact.redact_tool_result("Bash", ["a", 1]) == '["a", 1]'
-
-
-# --- revisión 1: prefixed names, JSON, dictionary keys, MultiEdit, ReDoS --------
 
 
 class UnprintableValue:
@@ -511,3 +499,64 @@ def test_redact_tool_input_multi_edit_with_bad_edits_is_safe():
 
 def test_redact_tool_result_multi_edit_reports_size_only():
     assert traces_redact.redact_tool_result("MultiEdit", {"content": BIG_TEXT}) == "chars: 5000"
+
+
+def test_redact_text_repeated_keyword_finishes_quickly():
+    started = time.perf_counter()
+
+    traces_redact.redact_text("token" * 2000, INPUT_LIMIT)
+
+    assert time.perf_counter() - started < PERFORMANCE_BUDGET_SECONDS
+
+
+def test_redact_tool_input_many_keyword_texts_finish_quickly():
+    tool_input = {"field" + str(index): "token" * 2000 for index in range(50)}
+    started = time.perf_counter()
+
+    traces_redact.redact_tool_input("mcp__x__y", tool_input)
+
+    assert time.perf_counter() - started < PERFORMANCE_BUDGET_SECONDS
+
+
+def test_redact_tool_input_large_nested_list_finishes_quickly():
+    started = time.perf_counter()
+
+    traces_redact.redact_tool_input("Bash", {"k": ["token" * 1000] * 100})
+
+    assert time.perf_counter() - started < PERFORMANCE_BUDGET_SECONDS
+
+
+def test_redact_tool_input_huge_key_finishes_quickly_and_is_trimmed():
+    started = time.perf_counter()
+
+    result = traces_redact.redact_tool_input("Bash", {"token" * 20000 + "-": "value"})
+
+    assert time.perf_counter() - started < PERFORMANCE_BUDGET_SECONDS
+    assert [len(key) for key in result] == [INPUT_LIMIT]
+    assert list(result.values()) == [REDACTED]
+
+
+def test_redact_tool_input_masks_hyphenated_secret_keys():
+    result = traces_redact.redact_tool_input(
+        "Bash", {"x-api-key": "z", "client-secret": "w", "plain": "v"}
+    )
+
+    assert result == {"x-api-key": REDACTED, "client-secret": REDACTED, "plain": "v"}
+
+
+def test_redact_text_masks_hyphenated_header_names():
+    result = traces_redact.redact_text("curl -H 'x-api-key: zzz999' --token=abc123", INPUT_LIMIT)
+
+    assert "zzz999" not in result
+    assert "abc123" not in result
+
+
+def test_redact_tool_input_total_budget_cuts_the_rest_of_a_large_input():
+    tool_input = {"f" + str(index).zfill(2): "a" * 1000 for index in range(50)}
+
+    result = traces_redact.redact_tool_input("mcp__x__y", tool_input)
+
+    assert result["f00"] == "a" * 1000
+    assert result["f49"] == traces_redact.BUDGET_EXCEEDED_VALUE
+    kept = [value for value in result.values() if value == "a" * 1000]
+    assert 10 <= len(kept) < 50
