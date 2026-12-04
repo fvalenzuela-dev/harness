@@ -629,3 +629,64 @@ def test_new_events_file_follows_the_umask(root, conn, tmp_path):
 
     path = tmp_path / "telemetry" / PROJECT / "eventos.jsonl"
     assert path.stat().st_mode & 0o777 == 0o666 & ~umask
+
+
+MANUAL_TOKENS = 777
+MANUAL_SOURCE = "manual"
+MIXED_SOURCE = "hooks+manual"
+
+
+def mixed_line(**fields):
+    """A direct-path implementer line completed by hand over the exporter line."""
+    line = {
+        "plan": "web", "tanda": None, "camino": "directo", "etapa": None, "iteracion": 1,
+        "agente": "implementer", "segundos": 5, "tokens": None, "fuente": MIXED_SOURCE,
+    }
+    line.update(fields)
+    return json.dumps(line)
+
+
+def seed_direct_implementer(conn, tokens):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=tokens)
+
+
+def write_stored(tmp_path, *raw_lines):
+    folder = tmp_path / "telemetry" / PROJECT
+    folder.mkdir(parents=True)
+    (folder / "eventos.jsonl").write_text("\n".join(raw_lines) + "\n")
+
+
+def test_rerun_keeps_manual_value_where_the_new_calculation_is_null(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=None)
+    write_stored(tmp_path, mixed_line(tokens=MANUAL_TOKENS))
+
+    run_export(root, tmp_path, "--direct")
+    implementers = [line for line in read_lines(tmp_path) if line["agente"] == "implementer"]
+
+    assert len(implementers) == 1
+    assert (implementers[0]["tokens"], implementers[0]["fuente"]) == (MANUAL_TOKENS, MIXED_SOURCE)
+    assert implementers[0]["segundos"] == 90
+
+
+def test_rerun_prefers_the_new_value_and_goes_back_to_hooks(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=IMPL_TOKENS)
+    write_stored(tmp_path, mixed_line(tokens=MANUAL_TOKENS))
+
+    run_export(root, tmp_path, "--direct")
+    implementers = [line for line in read_lines(tmp_path) if line["agente"] == "implementer"]
+
+    assert len(implementers) == 1
+    assert (implementers[0]["tokens"], implementers[0]["fuente"]) == (500, "hooks")
+
+
+def test_rerun_leaves_manual_lines_untouched(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=IMPL_TOKENS)
+    manual = mixed_line(fuente=MANUAL_SOURCE, tokens=MANUAL_TOKENS)
+    write_stored(tmp_path, manual)
+
+    run_export(root, tmp_path, "--direct")
+    lines = (tmp_path / "telemetry" / PROJECT / "eventos.jsonl").read_text().splitlines()
+
+    assert lines[0] == manual
+    assert len([line for line in read_lines(tmp_path) if line["agente"] == "implementer"]) == 2
