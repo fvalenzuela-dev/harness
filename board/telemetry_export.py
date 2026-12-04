@@ -23,7 +23,7 @@ import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 BOARD_DIR = os.path.dirname(os.path.abspath(__file__))
 if BOARD_DIR not in sys.path:
@@ -96,6 +96,7 @@ WAIT_BULLET = "- **Espera de usuario:** "
 REJECTIONS_BULLET = "- **Rechazos:** {} en total."
 VERDICT_CELL = "E{} {}{}"
 CONFIDENCE_SUFFIX = " ({})"
+NEW_FILE_MODE = 0o666
 EXIT_OK = 0
 EXIT_ERROR = 2
 
@@ -249,16 +250,16 @@ def latest_verdicts(events: Sequence[Row], batch: int) -> Dict[Tuple[str, int, i
     return verdicts
 
 
-def human_approved_stages(events: Sequence[Row]) -> set:
+def human_approved_stages(events: Sequence[Row]) -> Set[int]:
     """Stages a person approved with ``resume approve``."""
-    approved: set = set()
+    approved: Set[int] = set()
     for event in events:
         if event["kind"] == KIND_RESUME and event["detail"].get("decision") == board.DECISION_APPROVE:
             approved.update(event["detail"].get("stages") or [])
     return approved
 
 
-def stage_result(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]], stage: int, approved: set) -> Optional[str]:
+def stage_result(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]], stage: int, approved: Set[int]) -> Optional[str]:
     """Final result of a stage from its last round: rejected if any reviewer rejected.
 
     A manual-review verdict stays as is until a person approves the stage.
@@ -394,7 +395,7 @@ def tokens_text(tokens: Optional[int]) -> str:
     return TOKENS_NOT_MEASURED if tokens is None else TOKENS_TEMPLATE.format(tokens)
 
 
-def batch_bullets(stages: Sequence[int], verdicts: Dict, approved: set, total: Optional[int],
+def batch_bullets(stages: Sequence[int], verdicts: Dict, approved: Set[int], total: Optional[int],
                   tokens: Optional[int], waits: float) -> List[str]:
     """Bullets of the report template: total, stages, user wait and rejections."""
     rejections = rejections_by_stage(verdicts)
@@ -515,6 +516,15 @@ def is_replaced(raw: str, meta: Meta, path_kind: str) -> bool:
     )
 
 
+def file_mode(path: str) -> int:
+    """Return the mode of an existing file, or the default of a new one (``0o666`` minus the umask)."""
+    if os.path.isfile(path):
+        return stat.S_IMODE(os.stat(path).st_mode)
+    umask = os.umask(0)
+    os.umask(umask)
+    return NEW_FILE_MODE & ~umask
+
+
 def write_events(path: str, export: Export, meta: Meta, path_kind: str) -> None:
     """Replace this export's lines in ``eventos.jsonl`` atomically, keeping every other line."""
     folder = os.path.dirname(path)
@@ -528,8 +538,7 @@ def write_events(path: str, export: Export, meta: Meta, path_kind: str) -> None:
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write("\n".join(kept) + "\n")
-        if os.path.isfile(path):
-            os.chmod(temp_path, stat.S_IMODE(os.stat(path).st_mode))
+        os.chmod(temp_path, file_mode(path))
         os.replace(temp_path, path)
     except OSError:
         os.unlink(temp_path)
