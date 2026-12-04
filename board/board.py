@@ -194,6 +194,20 @@ DASHBOARD_SERVER_ERROR_MESSAGE = "No se encontró el servidor del tablero {scrip
 DASHBOARD_FOLDER_ERROR_MESSAGE = "No se pudo crear la carpeta {folder}: {detail}."
 USAGE_ERROR_MESSAGE = "Uso incorrecto: {detail}"
 WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}. No se modificó nada."
+INVALID_SHA_MESSAGE = "El SHA '{value}' no es válido; use de 4 a 40 caracteres hexadecimales."
+UNKNOWN_SHA_MESSAGE = "El SHA '{value}' no corresponde a ningún commit del repositorio."
+GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
+
+COMMAND_NEXT_K = "next-k"
+COMMAND_OVERLAP_CHECK = "overlap-check"
+SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
+GIT_TIMEOUT_SECONDS = 30
+GIT_FIELD_SEPARATOR = "\x1f"
+GIT_NUL = "\x00"
+FIRST_STAGE_NUMBER = 1
+DIRECT_SCOPE_TEMPLATE = "({job_id})"
+STAGE_SCOPE_TEMPLATE = "({job_id}-E{stage})"
+REVISION_PATTERN = re.compile(r"revisión (\d+):")
 
 Job = Dict[str, Any]
 Board = Dict[str, Any]
@@ -818,6 +832,143 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
     )
 
 
+def run_git(root: str, args: List[str]) -> str:
+    """Run ``git -C root <args>`` without a shell and return its standard output.
+
+    This is the only place that starts git for the read-only queries, so every call
+    gets the same safety: argument list, timeout, and no external diff programs.
+
+    Args:
+        root: Project root used as the git working directory.
+        args: Arguments after ``git -C <root> -c core.quotepath=off``.
+
+    Returns:
+        The standard output of git.
+
+    Raises:
+        BoardError: If git is missing, times out or fails (for example, not a repository).
+    """
+    command = ["git", "-C", root, "-c", "core.quotepath=off", *args]
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except subprocess.CalledProcessError as error:
+        raise BoardError(GIT_ERROR_MESSAGE.format(root=root, detail=error.stderr.strip()))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BoardError(GIT_ERROR_MESSAGE.format(root=root, detail=error))
+    return completed.stdout
+
+
+def resolve_commit(root: str, value: str) -> str:
+    """Validate ``value`` as a hexadecimal SHA and return the full SHA of that commit.
+
+    The pattern is checked before git sees the value, so it can never be read as an option.
+
+    Raises:
+        BoardError: If the format is invalid or no such commit exists.
+    """
+    if not SHA_PATTERN.fullmatch(value):
+        raise BoardError(INVALID_SHA_MESSAGE.format(value=value))
+    try:
+        return run_git(root, ["rev-parse", "--verify", "--quiet", f"{value}^{{commit}}"]).strip()
+    except BoardError:
+        raise BoardError(UNKNOWN_SHA_MESSAGE.format(value=value))
+
+
+def scope_markers(job_id: str, stage: Optional[int]) -> List[str]:
+    """Return the commit scopes of a stage; stage 1 also owns the direct scope (escalation, ``T-12``)."""
+    if stage is None:
+        return [DIRECT_SCOPE_TEMPLATE.format(job_id=job_id)]
+    markers = [STAGE_SCOPE_TEMPLATE.format(job_id=job_id, stage=stage)]
+    if stage == FIRST_STAGE_NUMBER:
+        markers.append(DIRECT_SCOPE_TEMPLATE.format(job_id=job_id))
+    return markers
+
+
+def stage_scope_commits(root: str, job_id: str, stage: Optional[int], revision_range: str) -> List[Dict[str, str]]:
+    """List the commits of a stage (or of the direct path) inside ``revision_range``.
+
+    The scope is searched as a fixed string and then checked against the subject, so a
+    scope quoted in a message body or an id with regex characters never matches by accident.
+
+    Args:
+        root: Project root.
+        job_id: Job id (the commit scope without ``-E<N>``).
+        stage: Stage number, or ``None`` for the direct path.
+        revision_range: Git revision range, or ``HEAD`` for the whole history.
+
+    Returns:
+        Dictionaries with ``sha`` and ``subject``, newest first.
+    """
+    markers = scope_markers(job_id, stage)
+    arguments = ["log", "--fixed-strings", f"--format=%H{GIT_FIELD_SEPARATOR}%s"]
+    arguments += [f"--grep={marker}" for marker in markers] + [revision_range]
+    commits = []
+    for line in run_git(root, arguments).splitlines():
+        sha, _, subject = line.partition(GIT_FIELD_SEPARATOR)
+        if any(marker in subject for marker in markers):
+            commits.append({"sha": sha, "subject": subject})
+    return commits
+
+
+def split_nul(output: str) -> List[str]:
+    """Split NUL-separated git output into its non-empty entries."""
+    return [entry for entry in output.split(GIT_NUL) if entry]
+
+
+def commit_files(root: str, sha: str) -> List[str]:
+    """Return the files touched by one commit, without rename detection."""
+    output = run_git(root, ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", sha])
+    return split_nul(output)
+
+
+def next_k(root: str, args: argparse.Namespace) -> None:
+    """Print the number of the next correction round (``revisión <k>:``) of a stage.
+
+    Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``next-k``.
+
+    Raises:
+        BoardError: If git cannot be queried.
+    """
+    commits = stage_scope_commits(root, args.id, args.stage, "HEAD")
+    previous = sorted(
+        {int(match.group(1)) for commit in commits for match in [REVISION_PATTERN.search(commit["subject"])] if match}
+    )
+    result = {"id": args.id, "stage": args.stage, "k": max(previous, default=0) + 1, "previous": previous}
+    print(json.dumps(result, ensure_ascii=False))
+
+
+def overlap_check(root: str, args: argparse.Namespace) -> None:
+    """Print which approved stages touch the files changed after ``--last``.
+
+    Read-only. The files of each stage come from its commits in ``<base>..<last>``.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``overlap-check``.
+
+    Raises:
+        BoardError: If a SHA is invalid or git cannot be queried.
+    """
+    base = resolve_commit(root, args.base)
+    last = resolve_commit(root, args.last)
+    diff_arguments = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", last, "HEAD"]
+    changed = sorted(split_nul(run_git(root, diff_arguments)))
+    reopen = []
+    for stage in args.stage:
+        commits = stage_scope_commits(root, args.id, stage, f"{base}..{last}")
+        stage_files = {name for commit in commits for name in commit_files(root, commit["sha"])}
+        shared = sorted(stage_files.intersection(changed))
+        if shared:
+            reopen.append({"stage": stage, "files": shared})
+    print(json.dumps({"changed": changed, "reopen": reopen}, ensure_ascii=False))
+
+
 def parse_confidence(text: str) -> float:
     """Return ``text`` as a number between 0 and 1.
 
@@ -1182,6 +1333,20 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--branch", required=True)
     plan.add_argument("--date", required=True)
 
+    next_k_parser = subparsers.add_parser(
+        COMMAND_NEXT_K, help="Imprime el número de la próxima ronda de corrección."
+    )
+    next_k_parser.add_argument("--id", required=True)
+    next_k_parser.add_argument("--stage", type=int, default=None)
+
+    overlap = subparsers.add_parser(
+        COMMAND_OVERLAP_CHECK, help="Detecta etapas aprobadas que cruzan archivos con la última corrección."
+    )
+    overlap.add_argument("--id", required=True)
+    overlap.add_argument("--base", required=True)
+    overlap.add_argument("--last", required=True)
+    overlap.add_argument("--stage", type=int, action="append", required=True)
+
     dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
     dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
@@ -1198,6 +1363,8 @@ HANDLERS = {
     COMMAND_NOTE_PATH: note_path,
     COMMAND_RESUME: resume_job,
     COMMAND_PLAN_PATH: plan_path,
+    COMMAND_NEXT_K: next_k,
+    COMMAND_OVERLAP_CHECK: overlap_check,
     COMMAND_DASHBOARD: publish_dashboard,
 }
 

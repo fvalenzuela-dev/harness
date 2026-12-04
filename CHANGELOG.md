@@ -4,6 +4,9 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Subcomandos de solo lectura `next-k --id ID [--stage N]` y `overlap-check --id ID --base SHA --last SHA --stage N…` de `board.py`: calculan el número `revisión <k>:` de la próxima corrección y qué etapas aprobadas cruzan archivos con la última corrección, imprimiendo una línea JSON. Todo git pasa por el ayudante `run_git` (sin shell, `--fixed-strings`, `--no-ext-diff --no-textconv`, SHA validados con patrón hexadecimal); no escriben `board.json`, no crean `.harness/` ni dejan eventos (etapa 1 del plan `orquestador-modular`).
+
 ## [0.13.0] - 2026-12-04
 
 ### Agregado
