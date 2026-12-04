@@ -4,8 +4,12 @@ The module must never let a secret, a file body or an oversized text reach the t
 database (rule ``S-01``), and it must never raise, whatever shape the hook payload has.
 """
 
+import time
+
 import traces_redact
 
+PERFORMANCE_BUDGET_SECONDS = 0.5
+HOSTILE_TEXT = "a-" * 50_000
 REDACTED = "[REDACTADO]"
 INPUT_LIMIT = 1000
 RESULT_LIMIT = 2000
@@ -21,8 +25,7 @@ PRIVATE_KEY_BLOCK = (
     "-----END PRIVATE KEY-----"
 )
 TRUNCATED_KEY_BLOCK = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nzzzz"
-CONNECTION_SCHEME = "postgresql" + "://"
-CONNECTION_STRING = CONNECTION_SCHEME + "appuser:s3cretpw@db.example.com/shop"
+CONNECTION_STRING = "postgresql://appuser:s3cretpw@db.example.com/shop"
 BEARER_COMMAND = "curl -H 'Authorization: Bearer abc123def456' https://api.example.com/v1"
 
 
@@ -365,3 +368,146 @@ def test_redact_tool_result_unserializable_value_does_not_raise():
 def test_redact_tool_result_other_types_are_stringified():
     assert traces_redact.redact_tool_result("Bash", 42) == "42"
     assert traces_redact.redact_tool_result("Bash", ["a", 1]) == '["a", 1]'
+
+
+# --- revisión 1: prefixed names, JSON, dictionary keys, MultiEdit, ReDoS --------
+
+
+class UnprintableValue:
+    """Object whose text conversion always fails."""
+
+    def __str__(self) -> str:
+        raise RuntimeError("cannot print")
+
+
+def test_redact_text_masks_variable_with_prefix():
+    result = traces_redact.redact_text("export DB_PASSWORD=hunter2 && run", INPUT_LIMIT)
+
+    assert result == "export DB_PASSWORD=" + REDACTED + " && run"
+
+
+def test_redact_text_masks_variable_with_keyword_inside_name():
+    result = traces_redact.redact_text("GITHUB_TOKEN=abcdef123456", INPUT_LIMIT)
+
+    assert result == "GITHUB_TOKEN=" + REDACTED
+
+
+def test_redact_text_masks_variable_with_keyword_in_the_middle_and_slash_value():
+    text = "export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+    result = traces_redact.redact_text(text, INPUT_LIMIT)
+
+    assert "wJalrXUtnFEMI" not in result
+    assert result == "export AWS_SECRET_ACCESS_KEY=" + REDACTED
+
+
+def test_redact_text_masks_json_password_without_spaces():
+    result = traces_redact.redact_text('{"password":"hunter2"}', INPUT_LIMIT)
+
+    assert result == '{"password":"' + REDACTED + '"}'
+
+
+def test_redact_text_masks_json_value_after_colon_and_space():
+    result = traces_redact.redact_text('{"api_key": "zzz999", "name": "bob"}', INPUT_LIMIT)
+
+    assert "zzz999" not in result
+    assert '"name": "bob"' in result
+
+
+def test_redact_text_masks_single_quoted_assignment():
+    result = traces_redact.redact_text("pwd = 'hunter2'", INPUT_LIMIT)
+
+    assert "hunter2" not in result
+
+
+def test_redact_text_connection_string_keeps_user_and_host_exactly():
+    result = traces_redact.redact_text("postgresql://user:pw123@host/db", INPUT_LIMIT)
+
+    assert result == "postgresql://user:" + REDACTED + "@host/db"
+
+
+def test_redact_text_pre_cut_keeps_total_removed_count():
+    result = traces_redact.redact_text("a" * 10_000, INPUT_LIMIT)
+
+    assert result == "a" * 1000 + "…[recortado 9000]"
+
+
+def test_redact_text_hostile_input_finishes_quickly():
+    started = time.perf_counter()
+
+    result = traces_redact.redact_text(HOSTILE_TEXT, INPUT_LIMIT)
+
+    assert time.perf_counter() - started < PERFORMANCE_BUDGET_SECONDS
+    assert result.endswith("…[recortado 99000]")
+
+
+def test_redact_tool_input_hostile_input_finishes_quickly():
+    started = time.perf_counter()
+
+    traces_redact.redact_tool_input("Bash", {"command": HOSTILE_TEXT})
+
+    assert time.perf_counter() - started < PERFORMANCE_BUDGET_SECONDS
+
+
+def test_redact_text_unprintable_value_returns_empty_string():
+    assert traces_redact.redact_text(UnprintableValue(), INPUT_LIMIT) == ""
+
+
+def test_redact_tool_input_masks_values_of_secret_named_keys():
+    tool_input = {
+        "password": "hunter2",
+        "Api_Key": "zzz999",
+        "DB_TOKEN": 12345,
+        "name": "bob",
+        "count": 3,
+    }
+
+    result = traces_redact.redact_tool_input("mcp__x__y", tool_input)
+
+    assert result == {
+        "password": REDACTED,
+        "Api_Key": REDACTED,
+        "DB_TOKEN": REDACTED,
+        "name": "bob",
+        "count": 3,
+    }
+
+
+def test_redact_tool_input_secret_named_key_with_empty_value_keeps_empty_markers():
+    result = traces_redact.redact_tool_input("Task", {"password": None, "token": True})
+
+    assert result == {"password": None, "token": True}
+
+
+def test_redact_tool_input_secret_named_key_with_container_is_walked():
+    result = traces_redact.redact_tool_input(
+        "Task", {"secrets": {"plain": "visible", "password": "hunter2"}}
+    )
+
+    assert result == {"secrets": {"plain": "visible", "password": REDACTED}}
+
+
+def test_redact_tool_input_multi_edit_keeps_path_and_size_only():
+    tool_input = {
+        "file_path": "/repo/a.py",
+        "edits": [
+            {"old_string": "old one", "new_string": "n" * 100},
+            {"old_string": "old two", "new_string": "m" * 200},
+        ],
+    }
+
+    result = traces_redact.redact_tool_input("MultiEdit", tool_input)
+
+    assert result == {"file_path": "/repo/a.py", "content_chars": 300}
+
+
+def test_redact_tool_input_multi_edit_with_bad_edits_is_safe():
+    result = traces_redact.redact_tool_input(
+        "MultiEdit", {"file_path": "/a", "edits": ["x", {"new_string": 5}, None]}
+    )
+
+    assert result == {"file_path": "/a", "content_chars": 0}
+
+
+def test_redact_tool_result_multi_edit_reports_size_only():
+    assert traces_redact.redact_tool_result("MultiEdit", {"content": BIG_TEXT}) == "chars: 5000"
