@@ -155,6 +155,7 @@ Para ampliar la lista, agrega el patrón en el script correspondiente y documén
 | Variable | Uso | Por defecto |
 |---|---|---|
 | `HARNESS_TELEMETRY_DIR` | Carpeta global donde el orquestador guarda los reportes de autoevaluación y `eventos.jsonl`, separados por proyecto (skill `self-evaluation`) | `~/.harness/telemetria` |
+| `HARNESS_TRACES` | Con el valor `off`, el hook `capture_trace.py` no escribe nada en `.harness/traces.db` | sin definir (captura activa si el proyecto tiene `.harness/`) |
 
 ## Hooks informativos
 
@@ -163,6 +164,7 @@ Hooks que ayudan a la persona usuaria pero **no son reglas de seguridad** (por e
 | Hook | Evento | Qué hace |
 |---|---|---|
 | [`check_plugin_update.py`](./hooks/scripts/check_plugin_update.py) | `SessionStart` (matcher `startup`) | Una vez al día como máximo consulta en GitHub la versión publicada del plugin y, si es mayor que la instalada, muestra un aviso (`systemMessage`) con los comandos para actualizar. Nunca actualiza por sí solo. Caché en `${CLAUDE_PLUGIN_DATA}/update-check.json` |
+| [`capture_trace.py`](./hooks/scripts/capture_trace.py) | `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `SubagentStart`, `SubagentStop`, `Stop`, `SessionEnd` | Un solo script, despacha por `hook_event_name`. Solo si el proyecto ya tiene `.harness/` (crea `traces.db` si falta) y `HARNESS_TRACES` no es `off`, guarda sesiones, agentes (con tokens leídos de su transcript), herramientas con inicio y fin, y eventos `session_start`, `prompt`, `turn_end`, `subagent_start`, `subagent_stop` y `session_end`. Todo pasa por `traces_redact` (nunca guarda el contenido de `Write`/`Edit`/`Read`; recorta y enmascara secretos). Fija el trabajo de la sesión al ver un `board.py ... --id <id>` (o `plan-path --branch`) en un `Bash`, con respaldo en la rama de `.git/HEAD` y `board.json`. Nunca imprime, siempre sale con 0, se ejecuta con `python3 -I -S`; `PreToolUse`, `SessionStart`, `UserPromptSubmit` y `SubagentStart` son síncronos (`timeout` 5 s) y el resto `async` |
 
 ## Contrato de veredicto (revisores)
 

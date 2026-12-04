@@ -118,6 +118,10 @@ Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y lo
 - Se actualiza solo cada 3 segundos y no requiere internet.
 - Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
 
+#### Trazas capturadas por hooks
+
+En un proyecto que ya tiene la carpeta `.harness/`, el harness guarda solo, mediante hooks, la historia de cada sesión (agentes, herramientas con sus duraciones, tokens y mensajes) en `.harness/traces.db`, una base local que no se commitea. No bloquea ni imprime nada, y no guarda el contenido de los archivos que se leen o escriben; los secretos se enmascaran. Para apagarla, defina `HARNESS_TRACES=off`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TRACES": "off"}}`. Ver [AGENTS.md → Hooks informativos](./AGENTS.md#hooks-informativos).
+
 ### Cola de trabajo (opcional)
 
 Para dejar una lista de pedidos y que el harness los tome de a uno, escribir `.harness/backlog.md` (local, ignorado por git) con una línea por ítem:
