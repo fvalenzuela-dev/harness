@@ -112,24 +112,25 @@ def _verdict_counts(events: Sequence[Row]) -> Tuple[Dict[Optional[int], int], in
     """Return rejections per stage and the number of approved verdicts.
 
     A verdict re-registered by the same reviewer for the same stage and iteration replaces
-    the previous one (the last wins). A rejection is counted per round, like ``board.json``:
-    once per (stage, iteration) with at least one rejecting reviewer. Every stage with a
+    the previous one (the last wins); the batch is part of the key, so a stage reviewed again in
+    another batch keeps both. A rejection is counted per round, like ``board.json``:
+    once per (batch, stage, iteration) with at least one rejecting reviewer. Every stage with a
     verdict appears, even with 0 rejections.
     """
-    latest: Dict[Tuple[Optional[str], Optional[int], Optional[int]], Optional[str]] = {}
+    latest: Dict[Tuple[Optional[int], Optional[str], Optional[int], Optional[int]], Optional[str]] = {}
     for event in events:
         if event["kind"] == KIND_VERDICT:
-            key = (event["actor"], event["stage"], event["iteration"])
+            key = (event["batch"], event["actor"], event["stage"], event["iteration"])
             latest[key] = event["detail"].get("result")
     rejections: Dict[Optional[int], int] = defaultdict(int)
     rejected_rounds = {
-        (stage, iteration)
-        for (_, stage, iteration), result in latest.items()
+        (batch, stage, iteration)
+        for (batch, _, stage, iteration), result in latest.items()
         if result == board.VERDICT_REJECTED
     }
-    for _, stage, _ in latest:
+    for _, _, stage, _ in latest:
         rejections[stage] += 0
-    for stage, _ in rejected_rounds:
+    for _, stage, _ in rejected_rounds:
         rejections[stage] += 1
     approved = sum(result == board.VERDICT_APPROVED for result in latest.values())
     return rejections, approved
