@@ -2,16 +2,18 @@
 
 Nothing reaches ``.harness/traces.db`` without passing through this module:
 
-* The body of ``Write``/``Edit``/``NotebookEdit`` and the result of ``Read`` are never
-  kept, only the path and a size.
+* The body of ``Write``/``Edit``/``MultiEdit``/``NotebookEdit`` and the result of
+  ``Read`` are never kept, only the path and a size.
 * Texts are masked for secrets by content and then trimmed to a limit.
+* The work done per call is bounded for any input (pre-cut texts, linear patterns and a
+  total budget per tool input).
 
 Every public function is pure and never raises, whatever shape the hook payload has.
 """
 
 import json
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 REDACTED = "[REDACTADO]"
 INPUT_LIMIT = 1000
@@ -21,8 +23,10 @@ MAX_DEPTH = 10
 TRUNCATED_DEPTH_VALUE = "[anidamiento recortado]"
 TRUNCATION_MARKER = "…[recortado {count}]"
 PRE_CUT_MARGIN = 4096
-NAME_CHARS = r"[A-Za-z0-9_]*"
-NAME_START = r"(?<![A-Za-z0-9_])"
+NAME_CHARS = r"[A-Za-z0-9_\-]"
+NAME_START = r"(?<![A-Za-z0-9_\-])"
+INPUT_BUDGET = 20_000
+BUDGET_EXCEEDED_VALUE = "[omitido por tamaño]"
 
 CONTENT_TOOLS = frozenset({"Write", "Edit", "NotebookEdit", "MultiEdit"})
 READ_TOOL = "Read"
@@ -38,8 +42,8 @@ LINES_RESULT = "lines: {count}"
 CHARS_RESULT = "chars: {count}"
 
 KEYWORD_NAMES = r"(?:password|passwd|pwd|secret|api[_-]?key|token)"
-SECRET_NAME = NAME_CHARS + KEYWORD_NAMES + NAME_CHARS
-SECRET_KEY_PATTERN = re.compile(SECRET_NAME, re.IGNORECASE)
+SECRET_NAME = NAME_START + "(?=" + NAME_CHARS + "*?" + KEYWORD_NAMES + ")" + NAME_CHARS + "+"
+SECRET_KEY_PATTERN = re.compile(KEYWORD_NAMES, re.IGNORECASE)
 SECRET_PATTERNS = (
     (
         re.compile(
@@ -58,7 +62,7 @@ SECRET_PATTERNS = (
     ),
     (
         re.compile(
-            r"(" + NAME_START + SECRET_NAME + r"[\"']?\s*[=:]\s*[\"']?)[^\s\"'&;,}]+",
+            r"(" + SECRET_NAME + r"[\"']?\s*[=:]\s*[\"']?)[^\s\"'&;,}]+",
             re.IGNORECASE,
         ),
         r"\g<1>" + REDACTED,
@@ -71,7 +75,14 @@ SECRET_PATTERNS = (
 
 
 def _safe_str(value: Any) -> str:
-    """Return ``str(value)``, or an empty string when the conversion fails."""
+    """Convert a value with ``str`` without ever raising.
+
+    Args:
+        value: Any object.
+
+    Returns:
+        ``str(value)``, or an empty string when the conversion fails.
+    """
     try:
         return str(value)
     except Exception:
@@ -126,33 +137,73 @@ def redact_text(text: Any, limit: int) -> str:
     return masked[:limit] + TRUNCATION_MARKER.format(count=removed)
 
 
-def _redact_value(value: Any, depth: int) -> Any:
+def _spend(budget: List[int], cost: int) -> bool:
+    """Take ``cost`` from the shared budget.
+
+    Args:
+        budget: One-item list holding the characters left for the whole tool input.
+        cost: Amount to take.
+
+    Returns:
+        ``True`` when the budget covered the cost; ``False`` (leaving it empty) otherwise.
+    """
+    if budget[0] < cost:
+        budget[0] = 0
+        return False
+    budget[0] -= cost
+    return True
+
+
+def _redact_value(value: Any, depth: int, budget: List[int]) -> Any:
     """Walk a value recursively, redacting every text found.
 
     Args:
         value: Any JSON-like value.
         depth: Current nesting level; deeper than ``MAX_DEPTH`` is cut.
+        budget: Shared one-item list with the characters left for the whole input;
+            once it runs out, every remaining value becomes ``BUDGET_EXCEEDED_VALUE``.
 
     Returns:
         A copy with texts redacted; numbers, booleans and ``None`` are kept as they are.
     """
     if depth > MAX_DEPTH:
         return TRUNCATED_DEPTH_VALUE
+    if not _spend(budget, 1):
+        return BUDGET_EXCEEDED_VALUE
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, dict):
-        return {str(key): _redact_entry(key, item, depth) for key, item in value.items()}
+        return {
+            key_text: _redact_entry(key_text, item, depth, budget)
+            for key_text, item in (
+                (_safe_str(key)[:INPUT_LIMIT], item) for key, item in value.items()
+            )
+        }
     if isinstance(value, (list, tuple)):
-        return [_redact_value(item, depth + 1) for item in value]
-    return redact_text(value, INPUT_LIMIT)
+        return [_redact_value(item, depth + 1, budget) for item in value]
+    text = _to_text(value)
+    if not _spend(budget, min(len(text), INPUT_LIMIT + PRE_CUT_MARGIN)):
+        return BUDGET_EXCEEDED_VALUE
+    return redact_text(text, INPUT_LIMIT)
 
 
-def _redact_entry(key: Any, item: Any, depth: int) -> Any:
-    """Redact one dictionary entry; a secret-named key hides its text or numeric value."""
+def _redact_entry(key_text: str, item: Any, depth: int, budget: List[int]) -> Any:
+    """Redact one dictionary entry.
+
+    Args:
+        key_text: The key, already converted to text and trimmed.
+        item: The value stored under the key.
+        depth: Nesting level of the dictionary.
+        budget: Shared budget, see ``_redact_value``.
+
+    Returns:
+        ``REDACTED`` when the key names a secret and the value is text or a number;
+        otherwise the value walked recursively.
+    """
     is_scalar = isinstance(item, (str, int, float)) and not isinstance(item, bool)
-    if is_scalar and SECRET_KEY_PATTERN.fullmatch(str(key)):
+    if is_scalar and SECRET_KEY_PATTERN.search(key_text):
         return REDACTED
-    return _redact_value(item, depth + 1)
+    return _redact_value(item, depth + 1, budget)
 
 
 def _first_text(source: Dict[str, Any], keys: tuple) -> Optional[str]:
@@ -165,7 +216,15 @@ def _first_text(source: Dict[str, Any], keys: tuple) -> Optional[str]:
 
 
 def _content_size(tool_input: Dict[str, Any]) -> int:
-    """Count the characters a write-like tool would store (``content`` or every edit)."""
+    """Count the characters a write-like tool would store.
+
+    Args:
+        tool_input: The ``tool_input`` of ``Write``/``Edit``/``MultiEdit``/``NotebookEdit``.
+
+    Returns:
+        The length of ``content``/``new_string``/``new_source`` plus every edit's
+        ``new_string``.
+    """
     size = len(_first_text(tool_input, CONTENT_KEYS) or "")
     edits = tool_input.get(EDITS_KEY)
     if isinstance(edits, list):
@@ -183,9 +242,9 @@ def redact_tool_input(tool_name: Any, tool_input: Any) -> Dict[str, Any]:
         tool_input: The ``tool_input`` object of the hook payload.
 
     Returns:
-        For ``Write``/``Edit``/``NotebookEdit``, only the path and ``content_chars``;
-        for any other tool, the input with every text masked and trimmed. A value that
-        is not a dictionary yields an empty dictionary.
+        For ``Write``/``Edit``/``MultiEdit``/``NotebookEdit``, only the path and
+        ``content_chars``; for any other tool, the input with every text masked and
+        trimmed. A value that is not a dictionary yields an empty dictionary.
     """
     if not isinstance(tool_input, dict):
         return {}
@@ -196,7 +255,7 @@ def redact_tool_input(tool_name: Any, tool_input: Any) -> Dict[str, Any]:
             summary[PATH_OUTPUT_KEY] = redact_text(path, INPUT_LIMIT)
         summary[SIZE_OUTPUT_KEY] = _content_size(tool_input)
         return summary
-    result = _redact_value(tool_input, 0)
+    result = _redact_value(tool_input, 0, [INPUT_BUDGET])
     return result if isinstance(result, dict) else {}
 
 
@@ -224,7 +283,7 @@ def redact_tool_result(tool_name: Any, tool_response: Any) -> str:
 
     Returns:
         ``lines: N`` for ``Read`` and ``chars: N`` for ``Write``/``Edit``/
-        ``NotebookEdit`` (never their content); for any other tool, its text masked
+        ``MultiEdit``/``NotebookEdit`` (never their content); for any other tool, its text masked
         and trimmed to the result limit.
     """
     if tool_name == READ_TOOL:
