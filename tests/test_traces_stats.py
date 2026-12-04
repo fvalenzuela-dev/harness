@@ -83,9 +83,9 @@ def test_agent_tool_call_without_close_has_no_duration(conn):
 
 
 def test_job_stats_counts_rejections_per_stage(conn):
-    add_verdict(conn, 10, JOB, 1, REJECTED)
-    add_verdict(conn, 20, JOB, 1, REJECTED)
-    add_verdict(conn, 30, JOB, 1, APPROVED)
+    add_verdict(conn, 10, JOB, 1, REJECTED, iteration=1)
+    add_verdict(conn, 20, JOB, 1, REJECTED, iteration=2)
+    add_verdict(conn, 30, JOB, 1, APPROVED, iteration=3)
     add_verdict(conn, 30, JOB, 2, APPROVED)
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
@@ -247,9 +247,9 @@ def test_overall_stats_average_tokens_per_job(conn):
 
 
 def test_overall_stats_average_rejections_per_stage(conn):
-    add_verdict(conn, 10, OTHER_JOB, 1, REJECTED)
-    add_verdict(conn, 11, OTHER_JOB, 1, REJECTED)
-    add_verdict(conn, 12, OTHER_JOB, 1, APPROVED)
+    add_verdict(conn, 10, OTHER_JOB, 1, REJECTED, iteration=1)
+    add_verdict(conn, 11, OTHER_JOB, 1, REJECTED, iteration=2)
+    add_verdict(conn, 12, OTHER_JOB, 1, APPROVED, iteration=3)
     add_verdict(conn, 13, THIRD_JOB, 1, APPROVED)
 
     stats = traces_stats.overall_stats(conn, now=at(2000))
@@ -284,3 +284,49 @@ def test_overall_stats_skips_agents_without_a_duration(conn):
     stats = traces_stats.overall_stats(conn, now=at(100))
 
     assert stats["agent_durations"] == []
+
+
+def test_two_reviewers_rejecting_the_same_round_count_one_rejection(conn):
+    add_verdict(conn, 10, JOB, 1, REJECTED, reviewer="reviewer")
+    add_verdict(conn, 11, JOB, 1, REJECTED, reviewer="test-reviewer")
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 1
+
+
+def test_a_re_registered_verdict_counts_once_and_the_last_one_wins(conn):
+    add_verdict(conn, 10, JOB, 1, REJECTED)
+    add_verdict(conn, 20, JOB, 1, APPROVED)
+    add_verdict(conn, 30, JOB, 2, REJECTED)
+    add_verdict(conn, 31, JOB, 2, REJECTED)
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    rejections = by_key(stats["rejections_by_stage"], "stage")
+    assert rejections[1]["rejections"] == 0
+    assert rejections[2]["rejections"] == 1
+    assert stats["approvals"]["reviewers"] == 1
+
+
+def test_reviewer_approvals_are_counted_per_reviewer_stage_and_iteration(conn):
+    add_verdict(conn, 10, JOB, 1, APPROVED)
+    add_verdict(conn, 11, JOB, 1, APPROVED)
+    add_verdict(conn, 12, JOB, 1, APPROVED, reviewer="test-reviewer")
+    add_verdict(conn, 13, JOB, 1, APPROVED, iteration=2)
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert stats["approvals"]["reviewers"] == 3
+
+
+def test_stages_and_batches_are_sorted_numerically_with_none_last(conn):
+    for stage in (10, 2, None):
+        add_verdict(conn, 10, JOB, stage, REJECTED)
+    for batch in (10, 2, None):
+        add_event(conn, "review_start", 20, JOB, batch=batch, iteration=1, detail={})
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert [item["stage"] for item in stats["rejections_by_stage"]] == [2, 10, None]
+    assert [item["batch"] for item in stats["rounds_by_batch"]] == [2, 10, None]

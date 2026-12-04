@@ -49,8 +49,8 @@ def add_tool(conn, tool_use_id, agent_id, job_id, name, start, end, status):
         )
 
 
-def add_verdict(conn, seconds, job_id, stage, result, reviewer="reviewer"):
+def add_verdict(conn, seconds, job_id, stage, result, reviewer="reviewer", iteration=1, batch=1):
     add_event(
-        conn, "verdict", seconds, job_id, actor="reviewer:" + reviewer, batch=1, stage=stage,
-        iteration=1, detail={"result": result},
+        conn, "verdict", seconds, job_id, actor="reviewer:" + reviewer, batch=batch, stage=stage,
+        iteration=iteration, detail={"result": result},
     )
