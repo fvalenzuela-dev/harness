@@ -103,16 +103,35 @@ def _agent_type_stats(timeline: Sequence[Row]) -> List[Row]:
     return sorted(totals.values(), key=lambda entry: str(entry["agent_type"]))
 
 
+def _numeric_order(value: Optional[int]) -> Tuple[bool, int]:
+    """Sort key that orders numbers numerically and puts ``None`` last."""
+    return value is None, value or 0
+
+
 def _verdict_counts(events: Sequence[Row]) -> Tuple[Dict[Optional[int], int], int]:
-    """Return rejections per stage (every stage with a verdict appears) and approved verdicts."""
-    rejections: Dict[Optional[int], int] = defaultdict(int)
-    approved = 0
+    """Return rejections per stage and the number of approved verdicts.
+
+    A verdict re-registered by the same reviewer for the same stage and iteration replaces
+    the previous one (the last wins). A rejection is counted per round, like ``board.json``:
+    once per (stage, iteration) with at least one rejecting reviewer. Every stage with a
+    verdict appears, even with 0 rejections.
+    """
+    latest: Dict[Tuple[Optional[str], Optional[int], Optional[int]], Optional[str]] = {}
     for event in events:
-        if event["kind"] != KIND_VERDICT:
-            continue
-        result = event["detail"].get("result")
-        rejections[event["stage"]] += result == board.VERDICT_REJECTED
-        approved += result == board.VERDICT_APPROVED
+        if event["kind"] == KIND_VERDICT:
+            key = (event["actor"], event["stage"], event["iteration"])
+            latest[key] = event["detail"].get("result")
+    rejections: Dict[Optional[int], int] = defaultdict(int)
+    rejected_rounds = {
+        (stage, iteration)
+        for (_, stage, iteration), result in latest.items()
+        if result == board.VERDICT_REJECTED
+    }
+    for _, stage, _ in latest:
+        rejections[stage] += 0
+    for stage, _ in rejected_rounds:
+        rejections[stage] += 1
+    approved = sum(result == board.VERDICT_APPROVED for result in latest.values())
     return rejections, approved
 
 
@@ -144,11 +163,11 @@ def _job_data(conn: sqlite3.Connection, job_id: str, now: str) -> Tuple[List[Row
         "tokens": summary["tokens"],
         "by_agent_type": _agent_type_stats(timeline),
         "rounds_by_batch": [
-            {"batch": batch, "rounds": rounds[batch]} for batch in sorted(rounds, key=str)
+            {"batch": batch, "rounds": rounds[batch]} for batch in sorted(rounds, key=_numeric_order)
         ],
         "rejections_by_stage": [
             {"stage": stage, "rejections": rejections[stage]}
-            for stage in sorted(rejections, key=str)
+            for stage in sorted(rejections, key=_numeric_order)
         ],
         "tools": tools,
         "tool_error_rate": error_rate,

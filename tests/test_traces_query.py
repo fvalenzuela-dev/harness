@@ -4,25 +4,20 @@ The queries are read-only: the database is built with ``traces_store`` and read 
 ``traces_query`` with an injected clock (``now``) so every duration is deterministic.
 """
 
-from datetime import datetime, timedelta, timezone
-
 import pytest
 import traces_query
 import traces_store
+from traces_support import (
+    HUMAN_ACTOR,
+    SESSION,
+    add_agent,
+    add_event,
+    at,
+)
 
 JOB = "web"
 OTHER_JOB = "other"
-SESSION = "s1"
-BASE_TIME = datetime(2026, 12, 3, 10, 0, 0, tzinfo=timezone.utc)
 AGENT_MESSAGE_PROMPT = '<agent-message from="implementer">Done: 3 files changed</agent-message>'
-HUMAN_ACTOR = "human"
-ORCHESTRATOR_ACTOR = "orchestrator"
-
-
-def at(seconds):
-    """Return the ISO timestamp ``seconds`` after the base time."""
-    moment = BASE_TIME + timedelta(seconds=seconds)
-    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 @pytest.fixture
@@ -31,26 +26,6 @@ def conn(tmp_path):
     connection = traces_store.open_store(str(tmp_path))
     yield connection
     connection.close()
-
-
-def add_agent(conn, agent_id, agent_type, start, end, job_id=JOB, tokens=None, **fields):
-    traces_store.upsert_agent(
-        conn, agent_id, session_id=SESSION, agent_type=agent_type, job_id=job_id,
-        started_at=None if start is None else at(start),
-        ended_at=None if end is None else at(end), **fields,
-    )
-    if tokens is not None:
-        traces_store.set_agent_usage(
-            conn, agent_id, input_tokens=tokens[0], output_tokens=tokens[1],
-            cache_read_tokens=tokens[2], cache_creation_tokens=tokens[3],
-            context_tokens=tokens[4], tool_uses=tokens[5],
-        )
-
-
-def add_event(conn, kind, seconds, job_id=JOB, actor=ORCHESTRATOR_ACTOR, session_id=SESSION, **fields):
-    return traces_store.append_event(
-        conn, kind, at=at(seconds), session_id=session_id, job_id=job_id, actor=actor, **fields
-    )
 
 
 def stage_set(conn, seconds, batch, stage, status="implementing"):

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import traces_store
 
 SESSION = "s1"
+JOB = "web"
 BASE_TIME = datetime(2026, 12, 3, 10, 0, 0, tzinfo=timezone.utc)
 HUMAN_ACTOR = "human"
 ORCHESTRATOR_ACTOR = "orchestrator"
@@ -16,12 +17,12 @@ def at(seconds):
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def add_agent(conn, agent_id, agent_type, start, end, job_id, tokens=None):
+def add_agent(conn, agent_id, agent_type, start, end, job_id=JOB, tokens=None, **fields):
     """Create an agent; ``tokens`` is ``(input, output, cache_read, cache_creation, context, tools)``."""
     traces_store.upsert_agent(
         conn, agent_id, session_id=SESSION, agent_type=agent_type, job_id=job_id,
         started_at=None if start is None else at(start),
-        ended_at=None if end is None else at(end),
+        ended_at=None if end is None else at(end), **fields,
     )
     if tokens is not None:
         traces_store.set_agent_usage(
@@ -31,9 +32,11 @@ def add_agent(conn, agent_id, agent_type, start, end, job_id, tokens=None):
         )
 
 
-def add_event(conn, kind, seconds, job_id, actor=ORCHESTRATOR_ACTOR, **fields):
+def add_event(
+    conn, kind, seconds, job_id=JOB, actor=ORCHESTRATOR_ACTOR, session_id=SESSION, **fields
+):
     return traces_store.append_event(
-        conn, kind, at=at(seconds), session_id=SESSION, job_id=job_id, actor=actor, **fields
+        conn, kind, at=at(seconds), session_id=session_id, job_id=job_id, actor=actor, **fields
     )
 
 
