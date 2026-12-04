@@ -330,3 +330,33 @@ def test_stages_and_batches_are_sorted_numerically_with_none_last(conn):
 
     assert [item["stage"] for item in stats["rejections_by_stage"]] == [2, 10, None]
     assert [item["batch"] for item in stats["rounds_by_batch"]] == [2, 10, None]
+
+
+MAIN_AGENT = "main:" + SESSION
+MAIN_TOKENS = (1000, 0, 0, 0, 1, 1)
+
+
+def seed_shared_orchestrator(conn):
+    """Two jobs touched by the same session: its main agent shows up in both timelines."""
+    seed_closed_job(conn, "j1", 10)
+    seed_closed_job(conn, "j2", 10)
+    traces_store.upsert_session(conn, SESSION, started_at=at(0))
+    add_agent(conn, MAIN_AGENT, "orchestrator", 0, None, None, MAIN_TOKENS)
+
+
+def test_overall_stats_count_the_shared_orchestrator_once_in_agent_durations(conn):
+    seed_shared_orchestrator(conn)
+
+    stats = traces_stats.overall_stats(conn, now=at(2000))
+
+    orchestrator = by_key(stats["agent_durations"], "agent_type")["orchestrator"]
+    assert orchestrator["count"] == 1
+    assert by_key(stats["agent_durations"], "agent_type")["implementer"]["count"] == 2
+
+
+def test_overall_stats_count_the_shared_orchestrator_tokens_once_in_the_average(conn):
+    seed_shared_orchestrator(conn)
+
+    stats = traces_stats.overall_stats(conn, now=at(2000))
+
+    assert stats["avg_tokens_per_job"] == (100 + 100 + 1000) / 2
