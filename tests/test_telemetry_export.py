@@ -1,0 +1,344 @@
+"""Integration tests for ``telemetry_export`` over a real SQLite database and a temp telemetry dir."""
+
+import json
+import re
+
+import pytest
+import telemetry_export
+import traces_store
+from traces_support import (
+    HUMAN_ACTOR,
+    add_agent,
+    add_event,
+    add_verdict,
+)
+
+JOB = "web"
+PROJECT = "proj"
+REPORT = "20261203_web"
+APPROVED = "APROBADA"
+REJECTED = "RECHAZADA"
+SUCCESS = 0
+FAILURE = 2
+ONE_DAY_SECONDS = 86400
+FOREIGN_LINE = '{"plan": "other", "fuente": "hooks", "tanda": 1, "agente": "implementer"}'
+OLD_LINE = '{"plan": "web", "tanda": 1, "etapa": 1, "agente": "implementer", "segundos": 5}'
+SCHEMA_KEYS = {
+    "fecha", "proyecto", "plan", "reporte", "tanda", "etapas", "etapa", "camino", "iteracion",
+    "agente", "segundos", "tokens", "resultado", "confianza", "fuente", "tokens_entrada",
+    "tokens_salida", "tokens_cache_lectura", "tokens_cache_escritura",
+}
+IMPL_TOKENS = (10, 20, 30, 40, 500, 3)
+REVIEWER_TOKENS = (1, 2, 3, 4, 600, 0)
+TEST_REVIEWER_TOKENS = (5, 6, 7, 8, 700, 0)
+
+
+@pytest.fixture
+def root(tmp_path):
+    (tmp_path / ".harness").mkdir()
+    return tmp_path
+
+
+@pytest.fixture
+def conn(root):
+    connection = traces_store.open_store(str(root))
+    yield connection
+    connection.close()
+
+
+def run_export(root, tmp_path, *args):
+    return telemetry_export.main([
+        "--root", str(root), "--id", JOB, "--project", PROJECT, "--report", REPORT,
+        "--telemetry-dir", str(tmp_path / "telemetry"), *args,
+    ])
+
+
+def read_lines(tmp_path):
+    path = tmp_path / "telemetry" / PROJECT / "eventos.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def pick(lines, agent, **fields):
+    found = [
+        line for line in lines
+        if line["agente"] == agent and all(line[key] == value for key, value in fields.items())
+    ]
+    assert len(found) == 1, (agent, fields, found)
+    return found[0]
+
+
+def seed_stage_set(conn, seconds, stages, status="implementing", batch=1):
+    for stage in stages:
+        add_event(conn, "stage_set", seconds, batch=batch, stage=stage, detail={"status": status})
+
+
+def seed_single_stage(conn):
+    """Batch 1, stage 1: wait of 30 s inside, approved by both reviewers in round 1."""
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1])
+    add_event(conn, "pause", 20, actor=HUMAN_ACTOR)
+    add_event(conn, "resume", 50, actor=HUMAN_ACTOR)
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1]})
+    add_agent(conn, "a-rev", "harness:reviewer", 101, 180, tokens=REVIEWER_TOKENS)
+    add_agent(conn, "a-tr", "harness:test-reviewer", 101, 190, tokens=TEST_REVIEWER_TOKENS)
+    add_event(conn, "verdict", 180, actor="reviewer:reviewer", batch=1, stage=1, iteration=1,
+              detail={"result": APPROVED, "confidence": 0.9})
+    add_event(conn, "verdict", 190, actor="reviewer:test-reviewer", batch=1, stage=1,
+              iteration=1, detail={"result": APPROVED, "confidence": 0.85})
+
+
+def test_single_stage_batch_writes_delegation_total_and_wall_lines(root, conn, tmp_path):
+    seed_single_stage(conn)
+
+    code = run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    assert code == SUCCESS
+    assert {line["agente"] for line in lines} == {
+        "implementer", "reviewer", "test-reviewer", "revision_pared", "etapa_total", "tanda_total",
+    }
+    implementer = pick(lines, "implementer")
+    assert (implementer["segundos"], implementer["tokens"], implementer["reanudado"]) == (90, 500, False)
+    assert (implementer["tokens_entrada"], implementer["tokens_salida"]) == (10, 20)
+    assert (implementer["tokens_cache_lectura"], implementer["tokens_cache_escritura"]) == (30, 40)
+    reviewer = pick(lines, "reviewer")
+    assert (reviewer["segundos"], reviewer["resultado"], reviewer["confianza"]) == (79, APPROVED, 0.9)
+    assert pick(lines, "test-reviewer")["confianza"] == 0.85
+    wall = pick(lines, "revision_pared")
+    assert (wall["segundos"], wall["tokens"]) == (90, None)
+    assert pick(lines, "tanda_total")["segundos"] == 155
+    stage_total = pick(lines, "etapa_total")
+    assert (stage_total["segundos"], stage_total["resultado"], stage_total["etapa"]) == (155, APPROVED, 1)
+    batch_total = pick(lines, "tanda_total")
+    assert (batch_total["tokens"], batch_total["tokens_entrada"]) == (1800, 16)
+    assert batch_total["etapa"] is None and batch_total["etapas"] == [1]
+
+
+def test_every_line_has_the_schema_fields_and_constants(root, conn, tmp_path):
+    seed_single_stage(conn)
+
+    run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    for line in lines:
+        assert SCHEMA_KEYS <= set(line)
+        assert not [key for key in line if key.startswith("_")]
+        assert (line["fuente"], line["camino"], line["tanda"]) == ("hooks", "completo", 1)
+        assert (line["proyecto"], line["plan"], line["reporte"]) == (PROJECT, JOB, REPORT)
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", line["fecha"])
+        assert ("reanudado" in line) == (line["agente"] == "implementer")
+
+
+def seed_three_stages(conn):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1, 2, 3])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1, 2, 3]})
+    add_agent(conn, "a-rev", "harness:reviewer", 101, 180, tokens=REVIEWER_TOKENS)
+    add_agent(conn, "a-tr", "harness:test-reviewer", 101, 190, tokens=TEST_REVIEWER_TOKENS)
+    add_verdict(conn, 170, JOB, 1, APPROVED)
+    add_verdict(conn, 171, JOB, 2, APPROVED)
+    add_verdict(conn, 172, JOB, 3, REJECTED)
+    add_verdict(conn, 190, JOB, 2, APPROVED, reviewer="test-reviewer")
+
+
+def test_three_stage_batch_writes_verdict_lines_with_null_cost(root, conn, tmp_path):
+    seed_three_stages(conn)
+
+    run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    delegation = pick(lines, "reviewer", etapa=None)
+    assert (delegation["resultado"], delegation["segundos"]) == (None, 79)
+    verdict = pick(lines, "reviewer", etapa=3)
+    assert (verdict["resultado"], verdict["segundos"], verdict["tokens"]) == (REJECTED, None, None)
+    assert pick(lines, "test-reviewer", etapa=2)["resultado"] == APPROVED
+    assert not [line for line in lines if line["agente"] == "test-reviewer" and line["etapa"] == 1]
+    totals = {line["etapa"]: line for line in lines if line["agente"] == "etapa_total"}
+    assert {stage: total["resultado"] for stage, total in totals.items()} == {
+        1: APPROVED, 2: APPROVED, 3: REJECTED,
+    }
+    assert all(total["segundos"] is None and total["tokens"] is None for total in totals.values())
+    assert pick(lines, "tanda_total")["etapas"] == [1, 2, 3]
+
+
+def test_resumed_implementer_turn_is_iteration_two_and_flagged(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 250, tokens=IMPL_TOKENS)
+    add_event(conn, "subagent_start", 10, agent_id="a-impl")
+    add_event(conn, "subagent_stop", 100, agent_id="a-impl")
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1]})
+    add_verdict(conn, 150, JOB, 1, REJECTED)
+    seed_stage_set(conn, 160, [1], status="returned")
+    add_event(conn, "subagent_start", 200, agent_id="a-impl")
+    add_event(conn, "subagent_stop", 250, agent_id="a-impl")
+
+    run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    first = pick(lines, "implementer", iteracion=1)
+    second = pick(lines, "implementer", iteracion=2)
+    assert (first["reanudado"], first["segundos"], first["tokens"]) == (False, 90, None)
+    assert (second["reanudado"], second["segundos"], second["tokens"]) == (True, 50, 500)
+
+
+def test_new_agent_in_second_round_is_not_resumed(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1]})
+    add_verdict(conn, 150, JOB, 1, REJECTED)
+    seed_stage_set(conn, 160, [1], status="returned")
+    add_agent(conn, "a-impl2", "harness:implementer", 200, 260, tokens=IMPL_TOKENS)
+
+    run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    assert pick(lines, "implementer", iteracion=2)["reanudado"] is False
+    assert pick(lines, "implementer", iteracion=1)["reanudado"] is False
+
+
+def test_planner_option_writes_batch_zero_lines(root, conn, tmp_path):
+    add_event(conn, "plan_path", 0, detail={"branch": "b", "plan": "web"})
+    add_agent(conn, "a-plan", "harness:planner", 1, 60, tokens=(1, 2, 3, 4, 90, 5))
+    add_agent(conn, "a-arch", "harness:architect-howard", 61, 80)
+
+    run_export(root, tmp_path, "--planner")
+    lines = read_lines(tmp_path)
+
+    planner = pick(lines, "planner")
+    assert (planner["tanda"], planner["etapas"], planner["etapa"], planner["iteracion"]) == (0, [0], 0, 1)
+    assert (planner["segundos"], planner["tokens"], planner["camino"]) == (59, 90, "completo")
+    architect = pick(lines, "architect-howard")
+    assert (architect["tokens"], architect["tokens_entrada"], architect["segundos"]) == (None, None, 19)
+
+
+def test_direct_option_writes_direct_lines_and_total(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    add_agent(conn, "a-rev", "harness:reviewer", 101, 180, tokens=REVIEWER_TOKENS)
+
+    run_export(root, tmp_path, "--direct", "--result", APPROVED)
+    lines = read_lines(tmp_path)
+
+    assert {line["agente"] for line in lines} == {"implementer", "reviewer", "directo_total"}
+    for line in lines:
+        assert line["camino"] == "directo"
+        assert (line["reporte"], line["tanda"], line["etapas"], line["etapa"]) == (None,) * 4
+    assert pick(lines, "implementer")["iteracion"] == 1
+    total = pick(lines, "directo_total")
+    assert (total["segundos"], total["tokens"], total["resultado"]) == (180, 1100, APPROVED)
+
+
+def test_rerun_replaces_own_lines_and_keeps_foreign_and_old_ones(root, conn, tmp_path):
+    seed_single_stage(conn)
+    folder = tmp_path / "telemetry" / PROJECT
+    folder.mkdir(parents=True)
+    path = folder / "eventos.jsonl"
+    path.write_text(FOREIGN_LINE + "\n" + OLD_LINE + "\n")
+
+    run_export(root, tmp_path, "--batch", "1")
+    first = path.read_text().splitlines()
+    run_export(root, tmp_path, "--batch", "1")
+    second = path.read_text().splitlines()
+
+    assert len(first) == len(second)
+    assert second[:2] == [FOREIGN_LINE, OLD_LINE]
+    assert not list(folder.glob("*.tmp*"))
+
+
+def test_missing_end_and_out_of_range_durations_are_null(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 10 + ONE_DAY_SECONDS)
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1]})
+    add_agent(conn, "a-rev", "harness:reviewer", 101, None, tokens=REVIEWER_TOKENS)
+
+    run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    implementer = pick(lines, "implementer")
+    assert (implementer["segundos"], implementer["tokens"], implementer["tokens_entrada"]) == (None,) * 3
+    reviewer = pick(lines, "reviewer")
+    assert (reviewer["segundos"], reviewer["tokens"]) == (None, 600)
+    assert pick(lines, "revision_pared")["segundos"] is None
+    assert pick(lines, "tanda_total")["segundos"] is None
+
+
+def test_missing_database_exits_with_two_and_touches_nothing(root, tmp_path, capsys):
+    code = run_export(root, tmp_path, "--batch", "1")
+
+    assert code == FAILURE
+    assert "traces.db" in capsys.readouterr().err
+    assert not (tmp_path / "telemetry").exists()
+
+
+def test_job_without_traces_exits_with_two(root, conn, tmp_path, capsys):
+    code = run_export(root, tmp_path, "--batch", "1")
+
+    assert code == FAILURE
+    assert JOB in capsys.readouterr().err
+    assert not (tmp_path / "telemetry").exists()
+
+
+def test_markdown_table_follows_the_report_template(root, conn, tmp_path, capsys):
+    seed_single_stage(conn)
+
+    run_export(root, tmp_path, "--batch", "1")
+    out = capsys.readouterr().out.splitlines()
+
+    assert out[0] == "## Tanda 1 — etapas 1"
+    assert "| Iteración | Agente | Tiempo | Tokens | Herramientas | Resultado |" in out
+    assert "| 1 | implementer | 90 s | 500 | 3 | — |" in out
+    assert "| 1 | reviewer | 79 s | 600 | — | APROBADA (0.9) |" in out
+    assert "| 1 | Revisión (pared) | 90 s | — | — | — |" in out
+    assert "- **Total de la tanda:** 155 s · 1800 tokens de sub-agentes (sin espera de usuario)." in out
+    assert "- **Etapas:** E1: APROBADA, 0 rechazos" in out
+    assert "- **Espera de usuario:** 30 s" in out
+    assert "- **Rechazos:** 0 en total." in out
+
+
+def test_markdown_marks_resumed_turn_and_multi_stage_verdicts(root, conn, tmp_path, capsys):
+    seed_three_stages(conn)
+    add_event(conn, "subagent_start", 10, agent_id="a-impl")
+    add_event(conn, "subagent_stop", 50, agent_id="a-impl")
+    add_event(conn, "subagent_start", 60, agent_id="a-impl")
+
+    run_export(root, tmp_path, "--batch", "1")
+    out = capsys.readouterr().out
+
+    assert "| 2 | implementer (reanudado) | " in out
+    assert "(contexto, no consumo)" in out
+    assert "E1 APROBADA (0.9) · E2 APROBADA (0.9) · E3 RECHAZADA (0.9)" in out
+    assert "- **Etapas:** E1: APROBADA, 0 rechazos · E2: APROBADA, 0 rechazos · E3: RECHAZADA, 1 rechazos" in out
+    assert "- **Rechazos:** 1 en total." in out
+
+
+def test_default_telemetry_dir_comes_from_the_environment(root, conn, tmp_path, monkeypatch):
+    seed_single_stage(conn)
+    target = tmp_path / "env-dir"
+    monkeypatch.setenv(telemetry_export.TELEMETRY_DIR_VARIABLE, str(target))
+
+    code = telemetry_export.main([
+        "--root", str(root), "--id", JOB, "--project", PROJECT, "--batch", "1",
+    ])
+
+    assert code == SUCCESS
+    assert (target / PROJECT / "eventos.jsonl").is_file()
+
+
+def test_report_defaults_to_the_date_of_the_plan_file(root, conn, tmp_path):
+    seed_single_stage(conn)
+    planes = root / ".harness" / "planes"
+    planes.mkdir()
+    (planes / "web-20261203.md").write_text("plan")
+
+    code = telemetry_export.main([
+        "--root", str(root), "--id", JOB, "--project", PROJECT, "--batch", "1",
+        "--telemetry-dir", str(tmp_path / "telemetry"),
+    ])
+
+    assert code == SUCCESS
+    assert {line["reporte"] for line in read_lines(tmp_path)} == {"20261203_web"}
