@@ -289,3 +289,11 @@ def test_write_failure_keeps_exit_code_and_board_json(harness_root, monkeypatch,
     assert exit_code == SUCCESS_EXIT_CODE
     assert [job["id"] for job in stored["jobs"]] == [JOB_ID]
 
+
+
+def test_state_command_does_not_create_the_database_when_it_does_not_exist(tmp_path):
+    exit_code = start_job(tmp_path)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert (tmp_path / ".harness" / "board.json").exists()
+    assert not (tmp_path / ".harness" / "traces.db").exists()
