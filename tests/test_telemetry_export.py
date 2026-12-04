@@ -515,3 +515,75 @@ def test_total_bullet_without_data_does_not_repeat_not_measured(root, conn, tmp_
         "- **Total de la tanda:** no medido · tokens no medidos de sub-agentes (sin espera de usuario)."
         in capsys.readouterr().out
     )
+
+
+def stored(plan="web", tanda=1, source="hooks", camino="completo"):
+    line = {"plan": plan, "tanda": tanda, "agente": "implementer", "marker": plan + str(tanda)}
+    if source is not None:
+        line["fuente"] = source
+    if camino is not None:
+        line["camino"] = camino
+    return json.dumps(line)
+
+
+UNTOUCHED_LINES = [
+    stored(plan="other"),
+    stored(tanda=2),
+    stored(camino="directo"),
+    stored(source=None),
+    "[1]",
+    "5",
+]
+
+
+def test_batch_export_keeps_every_line_that_is_not_its_own(root, conn, tmp_path):
+    seed_single_stage(conn)
+    folder = tmp_path / "telemetry" / PROJECT
+    folder.mkdir(parents=True)
+    path = folder / "eventos.jsonl"
+    path.write_text("\n".join(UNTOUCHED_LINES + [stored()]) + "\n")
+
+    run_export(root, tmp_path, "--batch", "1")
+    kept = path.read_text().splitlines()
+
+    assert kept[: len(UNTOUCHED_LINES)] == UNTOUCHED_LINES
+    assert stored() not in kept
+
+
+def test_exporting_another_batch_keeps_the_batch_already_exported(root, conn, tmp_path):
+    seed_single_stage(conn)
+    add_event(conn, "stage_set", 300, batch=2, stage=2, detail={"status": "implementing"})
+    add_agent(conn, "a-impl2", "harness:implementer", 310, 350, tokens=IMPL_TOKENS)
+
+    run_export(root, tmp_path, "--batch", "1")
+    first = read_lines(tmp_path)
+    run_export(root, tmp_path, "--batch", "2")
+    lines = read_lines(tmp_path)
+
+    assert [line for line in lines if line["tanda"] == 1] == first
+    assert {line["tanda"] for line in lines} == {1, 2}
+
+
+def test_direct_rerun_replaces_only_its_own_lines(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    folder = tmp_path / "telemetry" / PROJECT
+    folder.mkdir(parents=True)
+    path = folder / "eventos.jsonl"
+    path.write_text(stored(tanda=None, camino="completo") + "\n")
+
+    run_export(root, tmp_path, "--direct")
+    first = path.read_text().splitlines()
+    run_export(root, tmp_path, "--direct")
+    second = path.read_text().splitlines()
+
+    assert len(first) == len(second) == 3
+    assert second[0] == stored(tanda=None, camino="completo")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0, None), (-5, None), (1, 1), (86399, 86399), (86400, None), (None, None)],
+)
+def test_seconds_sanity_bounds(value, expected):
+    assert telemetry_export.sane_seconds(value) == expected
