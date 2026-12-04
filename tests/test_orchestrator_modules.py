@@ -10,7 +10,7 @@ SKILLS_DIR = REPO_ROOT / "skills"
 FRONTMATTER_PATTERN = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 MARKDOWN_LINK_PATTERN = re.compile(r"\]\((?!https?://|#|mailto:)([^)#\s]+)")
 REPO_PATH_PATTERN = re.compile(r"`((?:agents|skills|commands)/[\w./-]+\.md)`")
-COMBINATION_TABLE_HEADER = "| Situación | Acción |"
+COMBINATION_TABLE_HEADER_PATTERN = re.compile(r"\|\s*Situación\s*\|\s*Acción\s*\|")
 
 NEW_SKILLS = ["batch-flow"]
 
@@ -29,6 +29,21 @@ MOVED_RULES = {
         "base siguiente",
         "telemetry_export.py",
         "architect-howard",
+        "antes de cualquier `stage-set … returned`",
+        "`stage-set … returned` también para las etapas de tercer rechazo",
+        "nunca las de `return` ni las ya aprobadas",
+        "`stages[].reasons`",
+        "ruta **absoluta**",
+        "${CLAUDE_PLUGIN_ROOT}/board/board.py",
+        "`rejection_base`",
+        "nunca entra en la pausa",
+        "Nunca se trabaja sobre una protegida",
+        "Cierra el trabajo con `close`",
+        "un `implementer` nuevo",
+        "o sus respuestas cambian la propuesta",
+        "`✅ Aprobada` en el plan",
+        "`🔁 Devuelta` en el plan",
+        "`🔍 En revisión` en el plan",
     ],
 }
 
@@ -91,4 +106,4 @@ def test_skill_references_point_to_existing_files(name):
 def test_batch_flow_does_not_copy_the_combination_table():
     text = read_skill("batch-flow")
 
-    assert COMBINATION_TABLE_HEADER not in text
+    assert COMBINATION_TABLE_HEADER_PATTERN.search(text) is None
