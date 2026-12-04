@@ -680,16 +680,27 @@ def test_rerun_prefers_the_new_value_and_goes_back_to_hooks(root, conn, tmp_path
     assert (implementers[0]["tokens"], implementers[0]["fuente"]) == (500, "hooks")
 
 
-def test_rerun_leaves_manual_lines_untouched(root, conn, tmp_path):
+def test_manual_line_with_the_same_key_is_replaced_and_the_new_value_wins(root, conn, tmp_path):
     seed_direct_implementer(conn, tokens=IMPL_TOKENS)
-    manual = mixed_line(fuente=MANUAL_SOURCE, tokens=MANUAL_TOKENS)
-    write_stored(tmp_path, manual)
+    write_stored(tmp_path, mixed_line(fuente=MANUAL_SOURCE, tokens=MANUAL_TOKENS))
 
     run_export(root, tmp_path, "--direct")
-    lines = (tmp_path / "telemetry" / PROJECT / "eventos.jsonl").read_text().splitlines()
+    implementers = [line for line in read_lines(tmp_path) if line["agente"] == "implementer"]
 
-    assert lines[0] == manual
-    assert len([line for line in read_lines(tmp_path) if line["agente"] == "implementer"]) == 2
+    assert len(implementers) == 1
+    assert (implementers[0]["tokens"], implementers[0]["fuente"]) == (500, "hooks")
+
+
+def test_manual_line_with_the_same_key_keeps_its_value_where_the_new_one_is_null(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=None)
+    write_stored(tmp_path, mixed_line(fuente=MANUAL_SOURCE, tokens=MANUAL_TOKENS))
+
+    run_export(root, tmp_path, "--direct")
+    implementers = [line for line in read_lines(tmp_path) if line["agente"] == "implementer"]
+
+    assert len(implementers) == 1
+    assert (implementers[0]["tokens"], implementers[0]["fuente"]) == (MANUAL_TOKENS, MIXED_SOURCE)
+    assert implementers[0]["segundos"] == 90
 
 
 def key_line(source=MIXED_SOURCE, **fields):
