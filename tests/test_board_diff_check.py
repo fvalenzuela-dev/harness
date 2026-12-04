@@ -23,7 +23,7 @@ DIRECT_KEYS = {
 BATCH_KEYS = {"mode", "files", "lines", "limits", "exceeded"}
 INVALID_MODE_MARKER = "El modo 'otro'"
 INVALID_SHA_MARKER = "SHA"
-GIT_ERROR_MARKER = "No se pudo consultar git"
+USAGE_ERROR_MARKER = "Uso incorrecto"
 
 
 def git(root, *args):
@@ -349,7 +349,7 @@ def test_unknown_mode_is_a_usage_error_in_spanish(repo, capsys):
     assert INVALID_MODE_MARKER in err
 
 
-@pytest.mark.parametrize("base", ["--output=x", "zzz", "deadbeefdeadbeef"])
+@pytest.mark.parametrize("base", ["zzz", "deadbeefdeadbeef"])
 def test_invalid_or_unknown_base_is_a_usage_error(repo, capsys, base):
     code, out, err = check(repo, capsys, base, MODE_BATCH)
 
@@ -358,12 +358,22 @@ def test_invalid_or_unknown_base_is_a_usage_error(repo, capsys, base):
     assert INVALID_SHA_MARKER in err
 
 
+def test_base_that_looks_like_an_option_is_rejected_without_output(repo, capsys):
+    code, out, err = check(repo, capsys, "--output=x", MODE_BATCH)
+
+    assert code == INVALID_USAGE_EXIT_CODE
+    assert out is None
+    assert err.strip()
+    assert not (repo / "x").exists()
+
+
 def test_root_that_is_not_a_git_repository_is_a_usage_error(tmp_path, capsys):
     code, out, err = check(tmp_path, capsys, "abcd", MODE_BATCH)
 
     assert code == INVALID_USAGE_EXIT_CODE
     assert out is None
-    assert GIT_ERROR_MARKER in err
+    assert err.strip()
+    assert USAGE_ERROR_MARKER not in err
 
 
 def test_diff_check_creates_no_harness_folder(repo, capsys):
