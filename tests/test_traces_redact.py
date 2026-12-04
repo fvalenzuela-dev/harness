@@ -1,0 +1,367 @@
+"""Unit tests for ``traces_redact``, the redaction applied before anything is stored.
+
+The module must never let a secret, a file body or an oversized text reach the traces
+database (rule ``S-01``), and it must never raise, whatever shape the hook payload has.
+"""
+
+import traces_redact
+
+REDACTED = "[REDACTADO]"
+INPUT_LIMIT = 1000
+RESULT_LIMIT = 2000
+PROMPT_LIMIT = 300
+BIG_TEXT = "x" * 5000
+AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
+GITHUB_TOKEN = "ghp_" + "a1B2c3D4e5" * 3 + "a1B2c3"
+GITHUB_FINE_GRAINED = "github_pat_" + "A1b2C3d4E5" * 3
+ANTHROPIC_KEY = "sk-ant-api03-AbCdEf123456_ghIjKl-7890"
+OPENAI_KEY = "sk-AbCdEf1234567890GhIjKl1234"
+PRIVATE_KEY_BLOCK = (
+    "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nabcdEFGH\n"
+    "-----END PRIVATE KEY-----"
+)
+TRUNCATED_KEY_BLOCK = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nzzzz"
+CONNECTION_SCHEME = "postgresql" + "://"
+CONNECTION_STRING = CONNECTION_SCHEME + "appuser:s3cretpw@db.example.com/shop"
+BEARER_COMMAND = "curl -H 'Authorization: Bearer abc123def456' https://api.example.com/v1"
+
+
+# --- redact_text ---------------------------------------------------------------
+
+
+def test_redact_text_masks_bearer_token_and_keeps_the_rest():
+    result = traces_redact.redact_text(BEARER_COMMAND, INPUT_LIMIT)
+
+    assert "abc123def456" not in result
+    assert result == (
+        "curl -H 'Authorization: Bearer " + REDACTED + "' https://api.example.com/v1"
+    )
+
+
+def test_redact_text_masks_every_secret_kind():
+    secrets = [
+        AWS_KEY,
+        GITHUB_TOKEN,
+        GITHUB_FINE_GRAINED,
+        ANTHROPIC_KEY,
+        OPENAI_KEY,
+        "s3cretpw",
+        "hunter2",
+        "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
+    ]
+    text = " | ".join(
+        [AWS_KEY, GITHUB_TOKEN, GITHUB_FINE_GRAINED, ANTHROPIC_KEY, OPENAI_KEY]
+        + ["password=hunter2", CONNECTION_STRING, PRIVATE_KEY_BLOCK]
+    )
+
+    result = traces_redact.redact_text(text, 10_000)
+
+    for secret in secrets:
+        assert secret not in result
+    assert "BEGIN PRIVATE KEY" not in result
+    assert result.count(REDACTED) >= 8
+
+
+def test_redact_text_keeps_non_secret_text_around_secrets():
+    text = "deploy with password=hunter2 now and key " + AWS_KEY + " done"
+
+    result = traces_redact.redact_text(text, INPUT_LIMIT)
+
+    assert result == "deploy with password=" + REDACTED + " now and key " + REDACTED + " done"
+
+
+def test_redact_text_masks_connection_string_password_but_keeps_host():
+    result = traces_redact.redact_text("url " + CONNECTION_STRING, INPUT_LIMIT)
+
+    assert "s3cretpw" not in result
+    assert "db.example.com/shop" in result
+
+
+def test_redact_text_masks_unterminated_private_key_block():
+    result = traces_redact.redact_text("a " + TRUNCATED_KEY_BLOCK, INPUT_LIMIT)
+
+    assert "MIIEowIBAAKCAQEA" not in result
+    assert "zzzz" not in result
+    assert result.startswith("a ")
+
+
+def test_redact_text_is_case_insensitive_for_keywords():
+    result = traces_redact.redact_text("PASSWORD: topsecret1 and bearer tok123", INPUT_LIMIT)
+
+    assert "topsecret1" not in result
+    assert "tok123" not in result
+
+
+def test_redact_text_leaves_plain_text_untouched():
+    text = "run the tests for the sk learning module with password rules"
+
+    assert traces_redact.redact_text(text, INPUT_LIMIT) == text
+
+
+def test_redact_text_truncates_with_marker():
+    text = "a" * 1500
+
+    result = traces_redact.redact_text(text, INPUT_LIMIT)
+
+    assert result == "a" * 1000 + "…[recortado 500]"
+
+
+def test_redact_text_exact_limit_has_no_marker():
+    text = "a" * 1000
+
+    assert traces_redact.redact_text(text, INPUT_LIMIT) == text
+
+
+def test_redact_text_one_over_limit_is_marked():
+    result = traces_redact.redact_text("a" * 1001, INPUT_LIMIT)
+
+    assert result == "a" * 1000 + "…[recortado 1]"
+
+
+def test_redact_text_empty_returns_empty():
+    assert traces_redact.redact_text("", INPUT_LIMIT) == ""
+
+
+def test_redact_text_masks_secret_before_truncating():
+    text = "a" * 990 + " password=" + "p" * 50
+
+    result = traces_redact.redact_text(text, INPUT_LIMIT)
+
+    assert "pppp" not in result
+
+
+def test_redact_text_does_not_leave_secret_prefix_at_the_cut():
+    text = "a" * 995 + AWS_KEY
+
+    result = traces_redact.redact_text(text, INPUT_LIMIT)
+
+    assert "AKIA" not in result
+
+
+def test_redact_text_non_string_values_are_converted_safely():
+    assert traces_redact.redact_text(None, INPUT_LIMIT) == ""
+    assert traces_redact.redact_text(42, INPUT_LIMIT) == "42"
+
+
+def test_redact_text_prompt_limit_applies():
+    result = traces_redact.redact_text("p" * 400, PROMPT_LIMIT)
+
+    assert result == "p" * 300 + "…[recortado 100]"
+
+
+# --- redact_tool_input ---------------------------------------------------------
+
+
+def test_redact_tool_input_bash_masks_bearer():
+    result = traces_redact.redact_tool_input("Bash", {"command": BEARER_COMMAND})
+
+    assert "abc123def456" not in result["command"]
+    assert "curl -H" in result["command"]
+
+
+def test_redact_tool_input_write_keeps_path_and_size_only():
+    result = traces_redact.redact_tool_input(
+        "Write", {"file_path": "/repo/a.py", "content": BIG_TEXT}
+    )
+
+    assert result == {"file_path": "/repo/a.py", "content_chars": 5000}
+
+
+def test_redact_tool_input_edit_never_stores_strings():
+    result = traces_redact.redact_tool_input(
+        "Edit",
+        {"file_path": "/repo/a.py", "old_string": "old secret", "new_string": BIG_TEXT},
+    )
+
+    assert result == {"file_path": "/repo/a.py", "content_chars": 5000}
+    assert "old secret" not in str(result)
+
+
+def test_redact_tool_input_notebook_edit_keeps_path_and_size_only():
+    result = traces_redact.redact_tool_input(
+        "NotebookEdit", {"notebook_path": "/repo/n.ipynb", "new_source": BIG_TEXT}
+    )
+
+    assert result == {"file_path": "/repo/n.ipynb", "content_chars": 5000}
+
+
+def test_redact_tool_input_write_without_content_reports_zero_chars():
+    result = traces_redact.redact_tool_input("Write", {"file_path": "/repo/a.py"})
+
+    assert result == {"file_path": "/repo/a.py", "content_chars": 0}
+
+
+def test_redact_tool_input_write_with_non_dict_input_is_safe():
+    assert traces_redact.redact_tool_input("Write", "oops") == {}
+
+
+def test_redact_tool_input_truncates_each_field_to_limit():
+    result = traces_redact.redact_tool_input("Bash", {"command": "c" * 1500, "other": "o" * 1000})
+
+    assert result["command"] == "c" * 1000 + "…[recortado 500]"
+    assert result["other"] == "o" * 1000
+
+
+def test_redact_tool_input_walks_nested_structures():
+    tool_input = {
+        "items": [{"token": "x", "note": "password=hunter2"}, ["Bearer abcdef123", 7, None]],
+        "meta": {"deep": {"key": AWS_KEY}},
+        "count": 3,
+        "flag": True,
+        "nothing": None,
+    }
+
+    result = traces_redact.redact_tool_input("Task", tool_input)
+
+    assert "hunter2" not in str(result)
+    assert "abcdef123" not in str(result)
+    assert AWS_KEY not in str(result)
+    assert result["count"] == 3
+    assert result["flag"] is True
+    assert result["nothing"] is None
+    assert result["items"][1][1] == 7
+    assert result["items"][1][2] is None
+
+
+def test_redact_tool_input_unknown_tool_goes_through_generic_redaction():
+    result = traces_redact.redact_tool_input("mcp__x__y", {"query": "password=hunter2"})
+
+    assert result == {"query": "password=" + REDACTED}
+
+
+def test_redact_tool_input_read_keeps_the_path():
+    result = traces_redact.redact_tool_input("Read", {"file_path": "/repo/README.md"})
+
+    assert result == {"file_path": "/repo/README.md"}
+
+
+def test_redact_tool_input_none_returns_empty_dict():
+    assert traces_redact.redact_tool_input("Bash", None) == {}
+    assert traces_redact.redact_tool_input(None, None) == {}
+
+
+def test_redact_tool_input_unexpected_types_do_not_raise():
+    for weird in ("text", 5, 3.5, ["a"], ("a",), {1, 2}, object()):
+        assert isinstance(traces_redact.redact_tool_input("Bash", weird), dict)
+    assert isinstance(traces_redact.redact_tool_input(object(), {"a": 1}), dict)
+
+
+def test_redact_tool_input_non_string_keys_do_not_raise():
+    result = traces_redact.redact_tool_input("Bash", {1: "a", None: "b", (1, 2): "c"})
+
+    assert result == {"1": "a", "None": "b", "(1, 2)": "c"}
+
+
+def test_redact_tool_input_very_deep_nesting_is_cut_safely():
+    nested: dict = {}
+    cursor = nested
+    for _ in range(5000):
+        cursor["k"] = {}
+        cursor = cursor["k"]
+    cursor["k"] = "password=hunter2"
+
+    result = traces_redact.redact_tool_input("Bash", nested)
+
+    assert isinstance(result, dict)
+    assert "hunter2" not in str(result)
+    assert traces_redact.TRUNCATED_DEPTH_VALUE in str(result)
+
+
+def test_redact_tool_input_self_referencing_structure_does_not_raise():
+    loop: dict = {}
+    loop["self"] = loop
+
+    result = traces_redact.redact_tool_input("Bash", loop)
+
+    assert isinstance(result, dict)
+
+
+def test_redact_tool_input_nesting_within_limit_is_kept():
+    result = traces_redact.redact_tool_input("Bash", {"a": {"b": {"c": "value"}}})
+
+    assert result == {"a": {"b": {"c": "value"}}}
+
+
+# --- redact_tool_result --------------------------------------------------------
+
+
+def test_redact_tool_result_read_returns_only_line_count_for_text():
+    result = traces_redact.redact_tool_result("Read", "line one\nline two\nline three\n")
+
+    assert result == "lines: 3"
+
+
+def test_redact_tool_result_read_dict_with_file_content():
+    response = {"type": "text", "file": {"filePath": "/a", "content": "a\nb\nc\nd"}}
+
+    result = traces_redact.redact_tool_result("Read", response)
+
+    assert result == "lines: 4"
+
+
+def test_redact_tool_result_read_never_contains_file_body():
+    body = "API_KEY=sk-AbCdEf1234567890GhIjKl1234\nother"
+
+    result = traces_redact.redact_tool_result("Read", {"content": body})
+
+    assert result == "lines: 2"
+
+
+def test_redact_tool_result_read_unknown_shape_reports_zero_lines():
+    assert traces_redact.redact_tool_result("Read", None) == "lines: 0"
+    assert traces_redact.redact_tool_result("Read", {"other": 1}) == "lines: 0"
+    assert traces_redact.redact_tool_result("Read", "") == "lines: 0"
+
+
+def test_redact_tool_result_write_and_edit_report_size_only():
+    response = {"filePath": "/a", "content": BIG_TEXT}
+
+    for tool in ("Write", "Edit", "NotebookEdit"):
+        assert traces_redact.redact_tool_result(tool, response) == "chars: 5000"
+
+
+def test_redact_tool_result_write_string_response_reports_size_only():
+    assert traces_redact.redact_tool_result("Write", "created ok") == "chars: 10"
+
+
+def test_redact_tool_result_bash_masks_and_truncates_to_result_limit():
+    response = "password=hunter2 " + "r" * 3000
+
+    result = traces_redact.redact_tool_result("Bash", response)
+
+    assert "hunter2" not in result
+    assert result.startswith("password=" + REDACTED)
+    assert "…[recortado " in result
+    assert len(result) < RESULT_LIMIT + 40
+
+
+def test_redact_tool_result_exact_limit_has_no_marker():
+    result = traces_redact.redact_tool_result("Bash", "r" * RESULT_LIMIT)
+
+    assert result == "r" * RESULT_LIMIT
+
+
+def test_redact_tool_result_dict_is_serialized_and_redacted():
+    result = traces_redact.redact_tool_result(
+        "mcp__x__y", {"stdout": "Bearer abcdef123456", "code": 0}
+    )
+
+    assert "abcdef123456" not in result
+    assert "code" in result
+
+
+def test_redact_tool_result_none_and_empty_return_empty_string():
+    assert traces_redact.redact_tool_result("Bash", None) == ""
+    assert traces_redact.redact_tool_result("Bash", "") == ""
+    assert traces_redact.redact_tool_result(None, None) == ""
+
+
+def test_redact_tool_result_unserializable_value_does_not_raise():
+    result = traces_redact.redact_tool_result("Bash", {"x": object()})
+
+    assert isinstance(result, str)
+
+
+def test_redact_tool_result_other_types_are_stringified():
+    assert traces_redact.redact_tool_result("Bash", 42) == "42"
+    assert traces_redact.redact_tool_result("Bash", ["a", 1]) == '["a", 1]'
