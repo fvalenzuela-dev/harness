@@ -141,6 +141,8 @@ Estas reglas no dependen de que el agente "se porte bien": las hace cumplir el h
 
 Para ampliar la lista, agrega el patrón en el script correspondiente y documéntalo en esta tabla.
 
+**Trazas (`S-01`):** nada llega a `.harness/traces.db` sin pasar por [`board/traces_redact.py`](./board/traces_redact.py): nunca se guarda el contenido de `Write`/`Edit`/`NotebookEdit` (solo ruta y tamaño) ni el resultado de `Read` (solo nº de líneas); las entradas se recortan a 1 000 caracteres por campo, los resultados a 2 000 y los prompts a 300 (con marca `…[recortado N]`); y se enmascaran por contenido las claves de API, los tokens de GitHub/Anthropic/OpenAI/AWS, `Bearer`, `password=`, las cadenas de conexión con clave y los bloques `PRIVATE KEY`.
+
 **Límites conocidos** (los hooks son una barrera fuerte, no perfecta):
 - Una búsqueda amplia con `Grep` sobre una carpeta podría incluir un `.env` si no está en `.gitignore`. Complemento recomendado en cada proyecto: reglas `deny` en `.claude/settings.json` (por ejemplo `Read(**/.env*)`).
 - Un script del proyecto que se conecte por su cuenta a una base (por ejemplo, ejecutando la aplicación) no se puede detectar desde el comando.

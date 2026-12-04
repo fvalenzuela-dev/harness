@@ -1,0 +1,194 @@
+"""Redaction and trimming applied to everything the traces store (rule ``S-01``).
+
+Nothing reaches ``.harness/traces.db`` without passing through this module:
+
+* The body of ``Write``/``Edit``/``NotebookEdit`` and the result of ``Read`` are never
+  kept, only the path and a size.
+* Texts are masked for secrets by content and then trimmed to a limit.
+
+Every public function is pure and never raises, whatever shape the hook payload has.
+"""
+
+import json
+import re
+from typing import Any, Dict, Optional
+
+REDACTED = "[REDACTADO]"
+INPUT_LIMIT = 1000
+RESULT_LIMIT = 2000
+PROMPT_LIMIT = 300
+MAX_DEPTH = 10
+TRUNCATED_DEPTH_VALUE = "[anidamiento recortado]"
+TRUNCATION_MARKER = "…[recortado {count}]"
+
+CONTENT_TOOLS = frozenset({"Write", "Edit", "NotebookEdit"})
+READ_TOOL = "Read"
+PATH_KEYS = ("file_path", "notebook_path")
+CONTENT_KEYS = ("content", "new_string", "new_source")
+PATH_OUTPUT_KEY = "file_path"
+SIZE_OUTPUT_KEY = "content_chars"
+RESPONSE_CONTENT_KEY = "content"
+RESPONSE_FILE_KEY = "file"
+LINES_RESULT = "lines: {count}"
+CHARS_RESULT = "chars: {count}"
+
+KEYWORD_NAMES = r"(?:password|passwd|pwd|secret|api[_-]?key|token)"
+SECRET_PATTERNS = (
+    (
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+            re.DOTALL,
+        ),
+        REDACTED,
+    ),
+    (re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"), REDACTED),
+    (re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}"), REDACTED),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), REDACTED),
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"), REDACTED),
+    (
+        re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=\-]+", re.IGNORECASE),
+        r"\g<1>" + REDACTED,
+    ),
+    (
+        re.compile(
+            r"(\b" + KEYWORD_NAMES + r"\b\s*[=:]\s*[\"']?)[^\s\"'&;]+",
+            re.IGNORECASE,
+        ),
+        r"\g<1>" + REDACTED,
+    ),
+    (
+        re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]+:)[^\s@/]+(?=@)"),
+        r"\g<1>" + REDACTED,
+    ),
+)
+
+
+def _to_text(value: Any) -> str:
+    """Convert any value to text without ever raising.
+
+    Args:
+        value: Any object; ``None`` becomes an empty string.
+
+    Returns:
+        The value itself when it is text, its JSON form for containers and numbers,
+        or ``str(value)`` as the last resort.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except Exception:
+        return str(value)
+
+
+def redact_text(text: Any, limit: int) -> str:
+    """Mask secrets in a text and trim it to a limit.
+
+    Secrets are masked before trimming so that a cut can never leave the start of a
+    secret behind.
+
+    Args:
+        text: Text to process; non-text values are converted first.
+        limit: Maximum number of characters kept.
+
+    Returns:
+        The masked text; when longer than ``limit`` it is cut and ends with
+        ``…[recortado N]``, where ``N`` is the number of characters removed.
+    """
+    masked = _to_text(text)
+    for pattern, replacement in SECRET_PATTERNS:
+        masked = pattern.sub(replacement, masked)
+    if len(masked) <= limit:
+        return masked
+    return masked[:limit] + TRUNCATION_MARKER.format(count=len(masked) - limit)
+
+
+def _redact_value(value: Any, depth: int) -> Any:
+    """Walk a value recursively, redacting every text found.
+
+    Args:
+        value: Any JSON-like value.
+        depth: Current nesting level; deeper than ``MAX_DEPTH`` is cut.
+
+    Returns:
+        A copy with texts redacted; numbers, booleans and ``None`` are kept as they are.
+    """
+    if depth > MAX_DEPTH:
+        return TRUNCATED_DEPTH_VALUE
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _redact_value(item, depth + 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_value(item, depth + 1) for item in value]
+    return redact_text(value, INPUT_LIMIT)
+
+
+def _first_text(source: Dict[str, Any], keys: tuple) -> Optional[str]:
+    """Return the first value under ``keys`` in ``source`` that is a text, if any."""
+    for key in keys:
+        candidate = source.get(key)
+        if isinstance(candidate, str):
+            return candidate
+    return None
+
+
+def redact_tool_input(tool_name: Any, tool_input: Any) -> Dict[str, Any]:
+    """Redact the input of a tool call before it is stored.
+
+    Args:
+        tool_name: Name of the tool (``Write``, ``Bash``, ``mcp__x__y``...).
+        tool_input: The ``tool_input`` object of the hook payload.
+
+    Returns:
+        For ``Write``/``Edit``/``NotebookEdit``, only the path and ``content_chars``;
+        for any other tool, the input with every text masked and trimmed. A value that
+        is not a dictionary yields an empty dictionary.
+    """
+    if not isinstance(tool_input, dict):
+        return {}
+    if tool_name in CONTENT_TOOLS:
+        summary: Dict[str, Any] = {}
+        path = _first_text(tool_input, PATH_KEYS)
+        if path is not None:
+            summary[PATH_OUTPUT_KEY] = redact_text(path, INPUT_LIMIT)
+        summary[SIZE_OUTPUT_KEY] = len(_first_text(tool_input, CONTENT_KEYS) or "")
+        return summary
+    result = _redact_value(tool_input, 0)
+    return result if isinstance(result, dict) else {}
+
+
+def _response_body(tool_response: Any) -> str:
+    """Return the file body carried by a ``Read``/``Write`` response, or ``""``."""
+    if isinstance(tool_response, str):
+        return tool_response
+    if not isinstance(tool_response, dict):
+        return ""
+    body = _first_text(tool_response, (RESPONSE_CONTENT_KEY,))
+    if body is not None:
+        return body
+    nested = tool_response.get(RESPONSE_FILE_KEY)
+    if isinstance(nested, dict):
+        return _first_text(nested, (RESPONSE_CONTENT_KEY,)) or ""
+    return ""
+
+
+def redact_tool_result(tool_name: Any, tool_response: Any) -> str:
+    """Redact the result of a tool call before it is stored.
+
+    Args:
+        tool_name: Name of the tool.
+        tool_response: The ``tool_response`` of the hook payload.
+
+    Returns:
+        ``lines: N`` for ``Read`` and ``chars: N`` for ``Write``/``Edit``/
+        ``NotebookEdit`` (never their content); for any other tool, its text masked
+        and trimmed to the result limit.
+    """
+    if tool_name == READ_TOOL:
+        return LINES_RESULT.format(count=len(_response_body(tool_response).splitlines()))
+    if tool_name in CONTENT_TOOLS:
+        return CHARS_RESULT.format(count=len(_response_body(tool_response)))
+    return redact_text(tool_response, RESULT_LIMIT)
