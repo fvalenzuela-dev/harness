@@ -28,6 +28,8 @@ El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): p
 
 Las etapas de un plan se agrupan en **tandas** de hasta 3 etapas consecutivas que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa; un plan sin tandas se ejecuta etapa por etapa. Ver [AGENTS.md → Ejecución por tandas](./AGENTS.md#ejecución-por-tandas).
 
+El flujo por tandas del camino completo vive en una skill que el orquestador carga solo cuando lo necesita ([`batch-flow`](./skills/batch-flow/SKILL.md)).
+
 Cada pedido que cambia el repo va por uno de **dos caminos**: el **directo** (un solo `implementer` sin plan y revisión liviana, para cambios chicos y claros, sin decisiones de diseño ni zonas sensibles; los umbrales están en [AGENTS.md](./AGENTS.md#camino-directo)) o el **completo** (plan, tandas y revisores). El orquestador elige antes de empezar y, si un cambio directo crece, pasa al flujo completo sin perder lo hecho. Ver [AGENTS.md → Camino directo](./AGENTS.md#camino-directo).
 
 Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harness/` (`board.json` con etapas, rondas de revisión y pausas, y los veredictos completos de cada revisor en `trabajos/<id>/veredictos/`), escrito por el orquestador con `board/board.py` e ignorado por git de forma local, así `git status` no cambia. Ver [AGENTS.md → Estado de trabajos](./AGENTS.md#estado-de-trabajos-boardjson).
