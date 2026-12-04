@@ -194,14 +194,28 @@ def job_stats(conn: sqlite3.Connection, job_id: str, now: Optional[str] = None) 
     return _job_data(conn, job_id, now or traces_store.utc_now_iso())[1]
 
 
-def _durations_by_type(timelines: Sequence[Sequence[Row]]) -> List[Row]:
-    """Median and p95 of the agent durations per agent type across jobs."""
-    durations: Dict[str, List[float]] = defaultdict(list)
+def _unique_agent_lanes(timelines: Sequence[Sequence[Row]]) -> List[Row]:
+    """Return the agent lanes of all jobs, each ``agent_id`` once (first job wins).
+
+    The main agent of a session shows up in every job the session touched; counting it per
+    job would repeat its tokens and duration.
+    """
+    seen = set()
+    lanes = []
     for timeline in timelines:
         for lane in timeline:
-            is_agent = lane["lane_kind"] != traces_query.LANE_HUMAN_WAIT
-            if is_agent and lane["duration_seconds"] is not None:
-                durations[lane["agent_type"]].append(lane["duration_seconds"])
+            if lane["lane_kind"] != traces_query.LANE_HUMAN_WAIT and lane["agent_id"] not in seen:
+                seen.add(lane["agent_id"])
+                lanes.append(lane)
+    return lanes
+
+
+def _durations_by_type(lanes: Sequence[Row]) -> List[Row]:
+    """Median and p95 of the agent durations per agent type."""
+    durations: Dict[str, List[float]] = defaultdict(list)
+    for lane in lanes:
+        if lane["duration_seconds"] is not None:
+            durations[lane["agent_type"]].append(lane["duration_seconds"])
     return [
         {
             "agent_type": agent_type,
@@ -214,7 +228,10 @@ def _durations_by_type(timelines: Sequence[Sequence[Row]]) -> List[Row]:
 
 
 def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
-    """Return the statistics across all jobs.
+    """Return the statistics across all jobs, counting each agent once.
+
+    The orchestrator of a session is shared by every job the session touched, so it is
+    deduplicated by ``agent_id`` in the durations and the token average.
 
     Args:
         conn: Open connection (read-only is enough).
@@ -222,7 +239,7 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
 
     Returns:
         ``job_count``, ``agent_durations`` (count, median and p95 seconds per agent type),
-        ``avg_tokens_per_job``, ``avg_rejections_per_stage`` (rejections over the
+        ``avg_tokens_per_job`` (tokens of every agent counted once over the number of jobs), ``avg_rejections_per_stage`` (rejections over the
         (job, stage) pairs that got a verdict), ``human_wait_percent`` (share of the total
         time spent waiting for a person) and ``approvals`` (reviewers vs person). Rates are
         ``None`` when there is nothing to divide by.
@@ -230,15 +247,17 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
     current = now or traces_store.utc_now_iso()
     jobs = traces_query.list_jobs(conn, current)
     data = [_job_data(conn, job["job_id"], current) for job in jobs]
-    timelines = [timeline for timeline, _ in data]
+    lanes = _unique_agent_lanes([timeline for timeline, _ in data])
     all_stats = [stats for _, stats in data]
     stage_entries = [entry for stats in all_stats for entry in stats["rejections_by_stage"]]
     total_seconds = sum(stats["total_seconds"] or 0 for stats in all_stats)
     return {
         "job_count": len(all_stats),
-        "agent_durations": _durations_by_type(timelines),
+        "agent_durations": _durations_by_type(lanes),
         "avg_tokens_per_job": (
-            sum(stats["tokens"] for stats in all_stats) / len(all_stats) if all_stats else None
+            sum(traces_query.consumed_tokens(lane["tokens"]) for lane in lanes) / len(all_stats)
+            if all_stats
+            else None
         ),
         "avg_rejections_per_stage": (
             sum(entry["rejections"] for entry in stage_entries) / len(stage_entries)

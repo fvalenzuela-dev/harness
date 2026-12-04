@@ -3,6 +3,9 @@
  * selected agent and a live view that polls the local API asking only for what is new.
  * Also owns the tab bar of dashboard.html. It never parses HTML and loads nothing external.
  *
+ * It also shares its SVG, fetch and formatting helpers with stats.js through window.harnessShared and
+ * announces every tab change with the "harness:tab-shown" event (detail: id of the shown tab).
+ *
  * It runs after the inline script of dashboard.html in the same page, so everything lives inside one
  * function scope (no global name can collide) and it reuses that script's fill(), el() and label().
  */
@@ -20,6 +23,7 @@ const SUFFIX_EVENTS = "/events?after=";
 const SUFFIX_TOOLS = "/tools?after=";
 
 const TAB_TRACES = "tab-traces";
+const EVENT_TAB_SHOWN = "harness:tab-shown";
 const TAB_SELECTED_ATTRIBUTE = "aria-selected";
 const KEY_NEXT = "ArrowRight";
 const KEY_PREVIOUS = "ArrowLeft";
@@ -703,6 +707,7 @@ function showTab(tab, tabs) {
     document.getElementById(other.getAttribute("aria-controls")).hidden = !selected;
   });
   setActive(tab.id === TAB_TRACES);
+  document.dispatchEvent(new CustomEvent(EVENT_TAB_SHOWN, { detail: tab.id }));
 }
 
 /** Wires the tab bar: click, and arrow keys to move between tabs. */
@@ -722,5 +727,6 @@ function initTabs() {
   tracesElements.cascade.appendChild(el("p", "empty", TEXT_PICK_JOB));
 }
 
+window.harnessShared = { svg, getJson, formatDuration, formatCount, AGENT_TYPE_LABELS, JOB_STATUS_LABELS, TEXT_SHARED };
 initTabs();
 })();
