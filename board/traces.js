@@ -1,10 +1,13 @@
-"use strict";
-
 /**
  * "Trazas" tab of the board: list of jobs, cascade of agents drawn as SVG, tool details of the
  * selected agent and a live view that polls the local API asking only for what is new.
  * Also owns the tab bar of dashboard.html. It never parses HTML and loads nothing external.
+ *
+ * It runs after the inline script of dashboard.html in the same page, so everything lives inside one
+ * function scope (no global name can collide) and it reuses that script's fill(), el() and label().
  */
+(() => {
+"use strict";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const POLL_INTERVAL_MS = 3000;
@@ -35,6 +38,8 @@ const BAR_PREFIX = "bar-";
 const BAR_OTHER = "bar-other";
 const WAIT_PREFIX = "bar-wait-";
 const ACTOR_REVIEWER_PREFIX = "reviewer:";
+const REVIEWER_TYPE = "reviewer";
+const KIND_PROMPT = "prompt";
 const TAB_INDEX_OFF = -1;
 const ORDER_FIRST = -1;
 
@@ -51,7 +56,7 @@ const TEXT_EDGE_SPACE = 90;
 const AXIS_TICKS = 4;
 const RECENT_EVENTS = 20;
 const SECOND_MS = 1000;
-const TEN = 10;
+const SHORT_DURATION_SECONDS = 10;
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 3600;
 
@@ -100,6 +105,7 @@ const ACTOR_LABELS = {
   "human": "persona"
 };
 
+const TEXT_KIND_INTERNAL_PROMPT = "Resultado de un sub-agente";
 const TEXT_SHARED = "de la sesión (compartido)";
 const TEXT_SHARED_NOTE = "Los tokens y la duración del orquestador son {shared}: se cuentan en todos los trabajos que tocó esa sesión.";
 const TEXT_STATUS_ONLINE = "Actualizado a las {time}";
@@ -166,33 +172,11 @@ const state = {
   pollTimer: null
 };
 
-/** Replaces each {name} placeholder in a template with its value. */
-function fill(template, values) {
-  return template.replace(/\{(\w+)\}/g, (_match, name) => String(values[name]));
-}
-
-/** Creates an HTML element with optional class and text, never parsing HTML. */
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
 /** Creates an SVG element with the given attributes. */
 function svg(tag, attributes) {
   const node = document.createElementNS(SVG_NAMESPACE, tag);
   Object.keys(attributes || {}).forEach((name) => node.setAttribute(name, String(attributes[name])));
   return node;
-}
-
-/** Returns the label for a value, falling back to the raw value. */
-function label(labels, value) {
-  return Object.prototype.hasOwnProperty.call(labels, value) ? labels[value] : String(value);
 }
 
 /** Formats a number of seconds in Spanish; the dash stands for an unmeasured value. */
@@ -202,7 +186,7 @@ function formatDuration(seconds) {
   }
   const whole = Math.round(seconds);
   if (whole < MINUTE_SECONDS) {
-    return fill(TEXT_UNIT_SECONDS, { n: seconds < TEN ? seconds.toFixed(1) : whole });
+    return fill(TEXT_UNIT_SECONDS, { n: seconds < SHORT_DURATION_SECONDS ? seconds.toFixed(1) : whole });
   }
   if (whole < HOUR_SECONDS) {
     return fill(TEXT_UNIT_MINUTES, { m: Math.floor(whole / MINUTE_SECONDS), s: whole % MINUTE_SECONDS });
@@ -309,10 +293,15 @@ function groupLanes(placed) {
   return Array.from(groups.values()).sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]);
 }
 
+/** Returns the seconds of the stretch that is drawn (clipped for the orchestrator). */
+function laneSeconds(item) {
+  return (item.span.end - item.span.start) / SECOND_MS;
+}
+
 /** Builds the multi-line tooltip of a bar; the orchestrator's numbers are marked as shared. */
-function laneTooltip(lane) {
+function laneTooltip(lane, seconds) {
   const lines = [laneLabel(lane)];
-  const duration = formatDuration(lane.duration_seconds);
+  const duration = formatDuration(seconds);
   lines.push(fill(lane.running ? TEXT_TOOLTIP_RUNNING : TEXT_TOOLTIP_DURATION, { duration }));
   if (lane.tokens) {
     lines.push(fill(TEXT_TOOLTIP_TOKENS, {
@@ -338,7 +327,7 @@ function buildBar(item, y, scale) {
   const width = Math.max((span.end - span.start) * scale.perMs, BAR_MIN_WIDTH);
   const clickable = lane.lane_kind !== LANE_HUMAN_WAIT;
   const group = svg("g", { "class": "lane" + (clickable ? " lane-clickable" : "") });
-  const duration = formatDuration(lane.duration_seconds);
+  const duration = formatDuration(laneSeconds(item));
   group.appendChild(svg("rect", { "class": "bar " + barClass(lane), x, y, width, height: BAR_HEIGHT, rx: 3 }));
   const nearEdge = x + width > CHART_WIDTH - CHART_PADDING - TEXT_EDGE_SPACE;
   const caption = svg("text", {
@@ -347,7 +336,7 @@ function buildBar(item, y, scale) {
   });
   caption.textContent = duration;
   group.appendChild(caption);
-  group.appendChild(svg("title", {})).textContent = laneTooltip(lane);
+  group.appendChild(svg("title", {})).textContent = laneTooltip(lane, laneSeconds(item));
   if (clickable) {
     group.setAttribute("role", "button");
     group.setAttribute("tabindex", "0");
@@ -441,9 +430,17 @@ function actorText(actor) {
     return "";
   }
   const text = actor.startsWith(ACTOR_REVIEWER_PREFIX)
-    ? label(AGENT_TYPE_LABELS, "reviewer") + ": " + actor.slice(ACTOR_REVIEWER_PREFIX.length)
+    ? label(AGENT_TYPE_LABELS, REVIEWER_TYPE) + ": " + actor.slice(ACTOR_REVIEWER_PREFIX.length)
     : label(ACTOR_LABELS, actor);
   return fill(TEXT_EVENT_ACTOR, { actor: text });
+}
+
+/** Returns the label of an event; a sub-agent result that came back as a prompt is not a person's message. */
+function eventKindText(event) {
+  if (event.kind === KIND_PROMPT && event.internal) {
+    return TEXT_KIND_INTERNAL_PROMPT;
+  }
+  return label(KIND_LABELS, event.kind);
 }
 
 /** Lists the most recent events of the job, newest first. */
@@ -455,7 +452,7 @@ function renderEvents(events) {
     const stage = event.stage === null || event.stage === undefined ? "" : fill(TEXT_EVENT_STAGE, { stage: event.stage });
     list.appendChild(el("li", "", fill(TEXT_EVENT_LINE, {
       time: new Date(event.at).toLocaleTimeString("es"),
-      kind: label(KIND_LABELS, event.kind),
+      kind: eventKindText(event),
       actor: actorText(event.actor),
       stage
     })));
@@ -601,6 +598,13 @@ async function refreshJob() {
   }
 }
 
+/** Merges a page of tool calls into the ones already known: same id replaces, new ids are appended in order. */
+function mergeCalls(known, incoming) {
+  const byId = new Map(known.map((call) => [call.id, call]));
+  incoming.forEach((call) => byId.set(call.id, call));
+  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+}
+
 /** Fetches the tool calls of the selected agent; calls still without close are asked for again from the start. */
 async function refreshTools() {
   const agent = state.agent;
@@ -614,7 +618,7 @@ async function refreshTools() {
   if (payload === null || agent !== state.agent) {
     return;
   }
-  const calls = pending ? payload.tools : state.tools.concat(payload.tools);
+  const calls = mergeCalls(state.tools, payload.tools);
   const signature = JSON.stringify(calls);
   if (signature === state.toolsSignature) {
     return;
@@ -719,3 +723,4 @@ function initTabs() {
 }
 
 initTabs();
+})();
