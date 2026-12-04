@@ -342,3 +342,32 @@ def test_report_defaults_to_the_date_of_the_plan_file(root, conn, tmp_path):
 
     assert code == SUCCESS
     assert {line["reporte"] for line in read_lines(tmp_path)} == {"20261203_web"}
+
+
+def test_unparseable_stored_lines_are_kept(root, conn, tmp_path):
+    seed_single_stage(conn)
+    folder = tmp_path / "telemetry" / PROJECT
+    folder.mkdir(parents=True)
+    (folder / "eventos.jsonl").write_text("not json\n")
+
+    run_export(root, tmp_path, "--batch", "1")
+
+    assert (folder / "eventos.jsonl").read_text().splitlines()[0] == "not json"
+
+
+@pytest.mark.parametrize("mode", ["--planner", "--direct"])
+def test_modes_without_matching_agents_exit_with_two(root, conn, tmp_path, mode):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+
+    assert run_export(root, tmp_path, mode) == FAILURE
+
+
+def test_unwritable_telemetry_dir_exits_with_two(root, conn, tmp_path, capsys):
+    seed_single_stage(conn)
+    blocker = tmp_path / "telemetry"
+    blocker.write_text("a file, not a folder")
+
+    code = run_export(root, tmp_path, "--batch", "1")
+
+    assert code == FAILURE
+    assert "eventos.jsonl" in capsys.readouterr().err
