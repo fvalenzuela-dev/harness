@@ -4,6 +4,8 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.13.0] - 2026-12-04
+
 ### Agregado
 - `board/traces_redact.py`: redacción y recorte previos a guardar trazas (`S-01`). `redact_tool_input`, `redact_tool_result` y `redact_text` nunca guardan el contenido de `Write`/`Edit`/`MultiEdit`/`NotebookEdit` ni el resultado de `Read` (solo ruta, tamaño y nº de líneas), recortan entradas (1 000 por campo y un tope global de unos 20 000 caracteres por `tool_input`, con marcador `[omitido por tamaño]`), resultados (2 000) y prompts (300) y enmascaran secretos por contenido (también en las claves de diccionario); no lanzan excepciones (etapa 1 del plan `web-trazas-hooks`).
 - `board/traces_store.py`: base SQLite en `.harness/traces.db` (WAL, `user_version` 1; tablas `sessions`, `agents`, `tool_calls` y `events`) y su API de escritura (`open_store`, `upsert_session`, `upsert_agent`, `start_tool_call`, `finish_tool_call`, `reassign_tool_calls`, `set_agent_usage`, `append_event`, `set_session_job`). `open_store` nunca crea `.harness/` ni lanza excepciones, crea la base con permisos `0600` y no toma el bloqueo de escritura si ya está al día (etapa 2 del plan `web-trazas-hooks`).
