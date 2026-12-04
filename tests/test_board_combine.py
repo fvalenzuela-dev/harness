@@ -409,3 +409,44 @@ def test_combine_unknown_job_fails_with_message(tmp_path, capsys):
     captured = capsys.readouterr()
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert UNKNOWN_JOB_FRAGMENT in captured.err
+
+
+def test_verdicts_after_an_omission_are_still_evaluated():
+    """Characterization: an omitted reviewer does not hide the next reviewer's manual review."""
+    job = make_job(
+        stages=(1,), reviewers=(TEST_REVIEWER, REVIEWER), verdicts=[verdict(1, result=MANUAL)],
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["pause"]["reason"] == "manual_review"
+    assert len(stage_entry(outcome, 1)["reasons"]) == 2
+
+
+def test_missing_rejection_base_counts_from_zero():
+    """Characterization: a stage without ``rejection_base`` counts every rejection."""
+    job = make_job(stages=(1,), verdicts=[verdict(1, result=REJECTED)], rejections={1: 2})
+    del job["stages"][0]["rejection_base"]
+
+    outcome = board.combine_round(job)
+
+    assert outcome["pause"]["reason"] == "three_rejections"
+    assert stage_entry(outcome, 1)["rejections_so_far"] == 2
+
+
+def test_third_rejection_reason_names_the_count():
+    """Characterization: the reason says it would be the third rejection."""
+    job = make_job(stages=(1,), verdicts=[verdict(1, result=REJECTED)], rejections={1: 2})
+
+    outcome = board.combine_round(job)
+
+    assert any("número 3" in reason for reason in stage_entry(outcome, 1)["reasons"])
+
+
+def test_pause_detail_names_stage_or_direct_round():
+    """Characterization: the detail labels numbered stages and the direct round differently."""
+    staged = board.combine_round(make_job(stages=(1,), verdicts=[verdict(1, confidence=0.1)]))
+    direct = board.combine_round(make_job(stages=None, verdicts=[verdict(None, confidence=0.1)]))
+
+    assert staged["pause"]["detail"] == "etapa 1: low_confidence"
+    assert direct["pause"]["detail"] == "ronda directa: low_confidence"
