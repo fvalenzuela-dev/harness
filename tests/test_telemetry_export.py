@@ -690,3 +690,105 @@ def test_rerun_leaves_manual_lines_untouched(root, conn, tmp_path):
 
     assert lines[0] == manual
     assert len([line for line in read_lines(tmp_path) if line["agente"] == "implementer"]) == 2
+
+
+def key_line(source=MIXED_SOURCE, **fields):
+    """A stored line of the direct path completed by hand (``tokens_salida`` is the manual value)."""
+    line = {
+        "plan": "web", "tanda": None, "camino": "directo", "etapa": None, "iteracion": 1,
+        "agente": "implementer", "fuente": source,
+    }
+    line.update(fields)
+    return json.dumps(line)
+
+
+def line_of(lines, agent, iteration, stage=None):
+    found = [
+        line for line in lines
+        if (line["agente"], line["iteracion"], line["etapa"]) == (agent, iteration, stage)
+    ]
+    assert len(found) == 1, (agent, iteration, stage, found)
+    return found[0]
+
+
+def test_each_manual_line_recovers_its_own_value_by_agent_and_iteration(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100)
+    add_agent(conn, "a-impl2", "harness:implementer", 110, 150)
+    add_agent(conn, "a-rev", "harness:reviewer", 160, 200)
+    write_stored(
+        tmp_path,
+        key_line(agente="implementer", iteracion=1, tokens_salida=11),
+        key_line(agente="implementer", iteracion=2, tokens_salida=22),
+        key_line(agente="reviewer", iteracion=1, tokens_salida=33),
+    )
+
+    run_export(root, tmp_path, "--direct")
+    lines = read_lines(tmp_path)
+
+    assert line_of(lines, "implementer", 1)["tokens_salida"] == 11
+    assert line_of(lines, "implementer", 2)["tokens_salida"] == 22
+    assert line_of(lines, "reviewer", 1)["tokens_salida"] == 33
+    assert len(lines) == 4
+
+
+def test_each_manual_stage_total_recovers_its_own_value_by_stage(root, conn, tmp_path):
+    seed_three_stages(conn)
+    write_stored(tmp_path, *[
+        key_line(
+            agente="etapa_total", tanda=1, camino="completo", etapa=stage, segundos=stage * 11)
+        for stage in (1, 2, 3)
+    ])
+
+    run_export(root, tmp_path, "--batch", "1")
+    lines = read_lines(tmp_path)
+
+    totals = {line["etapa"]: line["segundos"] for line in lines if line["agente"] == "etapa_total"}
+    assert totals == {1: 11, 2: 22, 3: 33}
+
+
+@pytest.mark.parametrize("source", [MIXED_SOURCE, MANUAL_SOURCE])
+def test_manual_line_without_a_counterpart_is_kept_untouched(root, conn, tmp_path, source):
+    seed_direct_implementer(conn, tokens=IMPL_TOKENS)
+    orphan = key_line(source=source, agente="ghost", tokens=MANUAL_TOKENS)
+    write_stored(tmp_path, orphan)
+
+    run_export(root, tmp_path, "--direct")
+    lines = (tmp_path / "telemetry" / PROJECT / "eventos.jsonl").read_text().splitlines()
+
+    assert orphan in lines
+    assert lines.count(orphan) == 1
+
+
+def test_previous_hooks_line_does_not_pass_its_values_to_the_new_one(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=None)
+    write_stored(tmp_path, key_line(source="hooks", tokens=MANUAL_TOKENS))
+
+    run_export(root, tmp_path, "--direct")
+    implementer = line_of(read_lines(tmp_path), "implementer", 1)
+
+    assert (implementer["tokens"], implementer["fuente"]) == (None, "hooks")
+
+
+def test_manual_output_tokens_are_kept_when_the_new_value_is_null(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=None)
+    write_stored(tmp_path, key_line(tokens_salida=MANUAL_TOKENS))
+
+    run_export(root, tmp_path, "--direct")
+    implementer = line_of(read_lines(tmp_path), "implementer", 1)
+
+    assert (implementer["tokens_salida"], implementer["fuente"]) == (MANUAL_TOKENS, MIXED_SOURCE)
+
+
+def test_old_line_without_source_is_left_untouched(root, conn, tmp_path):
+    seed_direct_implementer(conn, tokens=IMPL_TOKENS)
+    fields = json.loads(key_line(tokens=MANUAL_TOKENS))
+    del fields["fuente"]
+    old = json.dumps(fields)
+    write_stored(tmp_path, old)
+
+    run_export(root, tmp_path, "--direct")
+    lines = (tmp_path / "telemetry" / PROJECT / "eventos.jsonl").read_text().splitlines()
+
+    assert lines[0] == old
+    assert len([line for line in read_lines(tmp_path) if line["agente"] == "implementer"]) == 2
