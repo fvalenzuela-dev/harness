@@ -7,6 +7,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ### Agregado
 - Subcomandos de solo lectura `next-k --id ID [--stage N]` y `overlap-check --id ID --base SHA --last SHA --stage N…` de `board.py`: calculan el número `revisión <k>:` de la próxima corrección y qué etapas aprobadas cruzan archivos con la última corrección, imprimiendo una línea JSON. Todo git pasa por el ayudante `run_git` (sin shell, `--fixed-strings`, `--no-ext-diff --no-textconv`, SHA validados con patrón hexadecimal); no escriben `board.json`, no crean `.harness/` ni dejan eventos (etapa 1 del plan `orquestador-modular`).
 - Subcomando de solo lectura `diff-check --base SHA --mode direct|batch` de `board.py`: mide `<base>..HEAD` (líneas agregadas más borradas, sin renombrados, un binario cuenta como archivo con 0 líneas) y lo compara con los umbrales del camino directo (3 archivos y 100 líneas de cambio, 250 en total; pruebas y documentación `R-09` se clasifican aparte) o de una tanda (8 archivos, 600 líneas), imprimiendo una línea JSON con `exceeded`. Reutiliza `run_git` (etapa 2 del plan `orquestador-modular`).
+- `board.py review-start --scope REVISOR=N[,M…]` (opcional y repetible): guarda `review.scopes` con las etapas sobre las que opina cada revisor (por ejemplo, el `test-reviewer` solo en las etapas con código) y `verdict` rechaza una etapa fuera del alcance del revisor. Sin `--scope` nada cambia y `schema_version` sigue en 1 (etapa 3 del plan `orquestador-modular`).
 
 ## [0.13.0] - 2026-12-04
 

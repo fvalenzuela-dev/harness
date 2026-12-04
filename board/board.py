@@ -184,6 +184,12 @@ UNEXPECTED_REVIEWER_MESSAGE = (
     "El revisor '{reviewer}' no está entre los revisores esperados de la ronda: {allowed}."
 )
 STAGE_NOT_IN_REVIEW_MESSAGE = "La etapa {stage} no forma parte de la ronda de revisión."
+INVALID_SCOPE_MESSAGE = "El alcance '{value}' no es válido; use REVISOR=N[,M…] con números de etapa."
+SCOPE_REVIEWER_MISSING_MESSAGE = "El alcance de '{reviewer}' no es válido: no está en --reviewer."
+SCOPE_STAGE_MISSING_MESSAGE = "El alcance de '{reviewer}' no es válido: la etapa {stage} no forma parte de --stage."
+SCOPE_DIRECT_MESSAGE = "--scope no se usa en el camino directo: no tiene etapas."
+SCOPE_REPEATED_MESSAGE = "El revisor '{reviewer}' aparece más de una vez en --scope."
+STAGE_OUT_OF_SCOPE_MESSAGE = "La etapa {stage} queda fuera de su alcance ({allowed}) para el revisor '{reviewer}'."
 MISSING_VERDICT_FILE_MESSAGE = (
     "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
 )
@@ -203,6 +209,9 @@ GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
 COMMAND_NEXT_K = "next-k"
 COMMAND_OVERLAP_CHECK = "overlap-check"
 COMMAND_DIFF_CHECK = "diff-check"
+SCOPE_SEPARATOR = "="
+SCOPE_STAGE_SEPARATOR = ","
+SCOPE_STAGE_PATTERN = re.compile(r"[0-9]+")
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
 GIT_TIMEOUT_SECONDS = 30
 GIT_FIELD_SEPARATOR = "\x1f"
@@ -728,6 +737,41 @@ def verdicts_dir(root: str, job_id: str) -> str:
     return os.path.join(root, HARNESS_DIR_NAME, JOBS_DIR_NAME, job_id, VERDICTS_DIR_NAME)
 
 
+def parse_scopes(specs: List[str], reviewers: List[str], stages: Optional[List[int]]) -> Dict[str, List[int]]:
+    """Turn the ``--scope REVIEWER=N[,M…]`` options into ``{reviewer: [stages]}``.
+
+    Args:
+        specs: Raw ``--scope`` values.
+        reviewers: Reviewers of the round (``--reviewer``).
+        stages: Stages of the round, or ``None`` on the direct path.
+
+    Returns:
+        The stages each reviewer must give a verdict on, sorted and without repeats.
+
+    Raises:
+        BoardError: On a malformed scope, a repeated or unknown reviewer, a stage outside
+            the round, or any scope on the direct path.
+    """
+    if specs and stages is None:
+        raise BoardError(SCOPE_DIRECT_MESSAGE)
+    scopes: Dict[str, List[int]] = {}
+    for spec in specs:
+        reviewer, separator, numbers = spec.partition(SCOPE_SEPARATOR)
+        numbered = numbers.split(SCOPE_STAGE_SEPARATOR)
+        if not (separator and reviewer and all(SCOPE_STAGE_PATTERN.fullmatch(number) for number in numbered)):
+            raise BoardError(INVALID_SCOPE_MESSAGE.format(value=spec))
+        if reviewer not in reviewers:
+            raise BoardError(SCOPE_REVIEWER_MISSING_MESSAGE.format(reviewer=reviewer))
+        if reviewer in scopes:
+            raise BoardError(SCOPE_REPEATED_MESSAGE.format(reviewer=reviewer))
+        scope = sorted({int(number) for number in numbered})
+        for stage in scope:
+            if stage not in stages:
+                raise BoardError(SCOPE_STAGE_MISSING_MESSAGE.format(reviewer=reviewer, stage=stage))
+        scopes[reviewer] = scope
+    return scopes
+
+
 def review_start(root: str, args: argparse.Namespace) -> None:
     """Start a review round, replacing the previous one.
 
@@ -736,9 +780,11 @@ def review_start(root: str, args: argparse.Namespace) -> None:
         args: Parsed options of ``review-start``.
 
     Raises:
-        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
+        BoardError: On an unknown job, an invalid reviewer name or scope, or an unreadable board.
     """
     reviewers = [check_reviewer_name(name) for name in args.reviewer]
+    round_stages = args.stage if args.batch is not None else None
+    scopes = parse_scopes(args.scope, reviewers, round_stages)
     board = load_board(root)
     job = find_job(board, args.id, root)
     job["base_sha"] = args.base_sha
@@ -746,10 +792,12 @@ def review_start(root: str, args: argparse.Namespace) -> None:
     job["review"] = {
         "batch": args.batch,
         "iteration": args.iteration,
-        "stages": args.stage if args.batch is not None else None,
+        "stages": round_stages,
         "expected_reviewers": reviewers,
         "verdicts": [],
     }
+    if scopes:
+        job["review"]["scopes"] = scopes
     touch_job(job)
     save_board(root, board)
     record_trace_event(
@@ -1175,6 +1223,13 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
     allowed_stages = review["stages"] if review["stages"] is not None else [None]
     if args.stage not in allowed_stages:
         raise BoardError(STAGE_NOT_IN_REVIEW_MESSAGE.format(stage=args.stage))
+    scope = review.get("scopes", {}).get(args.reviewer)
+    if scope is not None and args.stage not in scope:
+        raise BoardError(
+            STAGE_OUT_OF_SCOPE_MESSAGE.format(
+                stage=args.stage, allowed=", ".join(str(number) for number in scope), reviewer=args.reviewer
+            )
+        )
     verdict = {
         "reviewer": args.reviewer,
         "stage": args.stage,
@@ -1401,6 +1456,7 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--reviewer", required=True, action="append")
     review.add_argument("--batch", type=int, default=None)
     review.add_argument("--stage", type=int, action="append", default=[])
+    review.add_argument("--scope", action="append", default=[], help='"revisor=N[,M…]"')
 
     path = subparsers.add_parser(COMMAND_VERDICT_PATH, help="Imprime la ruta del archivo de un veredicto.")
     path.add_argument("--id", required=True)
