@@ -229,7 +229,7 @@ def test_direct_option_writes_direct_lines_and_total(root, conn, tmp_path):
         assert (line["reporte"], line["tanda"], line["etapas"], line["etapa"]) == (None,) * 4
     assert pick(lines, "implementer")["iteracion"] == 1
     total = pick(lines, "directo_total")
-    assert (total["segundos"], total["tokens"], total["resultado"]) == (170, 1100, APPROVED)
+    assert (total["segundos"], total["tokens"], total["resultado"]) == (180, 1100, APPROVED)
 
 
 def test_rerun_replaces_own_lines_and_keeps_foreign_and_old_ones(root, conn, tmp_path):
@@ -371,3 +371,147 @@ def test_unwritable_telemetry_dir_exits_with_two(root, conn, tmp_path, capsys):
 
     assert code == FAILURE
     assert "eventos.jsonl" in capsys.readouterr().err
+
+
+MANUAL = "REVISIÓN MANUAL"
+PERMISSIONS = 0o640
+GARBAGE_DB = b"this is not a sqlite database" * 20
+
+
+def export_report(root, tmp_path, *args):
+    return telemetry_export.main([
+        "--root", str(root), "--id", JOB, "--project", PROJECT,
+        "--telemetry-dir", str(tmp_path / "telemetry"), *args,
+    ])
+
+
+def test_report_uses_the_latest_plan_of_the_job(root, conn, tmp_path):
+    seed_single_stage(conn)
+    planes = root / ".harness" / "planes"
+    planes.mkdir()
+    for name in ("web-20261201.md", "web-20261203.md", "web-extra-20261210.md"):
+        (planes / name).write_text("plan")
+
+    export_report(root, tmp_path, "--batch", "1")
+
+    assert {line["reporte"] for line in read_lines(tmp_path)} == {"20261203_web"}
+
+
+def test_report_ignores_plans_of_a_job_whose_id_starts_the_same(root, conn, tmp_path):
+    seed_single_stage(conn)
+    planes = root / ".harness" / "planes"
+    planes.mkdir()
+    (planes / "web-extra-20261210.md").write_text("plan")
+
+    export_report(root, tmp_path, "--batch", "1")
+
+    assert {line["reporte"] for line in read_lines(tmp_path)} == {None}
+
+
+def seed_same_stage_in_two_batches(conn):
+    """Stage 1 reviewed in batch 1 (rejected) and again in batch 2 (approved), same round number."""
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1]})
+    add_agent(conn, "a-rev", "harness:reviewer", 101, 150, tokens=REVIEWER_TOKENS)
+    add_verdict(conn, 150, JOB, 1, REJECTED, batch=1)
+    seed_stage_set(conn, 200, [1], batch=2)
+    add_agent(conn, "a-impl2", "harness:implementer", 210, 260, tokens=IMPL_TOKENS)
+    add_event(conn, "review_start", 260, batch=2, iteration=1, detail={"stages": [1]})
+    add_verdict(conn, 300, JOB, 1, APPROVED, batch=2)
+
+
+def test_rejections_are_counted_per_batch_from_its_own_verdicts(root, conn, tmp_path, capsys):
+    seed_same_stage_in_two_batches(conn)
+
+    run_export(root, tmp_path, "--batch", "1")
+    out = capsys.readouterr().out
+
+    assert "- **Etapas:** E1: RECHAZADA, 1 rechazos" in out
+    assert "- **Rechazos:** 1 en total." in out
+
+
+def test_batch_stages_and_rounds_include_reviews_and_verdicts(root, conn, tmp_path):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100, tokens=IMPL_TOKENS)
+    add_event(conn, "review_start", 100, batch=1, iteration=1, detail={"stages": [1, 2]})
+    add_event(conn, "review_start", 150, batch=1, iteration=2, detail={"stages": [1, 2]})
+    add_verdict(conn, 170, JOB, 3, APPROVED)
+
+    run_export(root, tmp_path, "--batch", "1")
+    total = pick(read_lines(tmp_path), "tanda_total")
+
+    assert total["etapas"] == [1, 2, 3]
+    assert total["iteracion"] == 2
+
+
+def stage_total_result(root, tmp_path):
+    run_export(root, tmp_path, "--batch", "1")
+    return pick(read_lines(tmp_path), "etapa_total")["resultado"]
+
+
+def test_manual_review_without_a_human_approval_stays_manual(root, conn, tmp_path):
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100)
+    add_verdict(conn, 170, JOB, 1, MANUAL)
+
+    assert stage_total_result(root, tmp_path) == MANUAL
+
+
+def test_manual_review_becomes_approved_with_a_human_approval(root, conn, tmp_path):
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100)
+    add_verdict(conn, 170, JOB, 1, MANUAL)
+    add_event(conn, "resume", 175, actor=HUMAN_ACTOR, detail={"stages": [1], "decision": "approve"})
+
+    assert stage_total_result(root, tmp_path) == APPROVED
+
+
+def test_agent_with_more_stops_than_starts_has_no_seconds(root, conn, tmp_path):
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 250, tokens=IMPL_TOKENS)
+    add_event(conn, "subagent_start", 10, agent_id="a-impl")
+    add_event(conn, "subagent_stop", 100, agent_id="a-impl")
+    add_event(conn, "subagent_stop", 250, agent_id="a-impl")
+
+    run_export(root, tmp_path, "--batch", "1")
+
+    assert pick(read_lines(tmp_path), "implementer")["segundos"] is None
+
+
+def test_rewrite_keeps_the_file_mode_and_blank_lines(root, conn, tmp_path):
+    seed_single_stage(conn)
+    folder = tmp_path / "telemetry" / PROJECT
+    folder.mkdir(parents=True)
+    path = folder / "eventos.jsonl"
+    path.write_text("\n" + FOREIGN_LINE + "\n")
+    path.chmod(PERMISSIONS)
+
+    run_export(root, tmp_path, "--batch", "1")
+
+    assert path.stat().st_mode & 0o777 == PERMISSIONS
+    assert path.read_text().splitlines()[:2] == ["", FOREIGN_LINE]
+
+
+def test_unreadable_database_exits_with_two(root, tmp_path, capsys):
+    (root / ".harness" / "traces.db").write_bytes(GARBAGE_DB)
+
+    code = run_export(root, tmp_path, "--batch", "1")
+
+    assert code == FAILURE
+    assert "traces.db" in capsys.readouterr().err
+    assert not (tmp_path / "telemetry").exists()
+
+
+def test_total_bullet_without_data_does_not_repeat_not_measured(root, conn, tmp_path, capsys):
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, None)
+
+    run_export(root, tmp_path, "--batch", "1")
+
+    assert (
+        "- **Total de la tanda:** no medido · tokens no medidos de sub-agentes (sin espera de usuario)."
+        in capsys.readouterr().out
+    )
