@@ -550,3 +550,129 @@ def test_staged_job_phase_does_not_depend_on_the_open_round(tmp_path):
     start_round(tmp_path)
 
     assert get_job(tmp_path)["phase"] == "implementing"
+
+
+def start_scoped_round(root, *scopes, reviewers=(REVIEWER, TEST_REVIEWER), staged=True):
+    """Open a round with ``--scope`` options; ``staged=False`` opens a direct-path round."""
+    reviewer_options = [option for name in reviewers for option in ("--reviewer", name)]
+    scope_options = [option for spec in scopes for option in ("--scope", spec)]
+    stage_options = ["--batch", "1", "--stage", "1", "--stage", "2"] if staged else []
+    return run(
+        root, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
+        *reviewer_options, *scope_options, *stage_options,
+    )
+
+
+def test_review_start_scope_is_stored_per_reviewer(tmp_path):
+    start_staged_job(tmp_path)
+
+    exit_code = start_scoped_round(tmp_path, "test-reviewer=2")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(tmp_path)["review"]["scopes"] == {"test-reviewer": [2]}
+
+
+def test_review_start_scope_accepts_several_stages_and_several_reviewers(tmp_path):
+    start_staged_job(tmp_path)
+
+    exit_code = start_scoped_round(tmp_path, "test-reviewer=2,1", "reviewer=1")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(tmp_path)["review"]["scopes"] == {"test-reviewer": [1, 2], "reviewer": [1]}
+
+
+def test_review_start_without_scope_has_no_scopes_key(tmp_path):
+    start_staged_job(tmp_path)
+
+    exit_code = start_scoped_round(tmp_path)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert "scopes" not in get_job(tmp_path)["review"]
+    assert load(tmp_path)["schema_version"] == 1
+
+
+def test_review_start_replaces_scopes_of_the_previous_round(tmp_path):
+    start_staged_job(tmp_path)
+    first = start_scoped_round(tmp_path, "test-reviewer=2")
+
+    second = start_scoped_round(tmp_path)
+
+    assert (first, second) == (SUCCESS_EXIT_CODE, SUCCESS_EXIT_CODE)
+    assert "scopes" not in get_job(tmp_path)["review"]
+
+
+def test_verdict_without_scope_accepts_any_stage_of_the_round(tmp_path):
+    start_staged_job(tmp_path)
+    start_scoped_round(tmp_path)
+
+    exit_code = record_verdict(tmp_path, reviewer=TEST_REVIEWER, stage="1")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+
+
+def test_verdict_inside_the_scope_is_accepted_and_other_reviewers_are_free(tmp_path):
+    start_staged_job(tmp_path)
+    start_scoped_round(tmp_path, "test-reviewer=2")
+
+    scoped = record_verdict(tmp_path, reviewer=TEST_REVIEWER, stage="2")
+    unscoped = record_verdict(tmp_path, reviewer=REVIEWER, stage="1")
+
+    assert (scoped, unscoped) == (SUCCESS_EXIT_CODE, SUCCESS_EXIT_CODE)
+    assert len(get_job(tmp_path)["review"]["verdicts"]) == 2
+
+
+def test_verdict_outside_the_reviewer_scope_is_rejected(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    start_scoped_round(tmp_path, "test-reviewer=2")
+    before = board_path(tmp_path).read_bytes()
+    capsys.readouterr()
+
+    exit_code = record_verdict(tmp_path, reviewer=TEST_REVIEWER, stage="1")
+
+    assert_rejected(tmp_path, capsys, before, "fuera de su alcance", exit_code)
+
+
+def test_scope_for_a_reviewer_missing_from_the_round_is_rejected(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = start_scoped_round(tmp_path, "ghost=1")
+
+    assert_rejected(tmp_path, capsys, before, "no está en --reviewer", exit_code)
+
+
+def test_scope_with_a_stage_outside_the_round_is_rejected(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = start_scoped_round(tmp_path, "test-reviewer=3")
+
+    assert_rejected(tmp_path, capsys, before, "no forma parte de --stage", exit_code)
+
+
+@pytest.mark.parametrize("spec", ["test-reviewer=", "test-reviewer=x", "test-reviewer=1,x", "test-reviewer", "=1"])
+def test_malformed_scope_is_rejected(tmp_path, capsys, spec):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = start_scoped_round(tmp_path, spec)
+
+    assert_rejected(tmp_path, capsys, before, "no es válido", exit_code)
+
+
+def test_scope_on_the_direct_path_is_rejected(tmp_path, capsys):
+    start_staged_job(tmp_path, path="directo")
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = start_scoped_round(tmp_path, "test-reviewer=1", staged=False)
+
+    assert_rejected(tmp_path, capsys, before, "camino directo", exit_code)
+
+
+def test_the_same_reviewer_in_two_scopes_is_rejected(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = start_scoped_round(tmp_path, "test-reviewer=1", "test-reviewer=2")
+
+    assert_rejected(tmp_path, capsys, before, "más de una vez", exit_code)
