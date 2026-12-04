@@ -206,3 +206,90 @@ def test_server_whitelist_serves_the_real_traces_js(tmp_path):
     served = trace_server.resolve_static("/traces.js", str(tmp_path), str(BOARD_DIR))
 
     assert served == str(TRACES_PATH.resolve())
+
+
+PAGE_HELPERS = ("fill", "el", "label")
+DECLARATION_KEYWORDS = re.compile(r"\b(?:const|let|var|function|class)\b")
+IIFE_OPENING = "(() => {\n\"use strict\";"
+IIFE_CLOSING = re.compile(r"\n\}\)\(\);\s*$")
+
+
+def test_is_one_iife_that_declares_nothing_global():
+    text = read_traces()
+    before_iife = text.partition(IIFE_OPENING)[0]
+
+    assert text != ""
+    assert IIFE_OPENING in text
+    assert IIFE_CLOSING.search(text) is not None
+    assert DECLARATION_KEYWORDS.search(re.sub(r"/\*.*?\*/", "", before_iife, flags=re.DOTALL)) is None
+
+
+def test_reuses_the_page_helpers_instead_of_redefining_them():
+    text = read_traces()
+    page = read_source(DASHBOARD_PATH)
+
+    redefined = [name for name in PAGE_HELPERS if re.search(rf"function {name}\(", text)]
+    missing_in_page = [name for name in PAGE_HELPERS if not re.search(rf"function {name}\(", page)]
+
+    assert text != ""
+    assert redefined == []
+    assert missing_in_page == []
+
+
+def test_refresh_job_asks_for_events_after_the_stored_cursor():
+    body = function_body(read_traces(), "refreshJob")
+
+    assert body != ""
+    assert re.search(r"SUFFIX_EVENTS \+ state\.eventsCursor", body) is not None
+
+
+def test_place_lane_clips_the_orchestrator_with_max_and_min():
+    text = read_traces()
+
+    assert "clipOrchestratorLane(" in function_body(text, "placeLane")
+    clip = function_body(text, "clipOrchestratorLane")
+    assert "Math.max(" in clip and "Math.min(" in clip
+
+
+def test_refresh_jobs_shows_the_notice_for_a_missing_database():
+    assert "showTracesNotice(" in function_body(read_traces(), "refreshJobs")
+
+
+def test_refresh_tools_uses_its_cursor_and_merges_pages_by_id():
+    body = function_body(read_traces(), "refreshTools")
+
+    assert body != ""
+    assert re.search(r"SUFFIX_TOOLS \+ cursor", body) is not None
+    assert "state.toolsCursor" in body
+    assert "mergeCalls(" in body
+    assert "payload.tools : " not in body
+
+
+def test_internal_prompts_are_not_shown_as_a_person_message():
+    text = read_traces()
+    body = function_body(text, "eventKindText")
+
+    assert body != ""
+    assert ".internal" in body
+    assert re.search(r'const TEXT_KIND_INTERNAL_PROMPT = "[^"]+";', text) is not None
+    assert "TEXT_KIND_INTERNAL_PROMPT" in body
+    assert "eventKindText(" in function_body(text, "renderEvents")
+
+
+def test_bar_and_tooltip_show_the_duration_of_the_drawn_span():
+    text = read_traces()
+    bar = function_body(text, "buildBar")
+    tooltip = function_body(text, "laneTooltip")
+
+    assert function_body(text, "laneSeconds") != ""
+    assert "laneSeconds(item)" in bar
+    assert "duration_seconds" not in bar
+    assert "duration_seconds" not in tooltip
+
+
+def test_has_no_unnamed_number_constant_or_reviewer_literal_in_actor_text():
+    text = read_traces()
+
+    assert text != ""
+    assert re.search(r"\bTEN\b", text) is None
+    assert '"reviewer"' not in function_body(text, "actorText")
