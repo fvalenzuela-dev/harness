@@ -231,6 +231,7 @@ REASON_THIRD_REJECTION_MESSAGE = "Sería el rechazo número {count} desde la úl
 PAUSE_DETAIL_STAGE_TEMPLATE = "etapa {stage}: {reason}"
 PAUSE_DETAIL_DIRECT_TEMPLATE = "ronda directa: {reason}"
 PAUSE_DETAIL_SEPARATOR = "; "
+PAUSE_REASON_SEPARATOR = ", "
 SCOPE_SEPARATOR = "="
 SCOPE_STAGE_SEPARATOR = ","
 SCOPE_STAGE_PATTERN = re.compile(r"[0-9]+")
@@ -938,13 +939,14 @@ def stage_reviewers(review: Dict[str, Any], stage: Optional[int]) -> List[str]:
 
 def evaluate_stage(
     review: Dict[str, Any], stage: Optional[int], job_stage: Optional[Dict[str, Any]]
-) -> Tuple[Dict[str, Any], Optional[str]]:
+) -> Tuple[Dict[str, Any], List[str]]:
     """Decide one stage from the verdicts of the reviewers that had to answer it.
 
-    Pause beats return and return beats approval (see "Contrato de veredicto" in
-    ``AGENTS.md``): a manual review, a confidence below the minimum or an omission
-    pauses; a rejection that would be the third since ``rejection_base`` pauses;
-    any other rejection returns; otherwise the stage is approved.
+    A rejection wins (decision of a person): a stage with any rejection returns and
+    never pauses for the doubts of another reviewer, which stay in ``reasons`` as context
+    for the correction; the only exception is a rejection that would be the third since
+    ``rejection_base``, which pauses. Without rejections, a manual review, a confidence
+    below the minimum or an omission pauses; otherwise the stage is approved.
 
     Args:
         review: The current round of the job.
@@ -952,7 +954,7 @@ def evaluate_stage(
         job_stage: The stage entry of the job, or ``None`` when there is none.
 
     Returns:
-        The stage entry of the output and its pause reason (``None`` unless it pauses).
+        The stage entry of the output and its pause reasons in precedence order (empty unless it pauses).
     """
     answers = {
         verdict["reviewer"]: verdict for verdict in review["verdicts"] if verdict["stage"] == stage
@@ -986,21 +988,19 @@ def evaluate_stage(
     third = rejected and rejections_so_far + 1 >= MAX_REJECTIONS
     if third:
         reasons.append(REASON_THIRD_REJECTION_MESSAGE.format(count=rejections_so_far + 1))
-    pause_reason = None
-    if manual:
-        pause_reason = PAUSE_MANUAL_REVIEW
-    elif low:
-        pause_reason = PAUSE_LOW_CONFIDENCE
-    elif third:
-        pause_reason = PAUSE_THREE_REJECTIONS
-    if pause_reason is not None:
+    if rejected:
+        pause_reasons = [PAUSE_THREE_REJECTIONS] if third else []
+    else:
+        doubts = ((PAUSE_MANUAL_REVIEW, manual), (PAUSE_LOW_CONFIDENCE, low))
+        pause_reasons = [reason for reason, found in doubts if found]
+    if pause_reasons:
         decision = STAGE_PAUSE
     elif rejected:
         decision = STAGE_RETURN
     else:
         decision = STAGE_APPROVE
     entry = {"stage": stage, "decision": decision, "reasons": reasons, "rejections_so_far": rejections_so_far}
-    return entry, pause_reason
+    return entry, pause_reasons
 
 
 def combine_round(job: Job) -> Dict[str, Any]:
@@ -1025,25 +1025,25 @@ def combine_round(job: Job) -> Dict[str, Any]:
     entries = []
     pauses = []
     for number in stage_numbers:
-        entry, pause_reason = evaluate_stage(review, number, job_stages.get(number))
+        entry, pause_reasons = evaluate_stage(review, number, job_stages.get(number))
         entries.append(entry)
-        if pause_reason is not None:
-            pauses.append((number, pause_reason, entry["reasons"]))
+        if pause_reasons:
+            pauses.append((number, pause_reasons))
     numbered = [entry for entry in entries if entry["stage"] is not None]
     returned = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_RETURN]
     approved = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_APPROVE]
     pause = None
     if pauses:
-        found = {reason for _, reason, _ in pauses}
+        found = {reason for _, reasons in pauses for reason in reasons}
         details = [
             (PAUSE_DETAIL_DIRECT_TEMPLATE if number is None else PAUSE_DETAIL_STAGE_TEMPLATE).format(
-                stage=number, reason=reason
+                stage=number, reason=PAUSE_REASON_SEPARATOR.join(reasons)
             )
-            for number, reason, _ in pauses
+            for number, reasons in pauses
         ]
         pause = {
             "reason": next(reason for reason in PAUSE_PRECEDENCE if reason in found),
-            "stages": [number for number, _, _ in pauses if number is not None],
+            "stages": [number for number, _ in pauses if number is not None],
             "detail": PAUSE_DETAIL_SEPARATOR.join(details),
         }
     if pause is not None:
