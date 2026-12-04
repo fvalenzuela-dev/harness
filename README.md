@@ -34,7 +34,7 @@ Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harne
 
 Los planes viven en `.harness/planes/<id>-<yyyymmdd>.md`: son locales, no se commitean ni viajan con la rama (para seguir en otra máquina hay que copiar `.harness/`), y las tandas se aprueban sin commit de aprobación.
 
-Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<id>.md` (con `<id>` = la rama sin `feature/` ni `fix/`; fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada tanda, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. El camino directo (cambios chicos sin plan) solo agrega líneas a `eventos.jsonl`, sin reporte, y cada línea indica su `camino`. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
+Los tiempos y los tokens se capturan solos con hooks y el orquestador los exporta al aprobar cada tanda (si faltan datos, los completa a mano, marcando la línea con `fuente`). Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<id>.md` (con `<id>` = la rama sin `feature/` ni `fix/`; fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada tanda, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. El camino directo (cambios chicos sin plan) solo agrega líneas a `eventos.jsonl`, sin reporte, y cada línea indica su `camino`. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
 
 Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
 
@@ -53,7 +53,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) y dashboard.html (tablero)
+├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) dashboard.html (tablero), traces.js y stats.js (pestañas "Trazas" y "Estadísticas"), trace_server.py (servidor local del tablero) y los `traces_*.py` (base de trazas, consultas y estadísticas)
 ├── docs/                  # architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
@@ -113,10 +113,17 @@ Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y lo
 /harness:tablero
 ```
 
-- Copia el tablero a `.harness/index.html`, levanta un servidor en segundo plano y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`).
-- Solo sirve la carpeta `.harness/` y solo en `127.0.0.1`: el código y los archivos con secretos del proyecto no se exponen.
-- Se actualiza solo cada 3 segundos y no requiere internet.
+- Levanta en segundo plano un servidor propio del plugin (`board/trace_server.py`) y muestra la URL (por defecto `http://127.0.0.1:8765/`; si el puerto está ocupado, propone otro con `--port`). Además del estado de los trabajos, el servidor responde con las trazas y las estadísticas guardadas en `.harness/traces.db` (la base se abre solo en lectura).
+- Solo escucha en `127.0.0.1`, rechaza cualquier `Host` ajeno y sirve únicamente una lista blanca de archivos (la página del tablero, `/traces.js`, `/stats.js`, `board.json` y los veredictos y notas de cada trabajo): nunca la base de trazas, los planes ni el código y los archivos con secretos del proyecto.
+- Un `.harness/index.html` que dejó el tablero anterior ya no se usa (el servidor nunca lo sirve) y se puede borrar.
+- Tiene tres pestañas: "Tablero" (los trabajos por fase), "Trazas" y "Estadísticas". En "Trazas" se elige un trabajo de la lista y se ve su **cascada**: un carril por agente agrupado por tanda e iteración, con la duración de cada barra, los revisores en paralelo, las esperas de una persona en otro color y los tokens al pasar el cursor. Al pulsar una barra se ven las herramientas de ese agente (nombre, estado, duración, entrada y resultado ya redactados). El carril del orquestador se acota al tramo de eventos del trabajo y sus tokens y duración se marcan "de la sesión (compartido)", porque la sesión pudo atender otros trabajos.
+- "Estadísticas" muestra, a la izquierda, las cifras acumuladas entre trabajos (cantidad de trabajos, tokens promedio por trabajo, rechazos promedio por etapa, % de espera de una persona, aprobaciones y duración mediana y p95 por tipo de agente) y, a la derecha, las de un trabajo que se elige en una lista: tiempo total, tiempo del harness, espera de una persona, tokens y tiempo por tipo de agente, rechazos por etapa, rondas por tanda y herramientas más usadas, con barras y tablas. Un valor que no se pudo medir se ve como "Sin datos", nunca como 0; entre trabajos cada agente se cuenta una sola vez y el orquestador se marca "de la sesión (compartido)". Se actualiza al abrir la pestaña y con el botón "Actualizar".
+- "Tablero" y "Trazas" se actualizan solos cada 3 segundos ("Trazas" pide solo lo nuevo); "Estadísticas" se actualiza al abrirla o con su botón. No requiere internet.
 - Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
+
+#### Trazas capturadas por hooks
+
+En un proyecto que ya tiene la carpeta `.harness/`, el harness guarda solo, mediante hooks, la historia de cada sesión (agentes, herramientas con sus duraciones, tokens y mensajes) en `.harness/traces.db`, una base local que no se commitea. No bloquea ni imprime nada, y no guarda el contenido de los archivos que se leen o escriben; los secretos se enmascaran. Para apagarla, defina `HARNESS_TRACES=off`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TRACES": "off"}}`. Ver [AGENTS.md → Hooks informativos](./AGENTS.md#hooks-informativos).
 
 ### Cola de trabajo (opcional)
 

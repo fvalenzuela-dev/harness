@@ -14,6 +14,10 @@
   --warn-bg: #fdecc8; --warn-fg: #6b4700;
   --idle-bg: #e8ebef; --idle-fg: #4a5560;
   --wait-bg: #fff4d6; --wait-border: #d98e00;
+  --trace-orchestrator: #6b7a8c; --trace-implementer: #0b5cad; --trace-reviewer: #2e8b57;
+  --trace-test-reviewer: #1a8a8a; --trace-planner: #8a5cc2; --trace-architect-howard: #b4529a;
+  --trace-other: #8d8d8d; --trace-wait-formal: #d98e00; --trace-wait-informal: #e8c26a;
+  --trace-axis: #8a94a0;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -24,6 +28,10 @@
     --warn-bg: #4a3a12; --warn-fg: #ffd98a;
     --idle-bg: #2a323c; --idle-fg: #aab4bf;
     --wait-bg: #3d3010; --wait-border: #f0b429;
+    --trace-orchestrator: #93a1b3; --trace-implementer: #6cb2ff; --trace-reviewer: #6fcf97;
+    --trace-test-reviewer: #5fd0d0; --trace-planner: #c4a0f0; --trace-architect-howard: #f08fd0;
+    --trace-other: #a8a8a8; --trace-wait-formal: #f0b429; --trace-wait-informal: #a8842e;
+    --trace-axis: #6f7b88;
   }
 }
 * { box-sizing: border-box; }
@@ -31,7 +39,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 sys
 header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
 h1 { margin: 0; font-size: 1.15rem; }
 #status { color: var(--muted); font-size: 0.85rem; }
-#notice { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--warn-fg); border-radius: 8px; background: var(--warn-bg); color: var(--warn-fg); }
+#notice, #traces-notice, #stats-notice { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--warn-fg); border-radius: 8px; background: var(--warn-bg); color: var(--warn-fg); }
 #columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; padding: 16px; align-items: start; }
 .column { min-width: 0; background: var(--idle-bg); border-radius: 10px; padding: 10px; }
 .column h2 { margin: 0 0 8px; font-size: 0.9rem; display: flex; justify-content: space-between; }
@@ -55,6 +63,49 @@ h1 { margin: 0; font-size: 1.15rem; }
 #detail h2 { margin: 0 0 8px; font-size: 1rem; }
 #detail h3 { margin: 14px 0 4px; font-size: 0.9rem; overflow-wrap: anywhere; }
 pre { margin: 0; padding: 10px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; }
+[role="tablist"] { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--border); background: var(--surface); }
+[role="tab"] { padding: 8px 14px; font: inherit; color: var(--muted); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; cursor: pointer; }
+[role="tab"][aria-selected="true"] { color: var(--text); background: var(--bg); border-color: var(--border); font-weight: 600; }
+#traces-status { display: block; margin: 8px 16px 0; color: var(--muted); font-size: 0.85rem; }
+#traces-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 12px; padding: 16px; align-items: start; }
+#traces-jobs, #traces-main { min-width: 0; }
+#traces-main { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+#traces-summary h2, #traces-tools h3, #traces-events h3 { margin: 0 0 6px; font-size: 1rem; }
+#traces-tools, #traces-events { margin-top: 14px; }
+#stats-toolbar { display: flex; align-items: center; gap: 12px; margin: 8px 16px 0; color: var(--muted); font-size: 0.85rem; }
+#stats-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; align-items: start; }
+#stats-overall, #stats-main { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+#stats-overall h2, #stats-jobs h2 { margin: 0 0 6px; font-size: 1rem; }
+#stats-jobs label { margin-right: 8px; }
+.stats-block h3 { margin: 14px 0 6px; font-size: 0.95rem; }
+.stats-note { margin: 0 0 8px; color: var(--muted); font-size: 0.85rem; }
+.stats-table { border-collapse: collapse; margin: 6px 0; font-size: 0.85rem; }
+.stats-table th, .stats-table td { padding: 3px 10px 3px 0; text-align: left; font-weight: normal; border-bottom: 1px solid var(--border); }
+.stats-table tr:first-child > th { font-weight: 600; }
+.stats-bar { fill: var(--trace-implementer); }
+.event-list { margin: 0; padding-left: 18px; font-size: 0.85rem; }
+.cascade { display: block; width: 100%; height: auto; }
+.cascade text { fill: var(--text); font-size: 12px; }
+.cascade .group-title { font-weight: 600; fill: var(--muted); }
+.cascade .axis line { stroke: var(--trace-axis); }
+.cascade .axis text { fill: var(--muted); font-size: 11px; }
+.cascade .lane-clickable { cursor: pointer; }
+.cascade .lane-clickable:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bar-orchestrator { fill: var(--trace-orchestrator); }
+.bar-implementer { fill: var(--trace-implementer); }
+.bar-reviewer { fill: var(--trace-reviewer); }
+.bar-test-reviewer { fill: var(--trace-test-reviewer); }
+.bar-planner { fill: var(--trace-planner); }
+.bar-architect-howard { fill: var(--trace-architect-howard); }
+.bar-other { fill: var(--trace-other); }
+.bar-wait-formal { fill: var(--trace-wait-formal); }
+.bar-wait-informal { fill: var(--trace-wait-informal); }
+.tool-call { margin: 0 0 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.tool-call summary { cursor: pointer; overflow-wrap: anywhere; }
+.tool-call h4 { margin: 8px 0 2px; font-size: 0.8rem; color: var(--muted); }
+.tool-error { border-color: var(--bad-fg); }
+@media (max-width: 900px) { #stats-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { #traces-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 1100px) {
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
   #detail { margin: 16px 16px 16px 0; position: sticky; top: 8px; }
@@ -74,11 +125,45 @@ pre { margin: 0; padding: 10px; max-height: 360px; overflow: auto; white-space: 
   <h1>Tablero del harness</h1>
   <span id="status" role="status">Conectando…</span>
 </header>
+<div role="tablist" aria-label="Vistas del tablero">
+  <button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true">Tablero</button>
+  <button type="button" role="tab" id="tab-traces" aria-controls="panel-traces" aria-selected="false" tabindex="-1">Trazas</button>
+  <button type="button" role="tab" id="tab-stats" aria-controls="panel-stats" aria-selected="false" tabindex="-1">Estadísticas</button>
+</div>
+<div role="tabpanel" id="panel-board" aria-labelledby="tab-board">
 <div id="notice" role="alert" hidden></div>
 <main>
   <section id="columns" aria-label="Trabajos por fase"></section>
   <aside id="detail" aria-live="polite" hidden></aside>
 </main>
+</div>
+<div role="tabpanel" id="panel-traces" aria-labelledby="tab-traces" hidden>
+  <div id="traces-notice" role="alert" hidden></div>
+  <span id="traces-status" role="status"></span>
+  <div id="traces-layout">
+    <section id="traces-jobs" aria-label="Trabajos con trazas"></section>
+    <section id="traces-main" aria-live="polite">
+      <div id="traces-summary"></div>
+      <div id="traces-cascade"></div>
+      <div id="traces-tools"></div>
+      <div id="traces-events"></div>
+    </section>
+  </div>
+</div>
+<div role="tabpanel" id="panel-stats" aria-labelledby="tab-stats" hidden>
+  <div id="stats-notice" role="alert" hidden></div>
+  <div id="stats-toolbar">
+    <button type="button" id="stats-refresh"></button>
+    <span id="stats-status" role="status"></span>
+  </div>
+  <div id="stats-layout">
+    <section id="stats-overall" aria-label="Estadísticas acumuladas entre trabajos"></section>
+    <section id="stats-main" aria-label="Estadísticas de un trabajo">
+      <div id="stats-jobs"></div>
+      <div id="stats-job" aria-live="polite"></div>
+    </section>
+  </div>
+</div>
 <script>
 "use strict";
 
@@ -492,5 +577,7 @@ async function poll() {
 
 poll();
 </script>
+<script src="traces.js"></script>
+<script src="stats.js"></script>
 </body>
 </html>
