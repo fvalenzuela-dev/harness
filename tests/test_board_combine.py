@@ -106,15 +106,111 @@ def test_manual_review_pauses_even_with_high_confidence():
     assert outcome["pause"]["reason"] == "manual_review"
 
 
-def test_low_confidence_rejection_pauses_instead_of_returning():
-    """Row: confidence < 0.7 pauses before any return, also for a RECHAZADA verdict."""
-    job = make_job(stages=(1,), verdicts=[verdict(1, result=REJECTED, confidence=0.5)])
+def test_rejection_with_low_confidence_of_another_reviewer_returns_without_pause():
+    """Row: a stage with any RECHAZADA returns and never enters the pause (person's decision)."""
+    job = make_job(
+        stages=(1,), reviewers=(REVIEWER, TEST_REVIEWER),
+        verdicts=[verdict(1, result=REJECTED), verdict(1, confidence=0.5, reviewer=TEST_REVIEWER)],
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "return"
+    assert outcome["pause"] is None
+    assert outcome["return"] == [1]
+    assert stage_entry(outcome, 1)["decision"] == "return"
+
+
+def test_rejection_with_manual_review_of_another_reviewer_returns_without_pause():
+    """Row: same as above when the other reviewer asked for REVISIÓN MANUAL."""
+    job = make_job(
+        stages=(1,), reviewers=(REVIEWER, TEST_REVIEWER),
+        verdicts=[verdict(1, result=REJECTED), verdict(1, result=MANUAL, reviewer=TEST_REVIEWER)],
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "return"
+    assert outcome["pause"] is None
+
+
+def test_returned_stage_keeps_the_other_reviewer_doubts_as_reasons():
+    """The doubts of the other reviewer travel in the ``reasons`` of the returned stage."""
+    job = make_job(
+        stages=(1,), reviewers=(REVIEWER, TEST_REVIEWER),
+        verdicts=[verdict(1, result=REJECTED), verdict(1, confidence=0.5, reviewer=TEST_REVIEWER)],
+    )
+
+    outcome = board.combine_round(job)
+
+    reasons = stage_entry(outcome, 1)["reasons"]
+    assert any(TEST_REVIEWER in reason and "0.5" in reason for reason in reasons)
+
+
+def test_rejected_stage_with_omission_returns_and_names_the_omission():
+    job = make_job(
+        stages=(1,), reviewers=(REVIEWER, TEST_REVIEWER), verdicts=[verdict(1, result=REJECTED)],
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "return"
+    assert any(OMITTED_FRAGMENT in reason for reason in stage_entry(outcome, 1)["reasons"])
+
+
+def test_mixed_stage_does_not_hide_another_stage_that_waits_for_a_decision():
+    """Row: pause only for the stage without RECHAZADA; the mixed one stays in ``return``."""
+    job = make_job(
+        reviewers=(REVIEWER, TEST_REVIEWER),
+        verdicts=[
+            verdict(1, result=REJECTED), verdict(1, confidence=0.5, reviewer=TEST_REVIEWER),
+            verdict(2, confidence=0.5), verdict(2, reviewer=TEST_REVIEWER),
+        ],
+    )
 
     outcome = board.combine_round(job)
 
     assert outcome["action"] == "pause"
-    assert outcome["pause"]["reason"] == "low_confidence"
+    assert outcome["pause"]["stages"] == [2]
+    assert outcome["return"] == [1]
+
+
+def test_third_rejection_still_pauses_when_another_reviewer_doubts():
+    """Row: 3 rejections stop the batch; the reason is three_rejections, not the doubt."""
+    job = make_job(
+        stages=(1,), reviewers=(REVIEWER, TEST_REVIEWER),
+        verdicts=[verdict(1, result=REJECTED), verdict(1, confidence=0.5, reviewer=TEST_REVIEWER)],
+        rejections={1: 2},
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "pause"
+    assert outcome["pause"]["reason"] == "three_rejections"
     assert outcome["return"] == []
+
+
+def test_pause_detail_lists_every_reason_of_a_stage():
+    job = make_job(
+        stages=(1,), reviewers=(REVIEWER, TEST_REVIEWER),
+        verdicts=[verdict(1, result=MANUAL), verdict(1, confidence=0.1, reviewer=TEST_REVIEWER)],
+    )
+
+    outcome = board.combine_round(job)
+
+    assert outcome["pause"]["detail"] == "etapa 1: manual_review, low_confidence"
+
+
+def test_direct_path_never_counts_rejections():
+    """Characterization: without stages there is no rejection counter, so a rejection only returns."""
+    job = make_job(stages=None, verdicts=[verdict(None, result=REJECTED)])
+    job["stages"] = [{"number": 1, "status": "reviewing", "rejections": 5, "rejection_base": 0}]
+
+    outcome = board.combine_round(job)
+
+    assert outcome["action"] == "return"
+    assert outcome["pause"] is None
+    assert outcome["stages"][0]["rejections_so_far"] == 0
 
 
 def test_reviewer_without_verdict_in_its_scope_counts_as_omission():
