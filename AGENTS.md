@@ -100,6 +100,7 @@ Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harne
 .harness/
 ├── board.json                       # estado de los trabajos
 ├── backlog.md                       # cola de trabajo
+├── traces.db                        # trazas SQLite (WAL): sesiones, agentes, herramientas y eventos
 ├── planes/                          # <id>-<yyyymmdd>.md: planes locales (ruta: plan-path)
 └── trabajos/<id>/
     ├── veredictos/                  # t<T>-i<k>-<revisor>.md (directo: directo-i<k>-<revisor>.md)
@@ -122,6 +123,7 @@ Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harne
   |---|---|
   | Estado actual de trabajos, etapas, ronda en curso y pausas | `.harness/board.json` |
   | Texto completo de cada veredicto, por tanda e iteración | `.harness/trabajos/<id>/veredictos/` |
+  | Historia de eventos, herramientas, tiempos y tokens | `.harness/traces.db` (esquema y escritor en [`board/traces_store.py`](./board/traces_store.py); local, nunca se sirve ni se commitea) |
   | Tiempos, tokens, rechazos históricos y fricciones | `eventos.jsonl` y el reporte `.md` (fuera del repo; no cambian) |
   | Estado aprobado y bitácora | El plan en `.harness/planes/` (manda sobre `board.json`) |
 
