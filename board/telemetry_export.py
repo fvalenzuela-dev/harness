@@ -2,7 +2,7 @@
 
 Run it as ``python3 -I telemetry_export.py --root <project> --id <job> (--batch N | --planner |
 --direct) [--telemetry-dir DIR]``. It reads the database read-only, reusing the cascade and the
-batch/iteration attribution of ``traces_query`` and the rejection counts of ``traces_stats``, and
+batch/iteration attribution of ``traces_query`` and
 writes one JSON line per measurement with the schema of the ``self-evaluation`` skill (section 5)
 plus ``fuente`` and the split token fields. ``tokens`` keeps meaning the context size
 (``context_tokens``, comparable with the history); the consumed tokens go in ``tokens_entrada``,
@@ -15,9 +15,11 @@ stdout for the report.
 """
 
 import argparse
-import glob
 import json
 import os
+import re
+import sqlite3
+import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -30,13 +32,11 @@ if BOARD_DIR not in sys.path:
 import board  # noqa: E402
 import trace_server  # noqa: E402
 import traces_query  # noqa: E402
-import traces_stats  # noqa: E402
 import traces_store  # noqa: E402
 
 TELEMETRY_DIR_VARIABLE = "HARNESS_TELEMETRY_DIR"
 DEFAULT_TELEMETRY_DIR = os.path.join("~", ".harness", "telemetria")
 EVENTS_FILE_NAME = "eventos.jsonl"
-PLANS_FOLDER_NAME = "planes"
 SOURCE_HOOKS = "hooks"
 PATH_COMPLETE = "completo"
 PATH_DIRECT = "directo"
@@ -74,6 +74,8 @@ NO_WAIT = "ninguna"
 TABLE_HEADER = ("| Iteración | Agente | Tiempo | Tokens | Herramientas | Resultado |", "|---|---|---|---|---|---|")
 NO_DATABASE_MESSAGE = "No existe {path}: no hay trazas que exportar."
 NO_JOB_MESSAGE = "La base no tiene datos del trabajo {job}: no hay nada que exportar."
+KIND_JOB_START = board.TRACE_KIND_JOB_START
+KIND_RESUME = board.TRACE_KIND_RESUME
 WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}"
 MIN_TURNS_FROM_EVENTS = 2
 ROW_TEMPLATE = "| {} | {} | {} | {} | {} | {} |"
@@ -82,8 +84,13 @@ BATCH_TITLE = "## Tanda {} — etapas {}"
 PLANNING_TITLE = "## Planificación"
 DIRECT_TITLE = "## Camino directo"
 STAGE_BULLET = "E{}: {}, {} rechazos"
-TOTAL_BULLET = "- **Total de la tanda:** {} · {} tokens de sub-agentes (sin espera de usuario)."
-DIRECT_TOTAL_BULLET = "- **Total:** {} · {} tokens de sub-agentes."
+TOTAL_BULLET = "- **Total de la tanda:** {} · {} de sub-agentes (sin espera de usuario)."
+DIRECT_TOTAL_BULLET = "- **Total:** {} · {} de sub-agentes."
+SECONDS_TEMPLATE = "{} s"
+TOKENS_TEMPLATE = "{} tokens"
+TOKENS_NOT_MEASURED = "tokens no medidos"
+REPORT_TEMPLATE = "{date}_{job_id}"
+READ_ERROR_MESSAGE = "No se pudo leer {path}: {detail}"
 STAGES_BULLET = "- **Etapas:** "
 WAIT_BULLET = "- **Espera de usuario:** "
 REJECTIONS_BULLET = "- **Rechazos:** {} en total."
@@ -169,13 +176,15 @@ def agent_turns(lane: Row, events: Sequence[Row]) -> List[Tuple[Optional[str], O
     """Return the ``(start, end)`` of each turn of an agent (a resumed agent has several).
 
     Turns come from the ``subagent_start`` / ``subagent_stop`` events of the agent; without
-    two or more starts the single turn is the lane itself.
+    two or more starts the single turn is the lane itself, with no end when there are two or
+    more stops (the turns cannot be told apart, so the duration is not guessed).
     """
     own = [event for event in events if event["agent_id"] == lane["agent_id"]]
     starts = [event["at"] for event in own if event["kind"] == KIND_SUBAGENT_START]
     stops = [event["at"] for event in own if event["kind"] == KIND_SUBAGENT_STOP]
     if len(starts) < MIN_TURNS_FROM_EVENTS:
-        return [(lane["started_at"], lane["ended_at"])]
+        unverified = len(stops) >= MIN_TURNS_FROM_EVENTS
+        return [(lane["started_at"], None if unverified else lane["ended_at"])]
     turns = []
     for start in starts:
         end = next((stop for stop in stops if stop > start), None)
@@ -240,13 +249,38 @@ def latest_verdicts(events: Sequence[Row], batch: int) -> Dict[Tuple[str, int, i
     return verdicts
 
 
-def stage_result(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]], stage: int) -> Optional[str]:
-    """Final result of a stage: its last round with a verdict, rejected if any reviewer rejected."""
+def human_approved_stages(events: Sequence[Row]) -> set:
+    """Stages a person approved with ``resume approve``."""
+    approved: set = set()
+    for event in events:
+        if event["kind"] == KIND_RESUME and event["detail"].get("decision") == board.DECISION_APPROVE:
+            approved.update(event["detail"].get("stages") or [])
+    return approved
+
+
+def stage_result(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]], stage: int, approved: set) -> Optional[str]:
+    """Final result of a stage from its last round: rejected if any reviewer rejected.
+
+    A manual-review verdict stays as is until a person approves the stage.
+    """
     rounds = [key[2] for key in verdicts if key[1] == stage]
     if not rounds:
         return None
     results = [value[0] for key, value in verdicts.items() if key[1] == stage and key[2] == max(rounds)]
-    return board.VERDICT_REJECTED if board.VERDICT_REJECTED in results else board.VERDICT_APPROVED
+    if board.VERDICT_REJECTED in results:
+        return board.VERDICT_REJECTED
+    if board.VERDICT_MANUAL_REVIEW in results and stage not in approved:
+        return board.VERDICT_MANUAL_REVIEW
+    return board.VERDICT_APPROVED
+
+
+def rejections_by_stage(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]]) -> Dict[int, int]:
+    """Rejected rounds per stage of one batch: one per iteration with a rejecting reviewer."""
+    rounds = {(key[1], key[2]) for key, value in verdicts.items() if value[0] == board.VERDICT_REJECTED}
+    counts: Dict[int, int] = {key[1]: 0 for key in verdicts}
+    for stage, _ in rounds:
+        counts[stage] += 1
+    return counts
 
 
 def human_wait_seconds(timeline: Sequence[Row], start: str, end: str) -> float:
@@ -306,16 +340,20 @@ def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Exp
     events = traces_query.fetch_job_events(conn, job_id)
     timeline = traces_query.job_timeline(conn, job_id)
     lanes = [lane for lane in agent_lanes(timeline, DELEGATED_TYPES) if lane["batch"] == batch]
+    verdicts = latest_verdicts(events, batch)
+    reviews = [e for e in events if e["kind"] == board.TRACE_KIND_REVIEW_START and e["batch"] == batch]
     stages = sorted({
         stage for stage in
         [e["stage"] for e in events if e["kind"] == board.TRACE_KIND_STAGE_SET and e["batch"] == batch]
         + [stage for lane in lanes for stage in lane["stages"]]
+        + [stage for review in reviews for stage in review["detail"].get("stages") or []]
+        + [key[1] for key in verdicts]
         if stage is not None
     })
     if not lanes and not stages:
         return None
+    approved = human_approved_stages(events)
     meta = meta._replace(tanda=batch, etapas=stages)
-    verdicts = latest_verdicts(events, batch)
     single = stages[0] if len(stages) == 1 else None
     lines = []
     for turn in delegation_turns(lanes, events):
@@ -335,36 +373,38 @@ def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Exp
     waits, total = interval_total(timeline, start, end)
     totals = sum_token_fields([lane["tokens"] for lane in lanes])
     rounds = [lane["iteration"] for lane in lanes if lane["iteration"] is not None]
+    rounds += [key[2] for key in verdicts] + [review["iteration"] for review in reviews]
     for stage in stages:
         stage_rounds = [key[2] for key in verdicts if key[1] == stage]
         lines.append(make_line(
             meta, AGENT_STAGE_TOTAL, max(stage_rounds, default=1), etapa=stage, camino=PATH_COMPLETE,
             seconds=total if single else None, tokens=totals if single else token_fields(None),
-            result=stage_result(verdicts, stage), kind=KIND_TOTAL,
+            result=stage_result(verdicts, stage, approved), kind=KIND_TOTAL,
         ))
     lines.append(make_line(
         meta, AGENT_BATCH_TOTAL, max(rounds, default=1), etapa=None, camino=PATH_COMPLETE,
         seconds=total, tokens=totals, kind=KIND_TOTAL,
     ))
     return Export(lines, BATCH_TITLE.format(batch, ", ".join(map(str, stages))),
-                  batch_bullets(conn, job_id, stages, verdicts, total, totals["tokens"], waits))
+                  batch_bullets(stages, verdicts, approved, total, totals["tokens"], waits))
 
 
-def batch_bullets(conn: Any, job_id: str, stages: Sequence[int], verdicts: Dict, total: Optional[int],
+def tokens_text(tokens: Optional[int]) -> str:
+    """Format a token total for the report (``tokens no medidos`` when ``None``)."""
+    return TOKENS_NOT_MEASURED if tokens is None else TOKENS_TEMPLATE.format(tokens)
+
+
+def batch_bullets(stages: Sequence[int], verdicts: Dict, approved: set, total: Optional[int],
                   tokens: Optional[int], waits: float) -> List[str]:
     """Bullets of the report template: total, stages, user wait and rejections."""
-    rejections = {
-        item["stage"]: item["rejections"]
-        for item in traces_stats.job_stats(conn, job_id)["rejections_by_stage"]
-    }
+    rejections = rejections_by_stage(verdicts)
     per_stage = [
         STAGE_BULLET.format(
-            stage, stage_result(verdicts, stage) or NO_VERDICT, rejections.get(stage, 0))
+            stage, stage_result(verdicts, stage, approved) or NO_VERDICT, rejections.get(stage, 0))
         for stage in stages
     ]
     return [
-        TOTAL_BULLET.format(
-            format_seconds(total), NOT_MEASURED if tokens is None else tokens),
+        TOTAL_BULLET.format(format_seconds(total), tokens_text(tokens)),
         STAGES_BULLET + " · ".join(per_stage),
         WAIT_BULLET + (format_seconds(round(waits)) if waits else NO_WAIT),
         REJECTIONS_BULLET.format(sum(rejections.get(stage, 0) for stage in stages)),
@@ -373,7 +413,7 @@ def batch_bullets(conn: Any, job_id: str, stages: Sequence[int], verdicts: Dict,
 
 def format_seconds(value: Optional[int]) -> str:
     """Format seconds for the report (``no medido`` when ``None``)."""
-    return NOT_MEASURED if value is None else "{} s".format(value)
+    return NOT_MEASURED if value is None else SECONDS_TEMPLATE.format(value)
 
 
 def planner_export(conn: Any, job_id: str, meta: Meta) -> Optional[Export]:
@@ -397,14 +437,16 @@ def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> 
     meta = meta._replace(report=None, tanda=None, etapas=None)
     lines = counted_lines(meta, delegation_turns(lanes, events), None, PATH_DIRECT)
     start, end = batch_interval(events, lanes, None)
+    job_starts = [e["at"] for e in events if e["kind"] == KIND_JOB_START]
+    if job_starts:
+        start = min(job_starts + ([start] if start else []))
     waits, total = interval_total(timeline, start, end)
     totals = sum_token_fields([lane["tokens"] for lane in lanes])
     lines.append(make_line(
         meta, AGENT_DIRECT_TOTAL, max((line["iteracion"] or 1) for line in lines), etapa=None,
         camino=PATH_DIRECT, seconds=total, tokens=totals, result=result, kind=KIND_TOTAL,
     ))
-    bullet = DIRECT_TOTAL_BULLET.format(
-        format_seconds(total), NOT_MEASURED if totals["tokens"] is None else totals["tokens"])
+    bullet = DIRECT_TOTAL_BULLET.format(format_seconds(total), tokens_text(totals["tokens"]))
     return Export(lines, DIRECT_TITLE, [bullet])
 
 
@@ -480,12 +522,14 @@ def write_events(path: str, export: Export, meta: Meta, camino: str) -> None:
     kept: List[str] = []
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as handle:
-            kept = [raw for raw in handle.read().splitlines() if raw and not is_replaced(raw, meta, camino)]
+            kept = [raw for raw in handle.read().splitlines() if not is_replaced(raw, meta, camino)]
     kept += [json.dumps(public_line(line), ensure_ascii=False) for line in export.lines]
     descriptor, temp_path = tempfile.mkstemp(prefix=EVENTS_FILE_NAME + ".", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write("\n".join(kept) + "\n")
+        if os.path.isfile(path):
+            os.chmod(temp_path, stat.S_IMODE(os.stat(path).st_mode))
         os.replace(temp_path, path)
     except OSError:
         os.unlink(temp_path)
@@ -493,12 +537,16 @@ def write_events(path: str, export: Export, meta: Meta, camino: str) -> None:
 
 
 def default_report(root: str, job_id: str) -> Optional[str]:
-    """Return ``<yyyymmdd>_<id>`` from the local plan file ``<id>-<yyyymmdd>.md``, if any."""
-    pattern = os.path.join(root, traces_store.HARNESS_DIR_NAME, PLANS_FOLDER_NAME, job_id + "-*.md")
-    for found in sorted(glob.glob(pattern)):
-        date = os.path.basename(found)[len(job_id) + 1:-len(".md")]
-        return "{}_{}".format(date, job_id)
-    return None
+    """Return ``<yyyymmdd>_<id>`` from the latest local plan file ``<id>-<yyyymmdd>.md``, if any."""
+    folder = os.path.join(root, traces_store.HARNESS_DIR_NAME, board.PLANS_DIR_NAME)
+    try:
+        name = board.latest_plan_name(folder, job_id)
+    except OSError:
+        return None
+    if name is None:
+        return None
+    pattern = board.PLAN_FILE_PATTERN_TEMPLATE.format(job_id=re.escape(job_id))
+    return REPORT_TEMPLATE.format(date=re.fullmatch(pattern, name).group(1), job_id=job_id)
 
 
 def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
@@ -530,9 +578,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run the export; return 0, or 2 (message on stderr) when there is nothing to export."""
     args = parse_args(argv)
     root = os.path.abspath(args.root)
+    db_path = os.path.join(root, traces_store.HARNESS_DIR_NAME, traces_store.DB_FILE_NAME)
     conn = trace_server.open_readonly(root)
     if conn is None:
-        db_path = os.path.join(root, traces_store.HARNESS_DIR_NAME, traces_store.DB_FILE_NAME)
         print(NO_DATABASE_MESSAGE.format(path=db_path), file=sys.stderr)
         return EXIT_ERROR
     telemetry = os.path.expanduser(
@@ -546,6 +594,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     try:
         export, camino = build_export(conn, args, meta)
+    except sqlite3.Error as error:
+        print(READ_ERROR_MESSAGE.format(path=db_path, detail=error), file=sys.stderr)
+        return EXIT_ERROR
     finally:
         conn.close()
     if export is None:
