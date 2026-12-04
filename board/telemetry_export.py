@@ -10,9 +10,9 @@ plus ``fuente`` and the split token fields. ``tokens`` keeps meaning the context
 
 What is missing is ``null``, never estimated; ``segundos`` outside (0, 86 400) is ``null`` too.
 The lines of the same plan and batch are replaced atomically (idempotent). A ``hooks+manual``
-line (completed by hand by the orchestrator) is replaced too, but the manual values stay in the
-fields the new calculation leaves ``null``; lines of other plans, ``manual`` lines and old lines
-without ``fuente`` are kept untouched. The Markdown table of the batch goes to
+or ``manual`` line (completed or written by hand by the orchestrator) of the same key is replaced
+too, but the manual values stay in the fields the new calculation leaves ``null``; one without a
+counterpart is kept as is. Lines of other plans and old lines without ``fuente`` are kept untouched. The Markdown table of the batch goes to
 stdout for the report.
 """
 
@@ -41,6 +41,10 @@ DEFAULT_TELEMETRY_DIR = os.path.join("~", ".harness", "telemetria")
 EVENTS_FILE_NAME = "eventos.jsonl"
 SOURCE_HOOKS = "hooks"
 SOURCE_MIXED = "hooks+manual"
+SOURCE_MANUAL = "manual"
+SOURCE_FIELD = "fuente"
+HAND_SOURCES = (SOURCE_MANUAL, SOURCE_MIXED)
+OWN_SOURCES = (SOURCE_HOOKS, *HAND_SOURCES)
 LINE_KEY_FIELDS = ("agente", "iteracion", "etapa")
 PATH_COMPLETE = "completo"
 PATH_DIRECT = "directo"
@@ -169,7 +173,7 @@ def make_line(
     }
     if resumed is not None:
         line["reanudado"] = resumed
-    line["fuente"] = SOURCE_HOOKS
+    line[SOURCE_FIELD] = SOURCE_HOOKS
     for field, _ in TOKEN_FIELDS[1:]:
         line[field] = tokens[field]
     line[EXTRA_PREFIX + "kind"] = kind
@@ -509,9 +513,18 @@ def public_line(line: Row) -> Row:
 
 
 def parse_own_line(raw: str, meta: Meta, path_kind: str) -> Optional[Row]:
-    """Return the stored line when it is one of this export (same plan, batch and path), else ``None``.
+    """Return the stored line when it belongs to this export, else ``None``.
 
-    Only lines with ``fuente`` ``hooks`` or ``hooks+manual`` count as own.
+    Only lines with ``fuente`` ``hooks``, ``hooks+manual`` or ``manual`` of the same plan, batch
+    and path count as own; old lines without ``fuente`` and unparseable lines do not.
+
+    Args:
+        raw: One line of ``eventos.jsonl``.
+        meta: Plan and batch of the current export.
+        path_kind: ``camino`` of the current export.
+
+    Returns:
+        The parsed line, or ``None`` when it is not one of this export.
     """
     try:
         line = json.loads(raw)
@@ -520,28 +533,44 @@ def parse_own_line(raw: str, meta: Meta, path_kind: str) -> Optional[Row]:
     if not isinstance(line, dict):
         return None
     own = (
-        line.get("fuente") in (SOURCE_HOOKS, SOURCE_MIXED) and line.get("plan") == meta.plan
+        line.get(SOURCE_FIELD) in OWN_SOURCES and line.get("plan") == meta.plan
         and line.get("tanda") == meta.batch and line.get("camino") == path_kind
     )
     return line if own else None
 
 
 def line_key(line: Row) -> Tuple[Any, ...]:
-    """Identify a line inside one export: agent, iteration and stage."""
+    """Identify a line inside one export.
+
+    Args:
+        line: A stored or new line.
+
+    Returns:
+        The tuple of agent, iteration and stage of the line.
+    """
     return tuple(line.get(field) for field in LINE_KEY_FIELDS)
 
 
 def merge_manual(line: Row, previous: Optional[Row]) -> Row:
-    """Fill the ``null`` fields of a new line with the manual values of the ``hooks+manual`` one it replaces."""
-    if previous is None or previous.get("fuente") != SOURCE_MIXED:
+    """Fill the ``null`` fields of a new line with the manual values of the line it replaces.
+
+    Args:
+        line: The new line computed from the traces.
+        previous: The stored line of the same key, if any.
+
+    Returns:
+        The new line, with ``fuente`` ``hooks+manual`` when a manual value was kept (only if
+        ``previous`` is a ``hooks+manual`` or ``manual`` line) and ``hooks`` otherwise.
+    """
+    if previous is None or previous.get(SOURCE_FIELD) not in HAND_SOURCES:
         return line
     merged = dict(line)
     kept = False
     for field, value in previous.items():
-        if field != "fuente" and merged.get(field) is None and value is not None:
+        if field != SOURCE_FIELD and merged.get(field) is None and value is not None:
             merged[field] = value
             kept = True
-    merged["fuente"] = SOURCE_MIXED if kept else SOURCE_HOOKS
+    merged[SOURCE_FIELD] = SOURCE_MIXED if kept else SOURCE_HOOKS
     return merged
 
 
@@ -572,7 +601,10 @@ def write_events(path: str, export: Export, meta: Meta, path_kind: str) -> None:
         json.dumps(merge_manual(public_line(line), previous.pop(line_key(line), None)), ensure_ascii=False)
         for line in export.lines
     ]
-    kept += [json.dumps(line, ensure_ascii=False) for line in previous.values() if line.get("fuente") == SOURCE_MIXED]
+    kept += [
+        json.dumps(line, ensure_ascii=False) for line in previous.values()
+        if line.get(SOURCE_FIELD) in HAND_SOURCES
+    ]
     descriptor, temp_path = tempfile.mkstemp(prefix=EVENTS_FILE_NAME + ".", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
