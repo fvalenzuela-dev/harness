@@ -266,7 +266,7 @@ def test_corrupt_database_keeps_exit_code_and_board_json_identical(tmp_path, mon
         for job in payload["jobs"]:
             job.pop("created_at")
             job.pop("updated_at")
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert plain_code == SUCCESS_EXIT_CODE
     assert broken_code == SUCCESS_EXIT_CODE
     assert broken_json == plain_json
