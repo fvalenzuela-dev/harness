@@ -53,7 +53,7 @@ harness/
 │   └── scripts/           # Scripts que ejecutan los hooks
 ├── commands/              # Slash commands
 ├── statusline/            # Status line del harness y su instalador
-├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) dashboard.html (tablero), traces.js (pestaña "Trazas") y trace_server.py (servidor local del tablero)
+├── board/                 # board.py (estado de trabajos), backlog.py (cola de trabajo) dashboard.html (tablero), traces.js y stats.js (pestañas "Trazas" y "Estadísticas"), trace_server.py (servidor local del tablero) y los `traces_*.py` (base de trazas, consultas y estadísticas)
 ├── docs/                  # architecture/ (arquitectura de soluciones nuevas)
 ├── AGENTS.md
 └── README.md
@@ -118,7 +118,7 @@ Para ver los trabajos del proyecto por fase, con las fichas de cada revisor y lo
 - Un `.harness/index.html` que dejó el tablero anterior ya no se usa (el servidor nunca lo sirve) y se puede borrar.
 - Tiene tres pestañas: "Tablero" (los trabajos por fase), "Trazas" y "Estadísticas". En "Trazas" se elige un trabajo de la lista y se ve su **cascada**: un carril por agente agrupado por tanda e iteración, con la duración de cada barra, los revisores en paralelo, las esperas de una persona en otro color y los tokens al pasar el cursor. Al pulsar una barra se ven las herramientas de ese agente (nombre, estado, duración, entrada y resultado ya redactados). El carril del orquestador se acota al tramo de eventos del trabajo y sus tokens y duración se marcan "de la sesión (compartido)", porque la sesión pudo atender otros trabajos.
 - "Estadísticas" muestra, a la izquierda, las cifras acumuladas entre trabajos (cantidad de trabajos, tokens promedio por trabajo, rechazos promedio por etapa, % de espera de una persona, aprobaciones y duración mediana y p95 por tipo de agente) y, a la derecha, las de un trabajo que se elige en una lista: tiempo total, tiempo del harness, espera de una persona, tokens y tiempo por tipo de agente, rechazos por etapa, rondas por tanda y herramientas más usadas, con barras y tablas. Un valor que no se pudo medir se ve como "Sin datos", nunca como 0; entre trabajos cada agente se cuenta una sola vez y el orquestador se marca "de la sesión (compartido)". Se actualiza al abrir la pestaña y con el botón "Actualizar".
-- Se actualiza solo cada 3 segundos (en "Trazas" pide solo lo nuevo) y no requiere internet.
+- "Tablero" y "Trazas" se actualizan solos cada 3 segundos ("Trazas" pide solo lo nuevo); "Estadísticas" se actualiza al abrirla o con su botón. No requiere internet.
 - Para detenerlo, terminar la tarea en segundo plano (`/tasks`) o cerrar la sesión.
 
 #### Trazas capturadas por hooks

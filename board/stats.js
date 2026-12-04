@@ -10,13 +10,13 @@
 (() => {
 "use strict";
 
-const { svg, getJson, formatDuration, formatCount, AGENT_TYPE_LABELS, JOB_STATUS_LABELS, TEXT_SHARED } = window.harnessShared;
+const {
+  svg, getJson, formatDuration, formatCount, AGENT_TYPE_LABELS, JOB_STATUS_LABELS, TEXT_SHARED,
+  EVENT_TAB_SHOWN, API_JOBS, API_JOB_PREFIX, TEXT_NO_TRACES, TEXT_NO_JOBS, TEXT_SHARED_NOTE
+} = window.harnessShared;
 
 const API_STATS = "/api/stats";
-const API_JOBS = "/api/jobs";
-const API_JOB_PREFIX = "/api/jobs/";
 const SUFFIX_STATS = "/stats";
-const EVENT_TAB_SHOWN = "harness:tab-shown";
 const TAB_STATS = "tab-stats";
 const ORCHESTRATOR_TYPE = "orchestrator";
 
@@ -29,7 +29,6 @@ const BAR_TEXT_GAP = 5;
 const TEXT_EDGE_SPACE = 150;
 const TEXT_BASELINE_OFFSET = 17;
 const TOP_TOOLS = 10;
-const PERCENT = 100;
 const MAX_DECIMALS = 2;
 const LOCALE = "es";
 
@@ -91,8 +90,6 @@ const STAT_FORMATS = {
 };
 
 const TEXT_NO_DATA = "Sin datos";
-const TEXT_NO_TRACES = "Todavía no hay trazas guardadas. Se registran cuando el proyecto tiene la carpeta .harness y los hooks del harness están activos.";
-const TEXT_STATUS_ONLINE = "Actualizado a las {time}";
 const TEXT_STATUS_FAILED = "No se pudo consultar el servidor del tablero; pulse «Actualizar» para reintentar.";
 const TEXT_RENDER_FAILED = "No se pudieron dibujar las estadísticas con los datos recibidos.";
 const TEXT_REFRESH = "Actualizar";
@@ -100,8 +97,6 @@ const TEXT_OVERALL_TITLE = "Acumuladas entre trabajos";
 const TEXT_OVERALL_NOTE = "Cada agente se cuenta una sola vez entre trabajos; el orquestador es {shared} y no se repite en cada trabajo.";
 const TEXT_JOB_TITLE = "Por trabajo";
 const TEXT_JOB_PICK = "Trabajo";
-const TEXT_NO_JOBS = "Todavía no hay trabajos con trazas.";
-const TEXT_JOB_NOTE = "Los tokens y el tiempo del orquestador son {shared}: se cuentan en todos los trabajos que tocó esa sesión.";
 const TEXT_JOB_OPTION = "{title} ({status})";
 const TEXT_DURATION_CHART = "Duración mediana por agente";
 const TEXT_TOKENS_CHART = "Tokens por tipo de agente";
@@ -117,7 +112,7 @@ const TEXT_STAGE_ROW = "Etapa {stage}";
 const TEXT_BATCH_ROW = "Tanda {batch}";
 const TEXT_NO_STAGE = "Sin etapa";
 const TEXT_NO_BATCH = "Sin tanda";
-const TEXT_SHARED_LABEL = "{agent} ({shared})";
+const TEXT_SHARED_LABEL = "{agent}, {shared}";
 const TEXT_PERCENT = "{value} %";
 
 const statsElements = {
@@ -165,6 +160,9 @@ function agentLabel(agentType) {
 
 /** Builds a table from columns ({key, text?}) and rows of plain objects with a `name` text. */
 function buildTable(nameHeader, columns, rows) {
+  if (!rows.length) {
+    return el("p", "empty", TEXT_NO_DATA);
+  }
   const table = el("table", "stats-table");
   const head = el("tr");
   head.appendChild(el("th", "", nameHeader));
@@ -193,6 +191,9 @@ function buildPairs(pairs) {
 
 /** Draws horizontal bars for rows of {name, value}; a null value draws "Sin datos" and no bar. */
 function buildBarChart(title, rows, key) {
+  if (!rows.length) {
+    return el("p", "empty", TEXT_NO_DATA);
+  }
   const space = CHART_WIDTH - LABEL_WIDTH - TEXT_EDGE_SPACE;
   const largest = Math.max(0, ...rows.map((row) => row.value || 0));
   const chart = svg("svg", {
@@ -269,7 +270,7 @@ function paintJob(stats) {
     ["tool_error_rate", stats.tool_error_rate], ["reviewers", stats.approvals.reviewers], ["human", stats.approvals.human]
   ];
   statsElements.job.replaceChildren(
-    buildBlock(TEXT_SUMMARY_TITLE, [el("p", "stats-note", fill(TEXT_JOB_NOTE, { shared: TEXT_SHARED })), buildPairs(summary)]),
+    buildBlock(TEXT_SUMMARY_TITLE, [el("p", "stats-note", fill(TEXT_SHARED_NOTE, { shared: TEXT_SHARED })), buildPairs(summary)]),
     buildBlock(TEXT_TOKENS_CHART, [
       buildBarChart(TEXT_TOKENS_CHART, agentRows.map((row) => ({ name: row.name, value: row.values.tokens })), "tokens"),
       buildTable(TEXT_AGENT_TYPE, ["agents", "seconds", "tokens"], agentRows)
@@ -322,6 +323,16 @@ function showFailure() {
   statsElements.status.textContent = TEXT_STATUS_FAILED;
 }
 
+/** Shows that the render of the received data failed. */
+function showRenderFailure() {
+  statsElements.status.textContent = TEXT_RENDER_FAILED;
+}
+
+/** Shows the time of the last successful refresh, which also clears any earlier failure text. */
+function showOnline() {
+  statsElements.status.textContent = fill(TEXT_STATUS_ONLINE, { time: new Date().toLocaleTimeString(LOCALE) });
+}
+
 /** Loads and draws the statistics of the selected job, ignoring answers that arrive late. */
 async function refreshJobStats() {
   const request = ++state.requestId;
@@ -337,7 +348,13 @@ async function refreshJobStats() {
     showFailure();
     return;
   }
-  paintJob(payload.stats);
+  try {
+    paintJob(payload.stats);
+  } catch (failure) {
+    showRenderFailure();
+    return;
+  }
+  showOnline();
 }
 
 /** Loads everything the tab shows; on a missing database it shows the notice instead. */
@@ -360,11 +377,10 @@ async function refreshStats() {
     paintOverall(overall.stats);
     paintJobSelector(jobs.jobs);
   } catch (failure) {
-    statsElements.status.textContent = TEXT_RENDER_FAILED;
+    showRenderFailure();
     return;
   }
   await refreshJobStats();
-  statsElements.status.textContent = fill(TEXT_STATUS_ONLINE, { time: new Date().toLocaleTimeString(LOCALE) });
 }
 
 statsElements.refresh.textContent = TEXT_REFRESH;

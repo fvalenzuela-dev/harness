@@ -239,8 +239,9 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
 
     Returns:
         ``job_count``, ``agent_durations`` (count, median and p95 seconds per agent type),
-        ``avg_tokens_per_job`` (tokens of every agent counted once over the number of jobs), ``avg_rejections_per_stage`` (rejections over the
-        (job, stage) pairs that got a verdict), ``human_wait_percent`` (share of the total
+        ``avg_tokens_per_job`` (tokens of every agent counted once, over the number of
+        jobs), ``avg_rejections_per_stage`` (rejections over the (job, stage) pairs that
+        got a verdict), ``human_wait_percent`` (share of the total
         time spent waiting for a person) and ``approvals`` (reviewers vs person). Rates are
         ``None`` when there is nothing to divide by.
     """

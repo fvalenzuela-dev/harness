@@ -727,6 +727,9 @@ function initTabs() {
   tracesElements.cascade.appendChild(el("p", "empty", TEXT_PICK_JOB));
 }
 
-window.harnessShared = { svg, getJson, formatDuration, formatCount, AGENT_TYPE_LABELS, JOB_STATUS_LABELS, TEXT_SHARED };
+window.harnessShared = {
+  svg, getJson, formatDuration, formatCount, AGENT_TYPE_LABELS, JOB_STATUS_LABELS, TEXT_SHARED,
+  EVENT_TAB_SHOWN, API_JOBS, API_JOB_PREFIX, TEXT_NO_TRACES, TEXT_NO_JOBS, TEXT_SHARED_NOTE
+};
 initTabs();
 })();
