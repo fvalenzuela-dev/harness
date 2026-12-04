@@ -30,6 +30,10 @@ TIMESTAMP_SUFFIX = "Z"
 DB_FILE_MODE = 0o600
 UTC_OFFSET_SUFFIX = "+00:00"
 
+KIND_PROMPT = "prompt"
+KIND_TURN_END = "turn_end"
+ORCHESTRATOR_TYPE = "orchestrator"
+
 STATUS_RUNNING = "running"
 STATUS_OK = "ok"
 STATUS_ERROR = "error"

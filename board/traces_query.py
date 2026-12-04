@@ -26,8 +26,8 @@ import board
 import traces_store
 
 EVENT_LIMIT = 500
-KIND_PROMPT = "prompt"
-KIND_TURN_END = "turn_end"
+KIND_PROMPT = traces_store.KIND_PROMPT
+KIND_TURN_END = traces_store.KIND_TURN_END
 KIND_STAGE_SET = board.TRACE_KIND_STAGE_SET
 KIND_REVIEW_START = board.TRACE_KIND_REVIEW_START
 KIND_PAUSE = board.TRACE_KIND_PAUSE
@@ -43,15 +43,13 @@ LANE_ORCHESTRATOR = "orchestrator"
 LANE_HUMAN_WAIT = "human_wait"
 WAIT_FORMAL = "formal"
 WAIT_INFORMAL = "informal"
-ORCHESTRATOR_TYPE = "orchestrator"
+ORCHESTRATOR_TYPE = traces_store.ORCHESTRATOR_TYPE
 IMPLEMENTER_TYPE = "implementer"
 REVIEWER_TYPES = frozenset(("reviewer", "test-reviewer"))
 PLANNING_TYPES = frozenset(("architect-howard", "planner"))
 PLANNING_BATCH = 0
 AGENT_MESSAGE_PREFIX = "<agent-message"
 AGENT_TYPE_SEPARATOR = ":"
-ZULU_SUFFIX = "Z"
-UTC_OFFSET = "+00:00"
 TOKEN_COLUMNS = (
     ("input", "input_tokens"),
     ("output", "output_tokens"),
@@ -66,9 +64,9 @@ JOB_AGENTS_SQL = (
     "AS tool_call_count FROM agents a WHERE a.job_id = ? AND a.agent_id NOT LIKE ?"
 )
 MAIN_AGENTS_SQL = (
-    "SELECT a.*, 0 AS tool_call_count, s.started_at AS session_started_at, "
-    "s.ended_at AS session_ended_at FROM sessions s JOIN agents a "
-    "ON a.agent_id = ? || s.session_id WHERE s.current_job_id = ?"
+    "SELECT a.*, 0 AS tool_call_count, s.ended_at AS session_ended_at FROM sessions s "
+    "JOIN agents a ON a.agent_id = ? || s.session_id WHERE s.current_job_id = ? OR EXISTS "
+    "(SELECT 1 FROM events e WHERE e.session_id = s.session_id AND e.job_id = ?)"
 )
 JOB_IDS_SQL = (
     "SELECT job_id FROM events WHERE job_id IS NOT NULL UNION "
@@ -90,7 +88,7 @@ def _parse_time(value: Optional[str]) -> Optional[datetime]:
     if not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value.replace(ZULU_SUFFIX, UTC_OFFSET))
+        return datetime.fromisoformat(value.replace(traces_store.TIMESTAMP_SUFFIX, traces_store.UTC_OFFSET_SUFFIX))
     except ValueError:
         return None
 
@@ -181,7 +179,7 @@ def job_agent_rows(conn: sqlite3.Connection, job_id: str) -> List[Row]:
     """
     main_pattern = traces_store.MAIN_AGENT_PREFIX + "%"
     agents = query_rows(conn, JOB_AGENTS_SQL, (job_id, main_pattern))
-    mains = query_rows(conn, MAIN_AGENTS_SQL, (traces_store.MAIN_AGENT_PREFIX, job_id))
+    mains = query_rows(conn, MAIN_AGENTS_SQL, (traces_store.MAIN_AGENT_PREFIX, job_id, job_id))
     return [agent for agent in agents + mains if not _is_phantom(agent)]
 
 
@@ -367,7 +365,16 @@ def _first_detail(events: Sequence[Row], key: str) -> Optional[Any]:
 
 
 def job_summary(conn: sqlite3.Connection, job_id: str, now: str) -> Row:
-    """Build the list entry of one job."""
+    """Build the list entry of one job.
+
+    Args:
+        conn: Open connection.
+        job_id: Job id.
+        now: ISO 8601 UTC "current time" used when the job is still open.
+
+    Returns:
+        The dictionary described in ``list_jobs`` for this job.
+    """
     events = fetch_job_events(conn, job_id)
     agents = job_agent_rows(conn, job_id)
     started_at = min(

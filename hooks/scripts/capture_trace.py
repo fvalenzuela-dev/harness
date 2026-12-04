@@ -44,13 +44,10 @@ EVENT_STOP = "Stop"
 EVENT_SESSION_END = "SessionEnd"
 
 KIND_SESSION_START = "session_start"
-KIND_PROMPT = "prompt"
-KIND_TURN_END = "turn_end"
 KIND_SUBAGENT_START = "subagent_start"
 KIND_SUBAGENT_STOP = "subagent_stop"
 KIND_SESSION_END = "session_end"
 
-ORCHESTRATOR_TYPE = "orchestrator"
 BASH_TOOL = "Bash"
 BOARD_SCRIPT = "board.py"
 JOB_ID_OPTION = "--id"
@@ -242,7 +239,7 @@ def ensure_session(conn: Any, payload: Payload, root: str) -> Optional[str]:
         )
         traces_store.upsert_agent(
             conn, traces_store.main_agent_id(session_id), session_id=session_id,
-            agent_type=ORCHESTRATOR_TYPE, started_at=now,
+            agent_type=traces_store.ORCHESTRATOR_TYPE, started_at=now,
         )
     return session_id
 
@@ -279,7 +276,7 @@ def handle_prompt(conn: Any, payload: Payload, root: str) -> None:
         return
     prompt = traces_redact.redact_text(payload.get("prompt"), traces_redact.PROMPT_LIMIT)
     record_event(
-        conn, KIND_PROMPT, session_id, traces_store.main_agent_id(session_id), prompt=prompt
+        conn, traces_store.KIND_PROMPT, session_id, traces_store.main_agent_id(session_id), prompt=prompt
     )
 
 
@@ -443,7 +440,7 @@ def handle_stop(conn: Any, payload: Payload, root: str) -> None:
     transcript_path = text_field(payload, "transcript_path")
     if transcript_path:
         add_main_usage(conn, session_id, transcript_path)
-    record_event(conn, KIND_TURN_END, session_id, traces_store.main_agent_id(session_id))
+    record_event(conn, traces_store.KIND_TURN_END, session_id, traces_store.main_agent_id(session_id))
 
 
 def handle_session_end(conn: Any, payload: Payload, root: str) -> None:
