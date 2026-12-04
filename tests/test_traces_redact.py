@@ -560,3 +560,9 @@ def test_redact_tool_input_total_budget_cuts_the_rest_of_a_large_input():
     assert result["f49"] == traces_redact.BUDGET_EXCEEDED_VALUE
     kept = [value for value in result.values() if value == "a" * 1000]
     assert 10 <= len(kept) < 50
+
+
+def test_redact_tool_input_masks_secrets_inside_dictionary_keys():
+    result = traces_redact.redact_tool_input("Bash", {"Authorization: Bearer abc999": 1})
+
+    assert result == {"Authorization: Bearer " + REDACTED: 1}
