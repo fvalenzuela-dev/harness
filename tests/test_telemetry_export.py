@@ -1,6 +1,7 @@
 """Integration tests for ``telemetry_export`` over a real SQLite database and a temp telemetry dir."""
 
 import json
+import os
 import re
 
 import pytest
@@ -331,9 +332,9 @@ def test_default_telemetry_dir_comes_from_the_environment(root, conn, tmp_path, 
 
 def test_report_defaults_to_the_date_of_the_plan_file(root, conn, tmp_path):
     seed_single_stage(conn)
-    planes = root / ".harness" / "planes"
-    planes.mkdir()
-    (planes / "web-20261203.md").write_text("plan")
+    plans_dir = root / ".harness" / "planes"
+    plans_dir.mkdir()
+    (plans_dir / "web-20261203.md").write_text("plan")
 
     code = telemetry_export.main([
         "--root", str(root), "--id", JOB, "--project", PROJECT, "--batch", "1",
@@ -387,10 +388,10 @@ def export_report(root, tmp_path, *args):
 
 def test_report_uses_the_latest_plan_of_the_job(root, conn, tmp_path):
     seed_single_stage(conn)
-    planes = root / ".harness" / "planes"
-    planes.mkdir()
+    plans_dir = root / ".harness" / "planes"
+    plans_dir.mkdir()
     for name in ("web-20261201.md", "web-20261203.md", "web-extra-20261210.md"):
-        (planes / name).write_text("plan")
+        (plans_dir / name).write_text("plan")
 
     export_report(root, tmp_path, "--batch", "1")
 
@@ -399,9 +400,9 @@ def test_report_uses_the_latest_plan_of_the_job(root, conn, tmp_path):
 
 def test_report_ignores_plans_of_a_job_whose_id_starts_the_same(root, conn, tmp_path):
     seed_single_stage(conn)
-    planes = root / ".harness" / "planes"
-    planes.mkdir()
-    (planes / "web-extra-20261210.md").write_text("plan")
+    plans_dir = root / ".harness" / "planes"
+    plans_dir.mkdir()
+    (plans_dir / "web-extra-20261210.md").write_text("plan")
 
     export_report(root, tmp_path, "--batch", "1")
 
@@ -517,19 +518,19 @@ def test_total_bullet_without_data_does_not_repeat_not_measured(root, conn, tmp_
     )
 
 
-def stored(plan="web", tanda=1, source="hooks", camino="completo"):
-    line = {"plan": plan, "tanda": tanda, "agente": "implementer", "marker": plan + str(tanda)}
+def stored(plan="web", batch=1, source="hooks", path_kind="completo"):
+    line = {"plan": plan, "tanda": batch, "agente": "implementer", "marker": plan + str(batch)}
     if source is not None:
         line["fuente"] = source
-    if camino is not None:
-        line["camino"] = camino
+    if path_kind is not None:
+        line["camino"] = path_kind
     return json.dumps(line)
 
 
 UNTOUCHED_LINES = [
     stored(plan="other"),
-    stored(tanda=2),
-    stored(camino="directo"),
+    stored(batch=2),
+    stored(path_kind="directo"),
     stored(source=None),
     "[1]",
     "5",
@@ -570,7 +571,7 @@ def test_direct_rerun_replaces_only_its_own_lines(root, conn, tmp_path):
     folder = tmp_path / "telemetry" / PROJECT
     folder.mkdir(parents=True)
     path = folder / "eventos.jsonl"
-    path.write_text(stored(tanda=None, camino="completo") + "\n")
+    path.write_text(stored(batch=None, path_kind="completo") + "\n")
 
     run_export(root, tmp_path, "--direct")
     first = path.read_text().splitlines()
@@ -578,7 +579,7 @@ def test_direct_rerun_replaces_only_its_own_lines(root, conn, tmp_path):
     second = path.read_text().splitlines()
 
     assert len(first) == len(second) == 3
-    assert second[0] == stored(tanda=None, camino="completo")
+    assert second[0] == stored(batch=None, path_kind="completo")
 
 
 @pytest.mark.parametrize(
@@ -587,3 +588,34 @@ def test_direct_rerun_replaces_only_its_own_lines(root, conn, tmp_path):
 )
 def test_seconds_sanity_bounds(value, expected):
     assert telemetry_export.sane_seconds(value) == expected
+
+
+def seed_two_rounds(conn, first, second):
+    seed_stage_set(conn, 5, [1])
+    add_agent(conn, "a-impl", "harness:implementer", 10, 100)
+    add_verdict(conn, 120, JOB, 1, first, iteration=1)
+    add_verdict(conn, 220, JOB, 1, second, iteration=2)
+
+
+def test_the_same_stage_rejected_in_two_rounds_counts_two_rejections(root, conn, tmp_path, capsys):
+    seed_two_rounds(conn, REJECTED, REJECTED)
+
+    run_export(root, tmp_path, "--batch", "1")
+    out = capsys.readouterr().out
+
+    assert "- **Etapas:** E1: RECHAZADA, 2 rechazos" in out
+    assert "- **Rechazos:** 2 en total." in out
+
+
+@pytest.mark.parametrize(
+    ("first", "second"), [(REJECTED, APPROVED), (APPROVED, REJECTED)]
+)
+def test_stage_result_follows_the_last_round(root, conn, tmp_path, first, second):
+    seed_two_rounds(conn, first, second)
+
+    assert stage_total_result(root, tmp_path) == second
+
+
+def test_seconds_are_rounded_to_the_nearest_whole_number():
+    assert telemetry_export.sane_seconds(1.6) == 2
+
