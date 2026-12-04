@@ -8,6 +8,7 @@ import json
 import multiprocessing
 import re
 import sqlite3
+import time
 
 import pytest
 import traces_store
@@ -18,6 +19,8 @@ FUTURE_USER_VERSION = 99
 EXPECTED_BUSY_TIMEOUT_MS = 1000
 SYNCHRONOUS_NORMAL = 1
 EVENTS_PER_PROCESS = 200
+LOCK_FREE_OPEN_SECONDS = 0.5
+OWNER_ONLY_MODE = 0o600
 SESSION = "s1"
 STARTED = "2026-12-03T10:00:00.000Z"
 ENDED = "2026-12-03T10:00:05.250Z"
@@ -432,3 +435,28 @@ def test_two_processes_writing_events_at_once_lose_nothing(tmp_path):
     check = traces_store.open_store(str(tmp_path))
     assert check.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 2 * EVENTS_PER_PROCESS
     check.close()
+
+
+def test_open_store_on_an_up_to_date_database_does_not_need_the_write_lock(tmp_path):
+    (tmp_path / ".harness").mkdir()
+    traces_store.open_store(str(tmp_path)).close()
+    writer = sqlite3.connect(str(tmp_path / ".harness" / "traces.db"), isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+
+    started = time.perf_counter()
+    result = traces_store.open_store(str(tmp_path))
+
+    writer.execute("ROLLBACK")
+    writer.close()
+    assert result is not None
+    assert time.perf_counter() - started < LOCK_FREE_OPEN_SECONDS
+    result.close()
+
+
+def test_open_store_creates_the_database_readable_only_by_its_owner(tmp_path):
+    (tmp_path / ".harness").mkdir()
+
+    traces_store.open_store(str(tmp_path)).close()
+
+    mode = (tmp_path / ".harness" / "traces.db").stat().st_mode & 0o777
+    assert mode == OWNER_ONLY_MODE
