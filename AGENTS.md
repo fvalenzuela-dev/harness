@@ -123,7 +123,7 @@ Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harne
   |---|---|
   | Estado actual de trabajos, etapas, ronda en curso y pausas | `.harness/board.json` |
   | Texto completo de cada veredicto, por tanda e iteración | `.harness/trabajos/<id>/veredictos/` |
-  | Historia de eventos, herramientas, tiempos y tokens | `.harness/traces.db` (esquema y escritor en [`board/traces_store.py`](./board/traces_store.py); local, nunca se sirve ni se commitea) |
+  | Historia de eventos, herramientas, tiempos y tokens | `.harness/traces.db` (esquema y escritor en [`board/traces_store.py`](./board/traces_store.py); local, nunca se commitea; hasta que el servidor con lista blanca de la etapa 8 la reemplace, `/harness:tablero` sirve `.harness/` completo, así que conviene no exponer ese puerto fuera de loopback) |
   | Tiempos, tokens, rechazos históricos y fricciones | `eventos.jsonl` y el reporte `.md` (fuera del repo; no cambian) |
   | Estado aprobado y bitácora | El plan en `.harness/planes/` (manda sobre `board.json`) |
 
