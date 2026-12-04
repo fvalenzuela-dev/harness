@@ -619,3 +619,13 @@ def test_stage_result_follows_the_last_round(root, conn, tmp_path, first, second
 def test_seconds_are_rounded_to_the_nearest_whole_number():
     assert telemetry_export.sane_seconds(1.6) == 2
 
+
+def test_new_events_file_follows_the_umask(root, conn, tmp_path):
+    seed_single_stage(conn)
+    umask = os.umask(0)
+    os.umask(umask)
+
+    run_export(root, tmp_path, "--batch", "1")
+
+    path = tmp_path / "telemetry" / PROJECT / "eventos.jsonl"
+    assert path.stat().st_mode & 0o777 == 0o666 & ~umask
