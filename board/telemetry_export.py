@@ -9,8 +9,10 @@ plus ``fuente`` and the split token fields. ``tokens`` keeps meaning the context
 ``tokens_salida``, ``tokens_cache_lectura`` and ``tokens_cache_escritura``.
 
 What is missing is ``null``, never estimated; ``segundos`` outside (0, 86 400) is ``null`` too.
-The lines of the same plan and batch are replaced atomically (idempotent); lines of other plans
-and old lines without ``fuente`` are kept untouched. The Markdown table of the batch goes to
+The lines of the same plan and batch are replaced atomically (idempotent). A ``hooks+manual``
+line (completed by hand by the orchestrator) is replaced too, but the manual values stay in the
+fields the new calculation leaves ``null``; lines of other plans, ``manual`` lines and old lines
+without ``fuente`` are kept untouched. The Markdown table of the batch goes to
 stdout for the report.
 """
 
@@ -38,6 +40,8 @@ TELEMETRY_DIR_VARIABLE = "HARNESS_TELEMETRY_DIR"
 DEFAULT_TELEMETRY_DIR = os.path.join("~", ".harness", "telemetria")
 EVENTS_FILE_NAME = "eventos.jsonl"
 SOURCE_HOOKS = "hooks"
+SOURCE_MIXED = "hooks+manual"
+LINE_KEY_FIELDS = ("agente", "iteracion", "etapa")
 PATH_COMPLETE = "completo"
 PATH_DIRECT = "directo"
 AGENT_WALL = "revision_pared"
@@ -504,16 +508,41 @@ def public_line(line: Row) -> Row:
     return {key: value for key, value in line.items() if not key.startswith(EXTRA_PREFIX)}
 
 
-def is_replaced(raw: str, meta: Meta, path_kind: str) -> bool:
-    """Tell whether a stored line is one of this export (same plan, batch and source)."""
+def parse_own_line(raw: str, meta: Meta, path_kind: str) -> Optional[Row]:
+    """Return the stored line when it is one of this export (same plan, batch and path), else ``None``.
+
+    Only lines with ``fuente`` ``hooks`` or ``hooks+manual`` count as own.
+    """
     try:
         line = json.loads(raw)
     except ValueError:
-        return False
-    return isinstance(line, dict) and (
-        line.get("fuente") == SOURCE_HOOKS and line.get("plan") == meta.plan
+        return None
+    if not isinstance(line, dict):
+        return None
+    own = (
+        line.get("fuente") in (SOURCE_HOOKS, SOURCE_MIXED) and line.get("plan") == meta.plan
         and line.get("tanda") == meta.batch and line.get("camino") == path_kind
     )
+    return line if own else None
+
+
+def line_key(line: Row) -> Tuple[Any, ...]:
+    """Identify a line inside one export: agent, iteration and stage."""
+    return tuple(line.get(field) for field in LINE_KEY_FIELDS)
+
+
+def merge_manual(line: Row, previous: Optional[Row]) -> Row:
+    """Fill the ``null`` fields of a new line with the manual values of the ``hooks+manual`` one it replaces."""
+    if previous is None or previous.get("fuente") != SOURCE_MIXED:
+        return line
+    merged = dict(line)
+    kept = False
+    for field, value in previous.items():
+        if field != "fuente" and merged.get(field) is None and value is not None:
+            merged[field] = value
+            kept = True
+    merged["fuente"] = SOURCE_MIXED if kept else SOURCE_HOOKS
+    return merged
 
 
 def file_mode(path: str) -> int:
@@ -530,10 +559,20 @@ def write_events(path: str, export: Export, meta: Meta, path_kind: str) -> None:
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     kept: List[str] = []
+    previous: Dict[Tuple[Any, ...], Row] = {}
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as handle:
-            kept = [raw for raw in handle.read().splitlines() if not is_replaced(raw, meta, path_kind)]
-    kept += [json.dumps(public_line(line), ensure_ascii=False) for line in export.lines]
+            for raw in handle.read().splitlines():
+                own = parse_own_line(raw, meta, path_kind)
+                if own is None:
+                    kept.append(raw)
+                else:
+                    previous[line_key(own)] = own
+    kept += [
+        json.dumps(merge_manual(public_line(line), previous.pop(line_key(line), None)), ensure_ascii=False)
+        for line in export.lines
+    ]
+    kept += [json.dumps(line, ensure_ascii=False) for line in previous.values() if line.get("fuente") == SOURCE_MIXED]
     descriptor, temp_path = tempfile.mkstemp(prefix=EVENTS_FILE_NAME + ".", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
