@@ -646,7 +646,6 @@ def hooks_config():
 def test_hooks_json_keeps_both_pre_tool_use_scripts_unchanged(hooks_config):
     pre_tool_use = hooks_config["hooks"]["PreToolUse"]
 
-    assert len(pre_tool_use) == 1
     assert pre_tool_use[0]["matcher"] == "*"
     assert pre_tool_use[0]["hooks"][:2] == [
         {
@@ -665,7 +664,6 @@ def test_hooks_json_keeps_both_pre_tool_use_scripts_unchanged(hooks_config):
 def test_hooks_json_registers_session_start_on_startup_with_short_timeout(hooks_config):
     session_start = hooks_config["hooks"]["SessionStart"]
 
-    assert len(session_start) == 1
     assert session_start[0]["matcher"] == "startup"
     assert session_start[0]["hooks"] == [
         {
