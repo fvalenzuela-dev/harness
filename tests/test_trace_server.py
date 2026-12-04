@@ -506,3 +506,80 @@ def test_resolve_static_checks_each_part_of_a_job_file_on_its_own(project):
     ]
 
     assert [trace_server.resolve_static(path, str(harness), str(web)) for path in paths] == [None] * 3
+
+
+def replace_with_link(link, target):
+    """Replace ``link`` (file or folder) by a symbolic link to ``target``."""
+    if link.is_dir():
+        link.rename(target)
+    else:
+        link.unlink()
+    os.symlink(str(target), str(link))
+
+
+def test_board_json_linked_outside_the_harness_folder_is_not_found(project, tmp_path, server):
+    outside = tmp_path / "outside.json"
+    outside.write_text("outside secret", encoding="utf-8")
+    replace_with_link(project[0] / ".harness" / "board.json", outside)
+
+    status, _, body = get(server, "/board.json")
+
+    assert status == NOT_FOUND
+    assert b"secret" not in body
+
+
+def test_board_json_linked_to_the_database_is_not_found(project, start_server):
+    seed_traces(project[0])
+    harness = project[0] / ".harness"
+    replace_with_link(harness / "board.json", harness / "traces.db")
+
+    status, _, body = get(start_server(), "/board.json")
+
+    assert status == NOT_FOUND
+    assert b"SQLite" not in body
+
+
+def test_jobs_folder_linked_outside_the_harness_folder_is_not_found(project, tmp_path, server):
+    elsewhere = tmp_path / "elsewhere"
+    replace_with_link(project[0] / ".harness" / "trabajos", elsewhere)
+
+    status, _, body = get(server, VERDICT_URL)
+
+    assert status == NOT_FOUND
+    assert b"verdict" not in body
+
+
+def test_resolve_static_refuses_the_linked_board_and_jobs_folder(project, tmp_path):
+    root, web = project
+    harness = root / ".harness"
+    outside = tmp_path / "outside.json"
+    outside.write_text("x", encoding="utf-8")
+    replace_with_link(harness / "board.json", outside)
+    replace_with_link(harness / "trabajos", tmp_path / "elsewhere")
+
+    resolved = [trace_server.resolve_static(path, str(harness), str(web)) for path in ("/board.json", VERDICT_URL)]
+
+    assert resolved == [None, None]
+
+
+@pytest.mark.parametrize("method", ["TRACE", "CONNECT"])
+def test_trace_and_connect_are_refused_like_the_other_methods(server, method):
+    status, response, _ = get(server, "/api/jobs", method=method)
+
+    assert status == METHOD_NOT_ALLOWED
+    assert response.getheader("Allow") == "GET"
+
+
+def test_trace_with_a_foreign_host_is_forbidden(server):
+    status, _, _ = get(server, "/api/jobs", method="TRACE", headers={"Host": "evil.example"})
+
+    assert status == FORBIDDEN
+
+
+def test_a_payload_that_cannot_be_serialized_returns_500(seeded_server, monkeypatch):
+    monkeypatch.setattr(traces_query, "list_jobs", lambda conn: [object()])
+
+    status, _, body = get(seeded_server, "/api/jobs")
+
+    assert status == SERVER_ERROR
+    assert json.loads(body.decode("utf-8")) == {"error": trace_server.INTERNAL_ERROR_MESSAGE}
