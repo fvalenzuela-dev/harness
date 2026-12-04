@@ -78,7 +78,7 @@ JOB_IDS_SQL = (
 Row = Dict[str, Any]
 
 
-def _rows(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> List[Row]:
+def query_rows(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> List[Row]:
     """Run a ``SELECT`` and return its rows as dictionaries, whatever the row factory."""
     cursor = conn.execute(sql, params)
     names = [column[0] for column in cursor.description]
@@ -146,7 +146,7 @@ def fetch_job_events(
     if limit is not None:
         sql += " LIMIT ?"
         params.append(limit)
-    return [_event(row) for row in _rows(conn, sql, params)]
+    return [_event(row) for row in query_rows(conn, sql, params)]
 
 
 def job_events(conn: sqlite3.Connection, job_id: str, after_id: int = 0) -> List[Row]:
@@ -180,8 +180,8 @@ def job_agent_rows(conn: sqlite3.Connection, job_id: str) -> List[Row]:
         job_id: Job id.
     """
     main_pattern = traces_store.MAIN_AGENT_PREFIX + "%"
-    agents = _rows(conn, JOB_AGENTS_SQL, (job_id, main_pattern))
-    mains = _rows(conn, MAIN_AGENTS_SQL, (traces_store.MAIN_AGENT_PREFIX, job_id))
+    agents = query_rows(conn, JOB_AGENTS_SQL, (job_id, main_pattern))
+    mains = query_rows(conn, MAIN_AGENTS_SQL, (traces_store.MAIN_AGENT_PREFIX, job_id))
     return [agent for agent in agents + mains if not _is_phantom(agent)]
 
 
@@ -366,7 +366,7 @@ def _first_detail(events: Sequence[Row], key: str) -> Optional[Any]:
     return None
 
 
-def _job_summary(conn: sqlite3.Connection, job_id: str, now: str) -> Row:
+def job_summary(conn: sqlite3.Connection, job_id: str, now: str) -> Row:
     """Build the list entry of one job."""
     events = fetch_job_events(conn, job_id)
     agents = job_agent_rows(conn, job_id)
@@ -403,5 +403,5 @@ def list_jobs(conn: sqlite3.Connection, now: Optional[str] = None) -> List[Row]:
         ``duration_seconds``, ``tokens`` (consumed, ``None`` counted as 0) and ``agent_count``.
     """
     current = now or traces_store.utc_now_iso()
-    jobs = [_job_summary(conn, row["job_id"], current) for row in _rows(conn, JOB_IDS_SQL)]
+    jobs = [job_summary(conn, row["job_id"], current) for row in query_rows(conn, JOB_IDS_SQL)]
     return sorted(jobs, key=lambda job: job["started_at"] or "", reverse=True)
