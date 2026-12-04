@@ -156,3 +156,57 @@ def test_the_other_events_run_sync_with_a_five_second_timeout(event):
 
     assert [hook.get("async") for hook in found] == [None]
     assert [hook.get("timeout") for hook in found] == [HOOK_TIMEOUT_SECONDS]
+
+
+HEAVY_MODULES = ("sqlite3", "traces_store", "traces_redact")
+IMPORT_PROBE = (
+    "import sys, json; sys.path.insert(0, {script_dir!r}); import capture_trace; "
+    "code = capture_trace.main({payload!r}, {environ!r}); "
+    "print(json.dumps([code, [name for name in {heavy!r} if name in sys.modules]]))"
+)
+
+
+def loaded_heavy_modules(root, environ):
+    """Run the hook in a fresh interpreter and return the heavy modules it ended up importing."""
+    payload = json.dumps(
+        {"session_id": "s1", "cwd": str(root), "hook_event_name": "SessionStart"}
+    )
+    probe = IMPORT_PROBE.format(
+        script_dir=os.path.dirname(SCRIPT_PATH), payload=payload, environ=environ,
+        heavy=HEAVY_MODULES,
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", probe], capture_output=True, text=True, timeout=30,
+    )
+    code, loaded = json.loads(result.stdout)
+    assert code == SUCCESS_EXIT_CODE
+    return loaded
+
+
+def test_hook_imports_no_storage_modules_in_a_project_without_harness_dir(tmp_path):
+    root = tmp_path / "plain"
+    root.mkdir()
+
+    loaded = loaded_heavy_modules(root, {"CLAUDE_PROJECT_DIR": str(root)})
+
+    assert loaded == []
+
+
+def test_hook_imports_no_storage_modules_when_traces_are_off(tmp_path):
+    root = tmp_path / "off"
+    (root / ".harness").mkdir(parents=True)
+
+    loaded = loaded_heavy_modules(
+        root, {"CLAUDE_PROJECT_DIR": str(root), "HARNESS_TRACES": "off"}
+    )
+
+    assert loaded == []
+
+
+def test_hook_still_loads_storage_modules_when_harness_dir_exists(tmp_path):
+    root = tmp_path / "used"
+    (root / ".harness").mkdir(parents=True)
+
+    loaded = loaded_heavy_modules(root, {"CLAUDE_PROJECT_DIR": str(root)})
+
+    assert set(loaded) == set(HEAVY_MODULES)
