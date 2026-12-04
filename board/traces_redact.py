@@ -174,7 +174,7 @@ def _redact_value(value: Any, depth: int, budget: List[int]) -> Any:
         return value
     if isinstance(value, dict):
         return {
-            key_text: _redact_entry(key_text, item, depth, budget)
+            redact_text(key_text, INPUT_LIMIT): _redact_entry(key_text, item, depth, budget)
             for key_text, item in (
                 (_safe_str(key)[:INPUT_LIMIT], item) for key, item in value.items()
             )
@@ -244,7 +244,10 @@ def redact_tool_input(tool_name: Any, tool_input: Any) -> Dict[str, Any]:
     Returns:
         For ``Write``/``Edit``/``MultiEdit``/``NotebookEdit``, only the path and
         ``content_chars``; for any other tool, the input with every text masked and
-        trimmed. A value that is not a dictionary yields an empty dictionary.
+        trimmed (dictionary keys included). The whole input shares a budget of about
+        ``INPUT_BUDGET`` (20 000) characters: once it runs out, the remaining values
+        become ``[omitido por tamaño]``. A value that is not a dictionary yields an
+        empty dictionary.
     """
     if not isinstance(tool_input, dict):
         return {}
