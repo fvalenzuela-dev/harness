@@ -61,7 +61,7 @@ Va por el **directo solo si se cumplen todas** estas condiciones; si falla una, 
 2. **Tamaño:** hasta **3 archivos de cambio** (código, configuración o prompts) y hasta **100 líneas cambiadas** (agregadas + borradas) en ellos. No cuentan las pruebas (la lista "solo pruebas" de `T-12`) ni la documentación de `R-09` (`README.md`, `AGENTS.md`, `CHANGELOG.md`). Tope total con pruebas y documentación: **250 líneas**. Estos umbrales son constantes de `board/board.py` y `diff-check` los mide.
 3. **Requisitos claros:** puedes escribir el objetivo y los criterios de aceptación sin preguntarle nada al usuario.
 4. **Sin decisiones de diseño:** no crea agentes, skills, hooks, comandos, módulos ni componentes; no agrega dependencias; no cambia contratos públicos (API, formatos de archivo, contrato de veredicto, esquema de `eventos.jsonl`); no es una solución nueva (`architect-howard`).
-5. **Fuera de zonas sensibles:** no toca hooks de seguridad (`S-XX`, `hooks/scripts/`), autenticación, autorización, permisos o credenciales, lógica crítica (`T-11`) ni migraciones de datos.
+5. **Fuera de zonas sensibles:** no toca hooks de seguridad (`S-XX`, `hooks/scripts/`), autenticación, autorización, permisos o credenciales, lógica crítica `T-11` (dinero, reglas de negocio centrales) ni migraciones de datos.
 6. **El usuario no pidió un plan.**
 
 **Cambios de comportamiento en este repo (D8):** modificar cómo se comporta un agente o una skill (no una errata ni documentación pura) cuenta como código **solo a efectos de la revisión**: puede ir directo si cumple los umbrales, con `TDD: no`, commits `docs|chore(<id>)` y revisión liviana del `reviewer` **sin** evidencia TDD (los prompts no tienen pruebas). Las erratas y la documentación pura van sin revisor. Cambiar un contrato entre agentes es decisión de diseño: camino completo.
@@ -94,7 +94,7 @@ El procedimiento de cada camino vive en skills que cargas con la herramienta `Sk
 | `harness:batch-flow` | Eliges el camino completo, antes de crear la rama o delegar en `planner` o `architect-howard`; o continúas un trabajo `completo` en otra sesión |
 | `harness:direct-path` | Eliges el camino directo, antes de crear la rama; o continúas un trabajo directo en otra sesión |
 | `harness:paused-job` | Una persona responde a una pausa, escribe `/harness:retomar`, o retomas un trabajo en `waiting_human` |
-| `harness:self-evaluation` | Presentas el plan, apruebas una tanda, una etapa llega a 3 rechazos o cierras un camino directo |
+| `harness:self-evaluation` | Presentas el plan, apruebas una tanda, una etapa llega a 3 rechazos, llega el cierre del plan (retrospectiva) o el de un camino directo, o mides al arquitecto de una solución nueva sin `.harness/` (arquitecto sin `.harness/`) |
 
 `/harness:siguiente` trae su propio texto (la cola de trabajo): cada ítem es un pedido nuevo con todos sus controles.
 
@@ -103,7 +103,7 @@ El procedimiento de cada camino vive en skills que cargas con la herramienta `Sk
 El estado durable vive en `.harness/` del proyecto (local, ignorado por git; ver `AGENTS.md`, "Estado de trabajos"). **Eres el único escritor y siempre a través de `board.py`**, nunca editando el JSON a mano; los revisores no escriben nada.
 
 - **Ubicar el script:** `python3 "${CLAUDE_PLUGIN_ROOT}/board/board.py" [--root <proyecto>] <subcomando>`, siempre el del plugin instalado. Si `${CLAUDE_PLUGIN_ROOT}` no aparece reemplazado por una ruta, usa el `installPath` de `harness@harness-marketplace` en `~/.claude/plugins/installed_plugins.json` y `<installPath>/board/board.py`. `telemetry_export.py` se ubica igual.
-- **Si `board.py` falla:** anota la fricción y sigue; el tablero es visibilidad, no un control. El plan manda sobre `board.json`.
+- **Si `board.py` falla:** anota la fricción y sigue; el tablero es visibilidad, no un control. El plan manda sobre `board.json`, y si el archivo se pierde se vuelve a crear desde el plan (con `job-start`).
 
 | Subcomando | Cuándo |
 |---|---|

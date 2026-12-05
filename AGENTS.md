@@ -78,7 +78,7 @@ Los cambios chicos y claros no necesitan plan ni tandas: el orquestador clasific
 - **Escalamiento:** si el diff supera un umbral, aparece una decisión de diseño o una zona sensible, o el usuario lo pide, el trabajo pasa al flujo completo: los commits se conservan y la etapa 1 del plan los absorbe.
 - **Telemetría:** al cerrar, `telemetry_export.py --direct` escribe líneas en `eventos.jsonl` con `camino: "directo"`, sin reporte `.md` (skill [`self-evaluation`](./skills/self-evaluation/SKILL.md)).
 
-Los umbrales y la clasificación están en la sección "Elegir el camino" de [`agents/orchestrator.md`](./agents/orchestrator.md) y el procedimiento en la skill [`direct-path`](./skills/direct-path/SKILL.md) (procedimiento).
+Los umbrales y la clasificación están en la sección "Elegir el camino" de [`agents/orchestrator.md`](./agents/orchestrator.md) y el procedimiento en la skill [`direct-path`](./skills/direct-path/SKILL.md).
 
 ## Desarrollo guiado por pruebas (TDD)
 
