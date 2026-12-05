@@ -362,3 +362,68 @@ def test_retomar_command_tells_to_load_the_paused_job_skill():
     text = read_destination("commands/retomar.md")
 
     assert "carga `harness:paused-job`" in text
+
+
+DOC_FILES = ["AGENTS.md", "README.md"]
+SMOKE_SECTION_TITLE = "### Probar cambios locales"
+SMOKE_SCENARIO_MARKERS = {
+    "rejection and resume": ["SendMessage", "harness:batch-flow"],
+    "pause by low confidence": ["low_confidence", "waiting_human"],
+    "escalation": ["harness:direct-path", "Esto creció"],
+    "resume": ["/harness:retomar", "harness:paused-job", "aprobar", "devolver"],
+    "queue": ["/harness:siguiente", "backlog.md"],
+    "where to check": ["/harness:tablero", "board.json"],
+}
+
+
+def direct_threshold_phrases() -> List[str]:
+    """Return the numeric phrases of the direct path limits that only the core and board.py may state."""
+    return [
+        f"{board.MAX_DIRECT_CHANGE_FILES} archivos de cambio",
+        f"{board.MAX_DIRECT_CHANGE_LINES} líneas",
+        f"{board.MAX_DIRECT_TOTAL_LINES} líneas",
+    ]
+
+
+def batch_threshold_phrases() -> List[str]:
+    """Return the numeric phrases of the batch size limits that live in planner, batch-flow and board.py."""
+    return ["400 líneas", f"{board.MAX_BATCH_LINES} líneas", f"{board.MAX_BATCH_FILES} archivos"]
+
+
+def smoke_section() -> str:
+    """Return the text of the README section that lists the orchestrator smoke scenarios."""
+    text = read_destination("README.md")
+    if SMOKE_SECTION_TITLE not in text:
+        return ""
+    return text.split(SMOKE_SECTION_TITLE, 1)[1].split("\n### ", 1)[0]
+
+
+@pytest.mark.parametrize("relative", DOC_FILES)
+def test_docs_do_not_repeat_the_direct_path_thresholds(relative):
+    text = read_destination(relative)
+
+    assert [phrase for phrase in direct_threshold_phrases() if phrase in text] == []
+
+
+@pytest.mark.parametrize("relative", DOC_FILES)
+def test_docs_do_not_repeat_the_batch_size_thresholds(relative):
+    text = read_destination(relative)
+
+    assert [phrase for phrase in batch_threshold_phrases() if phrase in text] == []
+
+
+@pytest.mark.parametrize("relative", DOC_FILES)
+def test_docs_point_to_the_core_or_the_direct_path_skill(relative):
+    text = read_destination(relative)
+
+    assert "agents/orchestrator.md" in text or "skills/direct-path/SKILL.md" in text
+
+
+@pytest.mark.parametrize("scenario", sorted(SMOKE_SCENARIO_MARKERS))
+def test_readme_smoke_section_covers_each_scenario(scenario):
+    section = smoke_section()
+
+    missing = [marker for marker in SMOKE_SCENARIO_MARKERS[scenario] if marker not in section]
+
+    assert section
+    assert missing == []
