@@ -1,6 +1,6 @@
 """Read-only statistics over ``.harness/traces.db``: tool details, per-job and cross-job numbers.
 
-The batch, iteration and wait attribution is reused from ``traces_query`` (the cascade lanes
+The stage, iteration and wait attribution is reused from ``traces_query`` (the cascade lanes
 and the harness events), never copied. Percentages and rates are ``None`` when there is nothing
 to divide by, and ``None`` token totals count as 0 so unmeasured agents never break a sum.
 """
@@ -112,10 +112,10 @@ def _verdict_counts(events: Sequence[Row]) -> Tuple[Dict[Optional[int], int], in
     """Return rejections per stage and the number of approved verdicts.
 
     A verdict re-registered by the same reviewer for the same stage and iteration replaces
-    the previous one (the last wins); the batch is part of the key, so a stage reviewed again in
-    another batch keeps both. A rejection is counted per round, like ``board.json``:
-    once per (batch, stage, iteration) with at least one rejecting reviewer. Every stage with a
-    verdict appears, even with 0 rejections.
+    the previous one (the last wins); the (old) batch is part of the key, so a stage reviewed
+    again in another batch keeps both; new events have no batch. A rejection is counted per
+    round, like ``board.json``: once per (batch, stage, iteration) with at least one rejecting
+    reviewer. Every stage with a verdict appears, even with 0 rejections.
     """
     latest: Dict[Tuple[Optional[int], Optional[str], Optional[int], Optional[int]], Optional[str]] = {}
     for event in events:
@@ -150,7 +150,7 @@ def _job_data(conn: sqlite3.Connection, job_id: str, now: str) -> Tuple[List[Row
     rounds: Dict[Optional[int], int] = defaultdict(int)
     for event in events:
         if event["kind"] == KIND_REVIEW_START:
-            rounds[event["batch"]] += 1
+            rounds[traces_query.round_stage(event)] += 1
     human_approvals = sum(
         event["kind"] == KIND_RESUME and event["detail"].get("decision") == board.DECISION_APPROVE
         for event in events
@@ -163,8 +163,8 @@ def _job_data(conn: sqlite3.Connection, job_id: str, now: str) -> Tuple[List[Row
         "human_wait_seconds": waits,
         "tokens": summary["tokens"],
         "by_agent_type": _agent_type_stats(timeline),
-        "rounds_by_batch": [
-            {"batch": batch, "rounds": rounds[batch]} for batch in sorted(rounds, key=_numeric_order)
+        "rounds_by_stage": [
+            {"stage": stage, "rounds": rounds[stage]} for stage in sorted(rounds, key=_numeric_order)
         ],
         "rejections_by_stage": [
             {"stage": stage, "rejections": rejections[stage]}
@@ -188,11 +188,12 @@ def job_stats(conn: sqlite3.Connection, job_id: str, now: Optional[str] = None) 
     Returns:
         ``total_seconds``, ``harness_seconds`` (total minus waits for a person),
         ``human_wait_seconds``, consumed ``tokens``, ``by_agent_type`` (agents, seconds,
-        tokens), ``rounds_by_batch``, ``rejections_by_stage`` (``RECHAZADA`` verdicts),
+        tokens), ``rounds_by_stage`` (``None`` for old rounds of several stages),
+        ``rejections_by_stage`` (``RECHAZADA`` verdicts),
         ``tools`` (calls, errors, error rate), ``tool_error_rate`` (errors / closed calls;
         running calls do not count) and ``approvals`` (approved verdicts vs ``resume approve``;
-        ``reviewers`` counts the ``APROBADA`` verdicts of every batch, so a stage re-reviewed and
-        approved in another batch adds 2).
+        ``reviewers`` counts the ``APROBADA`` verdicts of every round, and the old ones keep their
+        batch in the key, so a stage re-reviewed and approved in another batch adds 2).
     """
     return _job_data(conn, job_id, now or traces_store.utc_now_iso())[1]
 
@@ -246,7 +247,7 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
         jobs), ``avg_rejections_per_stage`` (rejections over the (job, stage) pairs that
         got a verdict), ``human_wait_percent`` (share of the total
         time spent waiting for a person) and ``approvals`` (reviewers vs person; reviewer
-        approvals are counted per batch, see ``job_stats``). Rates are
+        approvals are counted per old batch, see ``job_stats``). Rates are
         ``None`` when there is nothing to divide by.
     """
     current = now or traces_store.utc_now_iso()

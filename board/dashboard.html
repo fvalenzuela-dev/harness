@@ -247,7 +247,8 @@ const TEXT_PAUSE_SINCE = "desde {since}";
 const TEXT_PENDING_REVIEWER = "{reviewer}: pendiente";
 const TEXT_VERDICT_CHIP = "{reviewer}{stage}: {result} ({confidence} %)";
 const TEXT_STAGE_PART = " · etapa {stage}";
-const TEXT_BATCH = "Tanda {batch}";
+const TEXT_REVIEW_STAGE = "Etapa {stage}";
+const TEXT_BATCH = "Tanda {batch} (histórica)";
 const TEXT_ITERATION = "Iteración {iteration}";
 const TEXT_STAGES_PROGRESS = "Etapas aprobadas: {done} de {total}";
 const TEXT_NO_REVIEW = "Sin ronda de revisión todavía";
@@ -353,7 +354,9 @@ function buildCard(job) {
 
   const review = job.review;
   const parts = [];
-  if (review && review.batch !== null && review.batch !== undefined) {
+  if (review && review.stage !== null && review.stage !== undefined) {
+    parts.push(fill(TEXT_REVIEW_STAGE, { stage: review.stage }));
+  } else if (review && review.batch !== null && review.batch !== undefined) {
     parts.push(fill(TEXT_BATCH, { batch: review.batch }));
   }
   if (review) {

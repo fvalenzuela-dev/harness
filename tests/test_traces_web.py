@@ -293,3 +293,37 @@ def test_has_no_unnamed_number_constant_or_reviewer_literal_in_actor_text():
     assert text != ""
     assert re.search(r"\bTEN\b", text) is None
     assert '"reviewer"' not in function_body(text, "actorText")
+
+
+def test_lane_group_uses_the_stage_and_marks_batches_as_historic():
+    text = read_traces()
+    body = function_body(text, "laneGroup")
+
+    assert "lane.stage" in body
+    assert 'const TEXT_GROUP_STAGE = "Etapa {stage}";' in text
+    assert 'const TEXT_GROUP_PLANNING = "Planificación";' in text
+    assert 'const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";' in text
+    assert 'const TEXT_GROUP_UNASSIGNED = "Sin etapa asignada";' in text
+    assert "Sin tanda asignada" not in text
+    assert "tanda 0" not in text
+
+
+def test_lane_group_takes_the_number_from_the_stage_and_falls_back_to_the_batch():
+    body = function_body(read_traces(), "laneGroup")
+
+    assert re.search(r"const number = hasStage \? lane\.stage : lane\.batch;", body) is not None
+    assert re.search(r"const template = hasStage \? TEXT_GROUP_STAGE : TEXT_GROUP_BATCH;", body) is not None
+    assert re.search(r"const kind = hasStage \? ORDER_STAGE : ORDER_BATCH;", body) is not None
+
+
+def test_lane_label_no_longer_reads_the_removed_stages_field():
+    text = read_traces()
+
+    assert "lane.stages" not in text
+    assert "TEXT_LANE_STAGES" not in text
+
+
+def test_batch_wording_only_appears_in_the_historic_templates():
+    lines = [line for line in read_traces().splitlines() if "Tanda" in line]
+
+    assert lines == ['const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";']

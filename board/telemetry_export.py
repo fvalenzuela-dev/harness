@@ -1,19 +1,19 @@
 """Export the telemetry of a job from ``.harness/traces.db`` to ``eventos.jsonl``.
 
-Run it as ``python3 -I telemetry_export.py --root <project> --id <job> (--batch N | --planner |
+Run it as ``python3 -I telemetry_export.py --root <project> --id <job> (--stage N | --planner |
 --direct) [--telemetry-dir DIR]``. It reads the database read-only, reusing the cascade and the
-batch/iteration attribution of ``traces_query`` and
+stage/iteration attribution of ``traces_query`` and
 writes one JSON line per measurement with the schema of the ``self-evaluation`` skill (section 5)
 plus ``fuente`` and the split token fields. ``tokens`` keeps meaning the context size
 (``context_tokens``, comparable with the history); the consumed tokens go in ``tokens_entrada``,
 ``tokens_salida``, ``tokens_cache_lectura`` and ``tokens_cache_escritura``.
 
 What is missing is ``null``, never estimated; ``segundos`` outside (0, 86 400) is ``null`` too.
-The lines of the same plan and batch are replaced atomically (idempotent). A ``hooks+manual``
+The lines of the same plan, path and stage are replaced atomically (idempotent). A ``hooks+manual``
 or ``manual`` line (completed or written by hand by the orchestrator) of the same key is replaced
 too, but the manual values stay in the fields the new calculation leaves ``null``; one without a
-counterpart is kept as is. Lines of other plans and old lines without ``fuente`` are kept untouched. The Markdown table of the batch goes to
-stdout for the report.
+counterpart is kept as is. Lines of other plans, old lines without ``fuente`` and old lines with a
+``tanda`` are kept untouched. The Markdown table of the stage goes to stdout for the report.
 """
 
 import argparse
@@ -46,10 +46,10 @@ SOURCE_FIELD = "fuente"
 HAND_SOURCES = (SOURCE_MANUAL, SOURCE_MIXED)
 OWN_SOURCES = (SOURCE_HOOKS, *HAND_SOURCES)
 LINE_KEY_FIELDS = ("agente", "iteracion", "etapa")
+LEGACY_BATCH_FIELD = "tanda"
 PATH_COMPLETE = "completo"
 PATH_DIRECT = "directo"
 AGENT_WALL = "revision_pared"
-AGENT_BATCH_TOTAL = "tanda_total"
 AGENT_STAGE_TOTAL = "etapa_total"
 AGENT_DIRECT_TOTAL = "directo_total"
 IMPLEMENTER = traces_query.IMPLEMENTER_TYPE
@@ -58,7 +58,6 @@ ROLE_ORDER = {name: position for position, name in enumerate(DELEGATED_TYPES)}
 KIND_SUBAGENT_START = "subagent_start"
 KIND_SUBAGENT_STOP = "subagent_stop"
 KIND_DELEGATION = "delegation"
-KIND_VERDICT_LINE = "verdict"
 KIND_WALL = "wall"
 KIND_TOTAL = "total"
 TABLE_KINDS = (KIND_DELEGATION, KIND_WALL)
@@ -88,21 +87,19 @@ WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}"
 MIN_TURNS_FROM_EVENTS = 2
 ROW_TEMPLATE = "| {} | {} | {} | {} | {} | {} |"
 WALL_LABEL = "Revisión (pared)"
-BATCH_TITLE = "## Tanda {} — etapas {}"
+STAGE_TITLE = "## Etapa {}"
 PLANNING_TITLE = "## Planificación"
 DIRECT_TITLE = "## Camino directo"
-STAGE_BULLET = "E{}: {}, {} rechazos"
-TOTAL_BULLET = "- **Total de la tanda:** {} · {} de sub-agentes (sin espera de usuario)."
+RESULT_BULLET = "- **Resultado:** {}"
+TOTAL_BULLET = "- **Total de la etapa:** {} · {} de sub-agentes (sin espera de usuario)."
 DIRECT_TOTAL_BULLET = "- **Total:** {} · {} de sub-agentes."
 SECONDS_TEMPLATE = "{} s"
 TOKENS_TEMPLATE = "{} tokens"
 TOKENS_NOT_MEASURED = "tokens no medidos"
 REPORT_TEMPLATE = "{date}_{job_id}"
 READ_ERROR_MESSAGE = "No se pudo leer {path}: {detail}"
-STAGES_BULLET = "- **Etapas:** "
 WAIT_BULLET = "- **Espera de usuario:** "
 REJECTIONS_BULLET = "- **Rechazos:** {} en total."
-VERDICT_CELL = "E{} {}{}"
 CONFIDENCE_SUFFIX = " ({})"
 NEW_FILE_MODE = 0o666
 EXIT_OK = 0
@@ -118,8 +115,6 @@ class Meta(NamedTuple):
     plan: str
     report: Optional[str]
     path: str
-    batch: Optional[int]
-    stages: Optional[List[int]]
     date: str
 
 
@@ -129,6 +124,7 @@ class Export(NamedTuple):
     lines: List[Row]
     title: str
     bullets: List[str]
+    stage: Optional[int]
 
 
 def sane_seconds(value: Optional[float]) -> Optional[int]:
@@ -167,8 +163,7 @@ def make_line(
     """Build one ``eventos.jsonl`` line (keys starting with ``_`` are for the table only)."""
     line: Row = {
         "fecha": meta.date, "proyecto": meta.project, "plan": meta.plan, "reporte": meta.report,
-        "tanda": meta.batch, "etapas": meta.stages, "etapa": stage, "camino": path_kind,
-        "iteracion": iteration, "agente": agent, "segundos": seconds, "tokens": tokens["tokens"],
+        "etapa": stage, "camino": path_kind, "iteracion": iteration, "agente": agent, "segundos": seconds, "tokens": tokens["tokens"],
         "resultado": result, "confianza": confidence,
     }
     if resumed is not None:
@@ -246,13 +241,13 @@ def agent_lanes(timeline: Sequence[Row], types: Sequence[str]) -> List[Row]:
     ]
 
 
-def latest_verdicts(events: Sequence[Row], batch: int) -> Dict[Tuple[str, int, int], Tuple[Any, Any]]:
-    """Return ``(reviewer, stage, iteration) -> (result, confidence)``; the last verdict wins."""
+def latest_verdicts(events: Sequence[Row], stage: int) -> Dict[Tuple[str, int], Tuple[Any, Any]]:
+    """Return ``(reviewer, iteration) -> (result, confidence)`` of a stage; the last verdict wins."""
     verdicts = {}
     for event in events:
-        if event["kind"] == board.TRACE_KIND_VERDICT and event["batch"] == batch:
+        if event["kind"] == board.TRACE_KIND_VERDICT and event["stage"] == stage:
             reviewer = (event["actor"] or "").removeprefix(board.TRACE_ACTOR_REVIEWER_PREFIX)
-            verdicts[(reviewer, event["stage"], event["iteration"])] = (
+            verdicts[(reviewer, event["iteration"])] = (
                 event["detail"].get("result"), event["detail"].get("confidence"),
             )
     return verdicts
@@ -267,29 +262,25 @@ def human_approved_stages(events: Sequence[Row]) -> Set[int]:
     return approved
 
 
-def stage_result(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]], stage: int, approved: Set[int]) -> Optional[str]:
+def stage_result(verdicts: Dict[Tuple[str, int], Tuple[Any, Any]], approved: bool) -> Optional[str]:
     """Final result of a stage from its last round: rejected if any reviewer rejected.
 
-    A manual-review verdict stays as is until a person approves the stage.
+    A manual-review verdict stays as is until a person approves the stage (``approved``).
     """
-    rounds = [key[2] for key in verdicts if key[1] == stage]
+    rounds = [key[1] for key in verdicts]
     if not rounds:
         return None
-    results = [value[0] for key, value in verdicts.items() if key[1] == stage and key[2] == max(rounds)]
+    results = [value[0] for key, value in verdicts.items() if key[1] == max(rounds)]
     if board.VERDICT_REJECTED in results:
         return board.VERDICT_REJECTED
-    if board.VERDICT_MANUAL_REVIEW in results and stage not in approved:
+    if board.VERDICT_MANUAL_REVIEW in results and not approved:
         return board.VERDICT_MANUAL_REVIEW
     return board.VERDICT_APPROVED
 
 
-def rejections_by_stage(verdicts: Dict[Tuple[str, int, int], Tuple[Any, Any]]) -> Dict[int, int]:
-    """Rejected rounds per stage of one batch: one per iteration with a rejecting reviewer."""
-    rounds = {(key[1], key[2]) for key, value in verdicts.items() if value[0] == board.VERDICT_REJECTED}
-    counts: Dict[int, int] = {key[1]: 0 for key in verdicts}
-    for stage, _ in rounds:
-        counts[stage] += 1
-    return counts
+def rejection_count(verdicts: Dict[Tuple[str, int], Tuple[Any, Any]]) -> int:
+    """Rejected rounds of a stage: one per iteration with a rejecting reviewer."""
+    return len({key[1] for key, value in verdicts.items() if value[0] == board.VERDICT_REJECTED})
 
 
 def human_wait_seconds(timeline: Sequence[Row], start: str, end: str) -> float:
@@ -304,11 +295,11 @@ def human_wait_seconds(timeline: Sequence[Row], start: str, end: str) -> float:
     return total
 
 
-def batch_interval(events: Sequence[Row], lanes: Sequence[Row], batch: int) -> Tuple[Optional[str], Optional[str]]:
-    """Return the first start and the last end of a batch (``None`` end while anything runs)."""
+def stage_interval(events: Sequence[Row], lanes: Sequence[Row], stage: Optional[int]) -> Tuple[Optional[str], Optional[str]]:
+    """Return the first start and the last end of a stage (``None`` end while anything runs)."""
     starts = [lane["started_at"] for lane in lanes if lane["started_at"]]
-    starts += [e["at"] for e in events if e["kind"] == board.TRACE_KIND_STAGE_SET and e["batch"] == batch]
-    ends = [e["at"] for e in events if e["kind"] == board.TRACE_KIND_VERDICT and e["batch"] == batch]
+    starts += [e["at"] for e in events if e["kind"] == board.TRACE_KIND_STAGE_SET and e["stage"] == stage]
+    ends = [e["at"] for e in events if e["kind"] == board.TRACE_KIND_VERDICT and e["stage"] == stage]
     if any(lane["ended_at"] is None for lane in lanes):
         return min(starts, default=None), None
     ends += [lane["ended_at"] for lane in lanes]
@@ -323,7 +314,7 @@ def interval_total(timeline: Sequence[Row], start: Optional[str], end: Optional[
     return waits, sane_seconds((traces_query.seconds_between(start, end) or 0) - waits)
 
 
-def wall_lines(meta: Meta, lanes: Sequence[Row], events: Sequence[Row], batch: int, single: Optional[int]) -> List[Row]:
+def wall_lines(meta: Meta, lanes: Sequence[Row], events: Sequence[Row], stage: int) -> List[Row]:
     """One ``revision_pared`` line per review round: from the round start to the last reviewer end."""
     lines = []
     reviewers = [lane for lane in lanes if lane["agent_type"] != IMPLEMENTER]
@@ -332,70 +323,52 @@ def wall_lines(meta: Meta, lanes: Sequence[Row], events: Sequence[Row], batch: i
         starts = [lane["started_at"] for lane in round_lanes if lane["started_at"]]
         starts += [
             e["at"] for e in events
-            if e["kind"] == board.TRACE_KIND_REVIEW_START and e["batch"] == batch and e["iteration"] == iteration
+            if e["kind"] == board.TRACE_KIND_REVIEW_START and traces_query.round_stage(e) == stage
+            and e["iteration"] == iteration
         ]
         ended = [lane["ended_at"] for lane in round_lanes]
         end = None if None in ended else max(ended)
         lines.append(make_line(
-            meta, AGENT_WALL, iteration, stage=single, path_kind=PATH_COMPLETE,
+            meta, AGENT_WALL, iteration, stage=stage, path_kind=PATH_COMPLETE,
             seconds=span_seconds(min(starts, default=None), end), tokens=token_fields(None),
             kind=KIND_WALL,
         ))
     return lines
 
 
-def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Export]:
-    """Build the lines of one batch; ``None`` when the database has nothing about it."""
+def stage_export(conn: Any, job_id: str, stage: int, meta: Meta) -> Optional[Export]:
+    """Build the lines of one stage; ``None`` when the database has nothing about it."""
     events = traces_query.fetch_job_events(conn, job_id)
     timeline = traces_query.job_timeline(conn, job_id)
-    lanes = [lane for lane in agent_lanes(timeline, DELEGATED_TYPES) if lane["batch"] == batch]
-    verdicts = latest_verdicts(events, batch)
-    reviews = [e for e in events if e["kind"] == board.TRACE_KIND_REVIEW_START and e["batch"] == batch]
-    stages = sorted({
-        stage for stage in
-        [e["stage"] for e in events if e["kind"] == board.TRACE_KIND_STAGE_SET and e["batch"] == batch]
-        + [stage for lane in lanes for stage in lane["stages"]]
-        + [stage for review in reviews for stage in review["detail"].get("stages") or []]
-        + [key[1] for key in verdicts]
-        if stage is not None
-    })
-    if not lanes and not stages:
+    lanes = [lane for lane in agent_lanes(timeline, DELEGATED_TYPES) if lane["stage"] == stage]
+    verdicts = latest_verdicts(events, stage)
+    reviews = [
+        e for e in events
+        if e["kind"] == board.TRACE_KIND_REVIEW_START and traces_query.round_stage(e) == stage
+    ]
+    stage_sets = [e for e in events if e["kind"] == board.TRACE_KIND_STAGE_SET and e["stage"] == stage]
+    if not (lanes or reviews or stage_sets or verdicts):
         return None
-    approved = human_approved_stages(events)
-    meta = meta._replace(batch=batch, stages=stages)
-    single = stages[0] if len(stages) == 1 else None
+    approved = stage in human_approved_stages(events)
     lines = []
     for turn in delegation_turns(lanes, events):
         lane = turn["lane"]
         iteration = lane["iteration"] if lane["iteration"] is None else lane["iteration"] + turn["index"]
-        verdict = verdicts.get((lane["agent_type"], single, iteration), (None, None))
-        lines.append(turn_line(meta, turn, iteration, single, PATH_COMPLETE, verdict))
-    if single is None:
-        for (reviewer, stage, iteration), (result, confidence) in sorted(verdicts.items()):
-            lines.append(make_line(
-                meta, reviewer, iteration, stage=stage, path_kind=PATH_COMPLETE, seconds=None,
-                tokens=token_fields(None), result=result, confidence=confidence,
-                kind=KIND_VERDICT_LINE,
-            ))
-    lines += wall_lines(meta, lanes, events, batch, single)
-    start, end = batch_interval(events, lanes, batch)
+        verdict = verdicts.get((lane["agent_type"], iteration), (None, None))
+        lines.append(turn_line(meta, turn, iteration, stage, PATH_COMPLETE, verdict))
+    lines += wall_lines(meta, lanes, events, stage)
+    start, end = stage_interval(events, lanes, stage)
     waits, total = interval_total(timeline, start, end)
     totals = sum_token_fields([lane["tokens"] for lane in lanes])
     rounds = [lane["iteration"] for lane in lanes if lane["iteration"] is not None]
-    rounds += [key[2] for key in verdicts] + [review["iteration"] for review in reviews]
-    for stage in stages:
-        stage_rounds = [key[2] for key in verdicts if key[1] == stage]
-        lines.append(make_line(
-            meta, AGENT_STAGE_TOTAL, max(stage_rounds, default=1), stage=stage, path_kind=PATH_COMPLETE,
-            seconds=total if single else None, tokens=totals if single else token_fields(None),
-            result=stage_result(verdicts, stage, approved), kind=KIND_TOTAL,
-        ))
+    rounds += [key[1] for key in verdicts] + [review["iteration"] for review in reviews]
+    result = stage_result(verdicts, approved)
     lines.append(make_line(
-        meta, AGENT_BATCH_TOTAL, max(rounds, default=1), stage=None, path_kind=PATH_COMPLETE,
-        seconds=total, tokens=totals, kind=KIND_TOTAL,
+        meta, AGENT_STAGE_TOTAL, max(rounds, default=1), stage=stage, path_kind=PATH_COMPLETE,
+        seconds=total, tokens=totals, result=result, kind=KIND_TOTAL,
     ))
-    return Export(lines, BATCH_TITLE.format(batch, ", ".join(map(str, stages))),
-                  batch_bullets(stages, verdicts, approved, total, totals["tokens"], waits))
+    return Export(lines, STAGE_TITLE.format(stage),
+                  stage_bullets(result, rejection_count(verdicts), total, totals["tokens"], waits), stage)
 
 
 def tokens_text(tokens: Optional[int]) -> str:
@@ -403,20 +376,14 @@ def tokens_text(tokens: Optional[int]) -> str:
     return TOKENS_NOT_MEASURED if tokens is None else TOKENS_TEMPLATE.format(tokens)
 
 
-def batch_bullets(stages: Sequence[int], verdicts: Dict, approved: Set[int], total: Optional[int],
+def stage_bullets(result: Optional[str], rejections: int, total: Optional[int],
                   tokens: Optional[int], waits: float) -> List[str]:
-    """Bullets of the report template: total, stages, user wait and rejections."""
-    rejections = rejections_by_stage(verdicts)
-    per_stage = [
-        STAGE_BULLET.format(
-            stage, stage_result(verdicts, stage, approved) or NO_VERDICT, rejections.get(stage, 0))
-        for stage in stages
-    ]
+    """Bullets of the report template: total, result, user wait and rejections."""
     return [
         TOTAL_BULLET.format(format_seconds(total), tokens_text(tokens)),
-        STAGES_BULLET + " · ".join(per_stage),
+        RESULT_BULLET.format(result or NO_VERDICT),
         WAIT_BULLET + (format_seconds(round(waits)) if waits else NO_WAIT),
-        REJECTIONS_BULLET.format(sum(rejections.get(stage, 0) for stage in stages)),
+        REJECTIONS_BULLET.format(rejections),
     ]
 
 
@@ -426,14 +393,13 @@ def format_seconds(value: Optional[int]) -> str:
 
 
 def planner_export(conn: Any, job_id: str, meta: Meta) -> Optional[Export]:
-    """Lines of the architect and the planner: batch 0, stages ``[0]``."""
+    """Lines of the architect and the planner: stage 0."""
     lanes = agent_lanes(traces_query.job_timeline(conn, job_id), tuple(traces_query.PLANNING_TYPES))
     if not lanes:
         return None
-    meta = meta._replace(batch=traces_query.PLANNING_BATCH, stages=[PLANNING_STAGE])
     events = traces_query.fetch_job_events(conn, job_id)
     lines = counted_lines(meta, delegation_turns(lanes, events), PLANNING_STAGE, PATH_COMPLETE)
-    return Export(lines, PLANNING_TITLE, [])
+    return Export(lines, PLANNING_TITLE, [], PLANNING_STAGE)
 
 
 def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> Optional[Export]:
@@ -443,9 +409,9 @@ def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> 
     lanes = agent_lanes(timeline, DELEGATED_TYPES)
     if not lanes:
         return None
-    meta = meta._replace(report=None, batch=None, stages=None)
+    meta = meta._replace(report=None)
     lines = counted_lines(meta, delegation_turns(lanes, events), None, PATH_DIRECT)
-    start, end = batch_interval(events, lanes, None)
+    start, end = stage_interval(events, lanes, None)
     job_starts = [e["at"] for e in events if e["kind"] == KIND_JOB_START]
     if job_starts:
         start = min(job_starts + ([start] if start else []))
@@ -456,10 +422,10 @@ def direct_export(conn: Any, job_id: str, meta: Meta, result: Optional[str]) -> 
         path_kind=PATH_DIRECT, seconds=total, tokens=totals, result=result, kind=KIND_TOTAL,
     ))
     bullet = DIRECT_TOTAL_BULLET.format(format_seconds(total), tokens_text(totals["tokens"]))
-    return Export(lines, DIRECT_TITLE, [bullet])
+    return Export(lines, DIRECT_TITLE, [bullet], None)
 
 
-def table_row(line: Row, verdict_lines: Sequence[Row]) -> str:
+def table_row(line: Row) -> str:
     """Render one delegation or wall line as a row of the report table."""
     agent = line["agente"]
     if agent == AGENT_WALL:
@@ -473,21 +439,12 @@ def table_row(line: Row, verdict_lines: Sequence[Row]) -> str:
     tools = NO_VALUE if uses is None or agent != IMPLEMENTER else str(uses)
     return ROW_TEMPLATE.format(
         line["iteracion"], agent + (RESUMED_SUFFIX if resumed else ""),
-        format_seconds(line["segundos"]), tokens, tools, result_cell(line, verdict_lines))
+        format_seconds(line["segundos"]), tokens, tools, result_cell(line))
 
 
-def result_cell(line: Row, verdict_lines: Sequence[Row]) -> str:
-    """Result column of a reviewer row: its verdict, or the verdict of each stage."""
-    if line["agente"] == IMPLEMENTER:
-        return NO_VALUE
-    rounds = [
-        verdict for verdict in verdict_lines
-        if verdict["agente"] == line["agente"] and verdict["iteracion"] == line["iteracion"]
-    ]
-    if rounds:
-        return " · ".join(
-            VERDICT_CELL.format(v["etapa"], v["resultado"], confidence_suffix(v["confianza"])) for v in rounds)
-    if line["resultado"] is None:
+def result_cell(line: Row) -> str:
+    """Result column of a reviewer row: its verdict with the confidence, if any."""
+    if line["agente"] == IMPLEMENTER or line["resultado"] is None:
         return NO_VALUE
     return line["resultado"] + confidence_suffix(line["confianza"])
 
@@ -500,9 +457,8 @@ def confidence_suffix(confidence: Optional[float]) -> str:
 def render_markdown(export: Export) -> str:
     """Render the title, the table of the template and the bullets."""
     delegations = [line for line in export.lines if line[EXTRA_PREFIX + "kind"] in TABLE_KINDS]
-    verdict_lines = [line for line in export.lines if line[EXTRA_PREFIX + "kind"] == KIND_VERDICT_LINE]
     delegations.sort(key=lambda line: (line["iteracion"] or 0, ROLE_ORDER.get(line["agente"], len(ROLE_ORDER))))
-    rows = [table_row(line, verdict_lines) for line in delegations]
+    rows = [table_row(line) for line in delegations]
     parts = [export.title, "", *TABLE_HEADER, *rows, "", *export.bullets]
     return "\n".join(parts) + "\n"
 
@@ -512,16 +468,18 @@ def public_line(line: Row) -> Row:
     return {key: value for key, value in line.items() if not key.startswith(EXTRA_PREFIX)}
 
 
-def parse_own_line(raw: str, meta: Meta, path_kind: str) -> Optional[Row]:
+def parse_own_line(raw: str, meta: Meta, path_kind: str, stage: Optional[int]) -> Optional[Row]:
     """Return the stored line when it belongs to this export, else ``None``.
 
-    Only lines with ``fuente`` ``hooks``, ``hooks+manual`` or ``manual`` of the same plan, batch
-    and path count as own; old lines without ``fuente`` and unparseable lines do not.
+    Only lines with ``fuente`` ``hooks``, ``hooks+manual`` or ``manual`` of the same plan, path
+    and stage, and without a ``tanda`` count as own; old lines without ``fuente``, old lines with
+    a ``tanda`` and unparseable lines do not.
 
     Args:
         raw: One line of ``eventos.jsonl``.
-        meta: Plan and batch of the current export.
+        meta: Plan of the current export.
         path_kind: ``camino`` of the current export.
+        stage: ``etapa`` of the current export.
 
     Returns:
         The parsed line, or ``None`` when it is not one of this export.
@@ -534,7 +492,7 @@ def parse_own_line(raw: str, meta: Meta, path_kind: str) -> Optional[Row]:
         return None
     own = (
         line.get(SOURCE_FIELD) in OWN_SOURCES and line.get("plan") == meta.plan
-        and line.get("tanda") == meta.batch and line.get("camino") == path_kind
+        and line.get(LEGACY_BATCH_FIELD) is None and line.get("etapa") == stage and line.get("camino") == path_kind
     )
     return line if own else None
 
@@ -592,7 +550,7 @@ def write_events(path: str, export: Export, meta: Meta, path_kind: str) -> None:
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as handle:
             for raw in handle.read().splitlines():
-                own = parse_own_line(raw, meta, path_kind)
+                own = parse_own_line(raw, meta, path_kind, export.stage)
                 if own is None:
                     kept.append(raw)
                 else:
@@ -635,7 +593,7 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument("--root", default=os.getcwd(), help="Project root (default: current folder).")
     parser.add_argument("--id", required=True, help="Job id.")
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--batch", type=int, help="Batch number to export.")
+    mode.add_argument("--stage", type=int, help="Stage number to export.")
     mode.add_argument("--planner", action="store_true", help="Export the architect and planner.")
     mode.add_argument("--direct", action="store_true", help="Export a direct-path job.")
     parser.add_argument("--telemetry-dir", help="Telemetry folder (default: $HARNESS_TELEMETRY_DIR).")
@@ -651,7 +609,7 @@ def build_export(conn: Any, args: argparse.Namespace, meta: Meta) -> Tuple[Optio
         return planner_export(conn, args.id, meta), PATH_COMPLETE
     if args.direct:
         return direct_export(conn, args.id, meta, args.result), PATH_DIRECT
-    return batch_export(conn, args.id, args.batch, meta), PATH_COMPLETE
+    return stage_export(conn, args.id, args.stage, meta), PATH_COMPLETE
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -669,7 +627,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     project = args.project or os.path.basename(root)
     meta = Meta(
         project, args.id, args.report or default_report(root, args.id),
-        os.path.join(telemetry, project, EVENTS_FILE_NAME), None, None,
+        os.path.join(telemetry, project, EVENTS_FILE_NAME),
         datetime.now(timezone.utc).strftime(DATE_FORMAT),
     )
     try:
@@ -682,7 +640,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if export is None:
         print(NO_JOB_MESSAGE.format(job=args.id), file=sys.stderr)
         return EXIT_ERROR
-    meta = meta._replace(batch=export.lines[0]["tanda"])
     try:
         write_events(meta.path, export, meta, path_kind)
     except OSError as error:

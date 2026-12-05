@@ -33,7 +33,11 @@ def start_job(root, *extra, path="completo"):
 
 
 def start_staged_job(root):
-    return start_job(root, "--plan", ".harness/planes/demo-20261129.md", "--stage", "1|First|1", "--stage", "2|Second|1")
+    exit_code = start_job(
+        root, "--plan", ".harness/planes/demo-20261129.md", "--stage", "1|First", "--stage", "2|Second"
+    )
+    assert exit_code == SUCCESS_EXIT_CODE
+    return exit_code
 
 
 def set_stage(root, number, status):
@@ -46,7 +50,7 @@ def test_job_start_creates_board_with_job_in_planning(tmp_path):
     data = load(tmp_path)
     job = get_job(tmp_path)
     assert exit_code == SUCCESS_EXIT_CODE
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
     assert job["phase"] == "planning"
     assert job["stages"] == []
     assert job["path"] == "directo"
@@ -63,11 +67,19 @@ def test_job_start_with_stages_creates_pending_stages_and_implementing_phase(tmp
     assert job["phase"] == "implementing"
     assert job["plan"] == ".harness/planes/demo-20261129.md"
     assert job["stages"] == [
-        {"number": 1, "name": "First", "batch": 1, "status": "pending",
+        {"number": 1, "name": "First", "status": "pending",
          "rejections": 0, "rejection_base": 0, "approved_by": None},
-        {"number": 2, "name": "Second", "batch": 1, "status": "pending",
+        {"number": 2, "name": "Second", "status": "pending",
          "rejections": 0, "rejection_base": 0, "approved_by": None},
     ]
+
+
+def test_job_start_writes_no_batch_keys(tmp_path):
+    start_staged_job(tmp_path)
+
+    job = get_job(tmp_path)
+    assert "current_batch" not in job
+    assert all("batch" not in stage for stage in job["stages"])
 
 
 def test_job_start_on_existing_job_updates_path_plan_and_stages_keeping_created_at(tmp_path):
@@ -108,17 +120,29 @@ def test_job_start_with_malformed_stage_fails_and_keeps_board_unchanged(tmp_path
     start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
-    exit_code = start_job(tmp_path, "--stage", "1|Name")
+    exit_code = start_job(tmp_path, "--stage", "1|Name|1")
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
-    assert capsys.readouterr().err.strip() != ""
+    assert '"número|nombre"' in capsys.readouterr().err
     assert board_path(tmp_path).read_bytes() == before
 
 
-def test_job_start_with_non_numeric_stage_number_fails(tmp_path):
-    exit_code = start_job(tmp_path, "--stage", "x|Name|1")
+def test_job_start_with_a_stage_without_a_name_separator_fails(tmp_path, capsys):
+    start_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = start_job(tmp_path, "--stage", "1")
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert '"número|nombre"' in capsys.readouterr().err
+    assert board_path(tmp_path).read_bytes() == before
+
+
+def test_job_start_with_non_numeric_stage_number_fails(tmp_path, capsys):
+    exit_code = start_job(tmp_path, "--stage", "x|Name")
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert '"número|nombre"' in capsys.readouterr().err
     assert not board_path(tmp_path).exists()
 
 
@@ -325,10 +349,10 @@ def test_git_exclude_failure_leaves_board_json_unchanged(tmp_path):
 
 
 def test_job_start_with_repeated_stage_numbers_fails_and_changes_nothing(tmp_path, capsys):
-    exit_code = start_job(tmp_path, "--stage", "1|First|1", "--stage", "1|Again|1")
+    exit_code = start_job(tmp_path, "--stage", "1|First", "--stage", "1|Again")
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
-    assert capsys.readouterr().err.strip() != ""
+    assert "repetidos" in capsys.readouterr().err
     assert not board_path(tmp_path).exists()
 
 

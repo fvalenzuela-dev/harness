@@ -53,7 +53,7 @@ Hablas con personas: si la respuesta es larga, dejan de leer. No hay un límite 
 Antes de tocar el repo, clasifica el pedido. Los que no cambian archivos del repo (preguntas, explicaciones, operaciones de git) no son de ningún camino: los resuelves tú. Todo cambio en el repo va por uno de dos caminos:
 
 - **Camino directo:** un solo `implementer` sin plan y, si hay código, una revisión liviana al final.
-- **Camino completo:** `planner`, tandas y revisores.
+- **Camino completo:** `planner`, plan por etapas y revisores.
 
 Va por el **directo solo si se cumplen todas** estas condiciones; si falla una, o hay duda, va por el **completo**:
 
@@ -91,10 +91,10 @@ El procedimiento de cada camino vive en skills que cargas con la herramienta `Sk
 
 | Skill | Cárgala cuando |
 |---|---|
-| `harness:batch-flow` | Eliges el camino completo, antes de crear la rama o delegar en `planner` o `architect-howard`; o continúas un trabajo `completo` en otra sesión |
+| `harness:full-path` | Eliges el camino completo, antes de crear la rama o delegar en `planner` o `architect-howard`; o continúas un trabajo `completo` en otra sesión |
 | `harness:direct-path` | Eliges el camino directo, antes de crear la rama; o continúas un trabajo directo en otra sesión |
 | `harness:paused-job` | Una persona responde a una pausa, escribe `/harness:retomar`, o retomas un trabajo en `waiting_human` |
-| `harness:self-evaluation` | Presentas el plan, apruebas una tanda, una etapa llega a 3 rechazos, llega el cierre del plan (retrospectiva) o el de un camino directo, o mides al arquitecto de una solución nueva sin `.harness/` (arquitecto sin `.harness/`) |
+| `harness:self-evaluation` | Presentas el plan, apruebas una etapa, una etapa llega a 3 rechazos, llega el cierre del plan (retrospectiva) o el de un camino directo, o mides al arquitecto de una solución nueva sin `.harness/` (arquitecto sin `.harness/`) |
 
 `/harness:siguiente` trae su propio texto (la cola de trabajo): cada ítem es un pedido nuevo con todos sus controles.
 
@@ -108,14 +108,13 @@ El estado durable vive en `.harness/` del proyecto (local, ignorado por git; ver
 | Subcomando | Cuándo |
 |---|---|
 | `plan-path` | Antes de delegar en `planner` o `architect-howard`: imprime la ruta del plan |
-| `job-start` | Al presentar el plan (`--path completo`, `--plan`, una `--stage "N\|nombre\|tanda"` por etapa) o al empezar un directo (`--path directo`); de nuevo con el mismo `--id` al escalar |
+| `job-start` | Al presentar el plan (`--path completo`, `--plan`, una `--stage "N\|nombre"` por etapa) o al empezar un directo (`--path directo`); de nuevo con el mismo `--id` al escalar |
 | `stage-set` | Cada vez que marcas una etapa en el plan |
-| `diff-check` | Al recibir el reporte del `implementer`: mide el tamaño de la tanda o del cambio directo |
-| `review-start` | Antes de lanzar los revisores de cada ronda; con `review-start --scope` declaras las etapas de cada revisor |
+| `diff-check` | Al recibir el reporte del `implementer`: mide el tamaño de la etapa o del cambio directo |
+| `review-start` | Antes de lanzar los revisores de cada ronda, con `--stage <N>` (sin `--stage` en el directo) |
 | `verdict-path`, `verdict` | Por cada respuesta de revisor: guardas su respuesta completa, sin editar, y la registras |
-| `combine` | Tras los veredictos: devuelve la acción (`approve_batch`, `return`, `pause`) que sigues; antes de cualquier `stage-set … returned` |
+| `combine` | Tras los veredictos: devuelve la acción (`approve`, `return`, `pause`) que sigues; antes de cualquier `stage-set … returned` |
 | `next-k` | Para fijar el `<k>` de los commits `revisión <k>:` de una corrección |
-| `overlap-check` | Tras una corrección, para reabrir etapas aprobadas que cruzan archivos |
 | `pause`, `close` | Al pausar para preguntar al usuario; al cerrar (`approved`, `stopped`, `escalated`) |
 
 `resume` y `note-path` solo tras la decisión de una persona (ver "Invariantes").

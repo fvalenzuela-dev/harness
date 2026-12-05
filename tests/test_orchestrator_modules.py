@@ -1,11 +1,13 @@
 """Structural checks for the orchestrator skills: frontmatter, moved rules and valid references."""
 
+import json
 import re
 from pathlib import Path
 from typing import List
 
 import board
 import pytest
+import telemetry_export
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"
@@ -21,7 +23,7 @@ SELF_EVALUATION_SKILL = "skills/self-evaluation/SKILL.md"
 
 ORCHESTRATOR = "agents/orchestrator.md"
 MAX_CORE_WORDS = 2000
-CORE_SKILL_NAMES = ["batch-flow", "direct-path", "paused-job", "self-evaluation"]
+CORE_SKILL_NAMES = ["full-path", "direct-path", "paused-job", "self-evaluation"]
 HEADING_PATTERN = re.compile(r"^#+\s+(.*?)\s*$", re.MULTILINE)
 QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)"')
 CORE_QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)" del núcleo')
@@ -29,17 +31,19 @@ RETIRED_MIGRATION_PHRASES = ["durante la migración", "El detalle vive en", "Det
 MOVED_MECHANICS = [r"git log --grep", r"git diff --shortstat", r"--numstat", r"(?<![\d.])0\.7(?!\d)"]
 SCRIPT_LOCATION_MARKER = "installed_plugins.json"
 SCRIPT_LOCATION_FILES = [
-    "skills/batch-flow/SKILL.md",
+    "skills/full-path/SKILL.md",
     "skills/direct-path/SKILL.md",
     "skills/paused-job/SKILL.md",
 ]
 REFERENCE_SOURCES = ["AGENTS.md", "README.md", "agents/*.md", "skills/*/SKILL.md", "commands/*.md"]
 
-NEW_SKILLS = ["batch-flow", "direct-path", "paused-job"]
+NEW_SKILLS = ["full-path", "direct-path", "paused-job"]
 REFERENCE_FILES = [SIGUIENTE_COMMAND, SELF_EVALUATION_SKILL]
 
+OMISSION_RULE = "un revisor que no responde o no entrega el bloque de veredicto cuenta como confianza < 0.7"
+
 MOVED_RULES = {
-    "batch-flow": [
+    "full-path": [
         "plan-path",
         "gh pr list",
         "SendMessage",
@@ -47,18 +51,22 @@ MOVED_RULES = {
         "Plan cambió:",
         "board.py combine",
         "next-k",
-        "overlap-check",
-        "diff-check",
-        "--scope",
+        "diff-check --base <base> --mode stage",
+        "review-start",
+        "--stage <N>",
+        "`approve`: ",
+        "Declara en `review-start` solo a los revisores que participan",
+        "Si `pause.reason` es `three_rejections`",
+        "Antes de pedirla corre el exportador",
         "base siguiente",
-        "telemetry_export.py",
+        "Cierre de etapa",
+        "una línea por etapa",
+        "telemetry_export.py\" --root \"$(git rev-parse --show-toplevel)\" --id <id> --stage <N>",
         "architect-howard",
         "antes de cualquier `stage-set … returned`",
-        "`stage-set … returned` también para las etapas de tercer rechazo",
-        "--stage … --detail <pause.detail>",
-        "nunca las de `return` ni las ya aprobadas",
-        "las etapas que `pause.detail` marca como `etapa N: three_rejections`",
-        "`stages[].reasons`",
+        "(y `🔁 Devuelta` en el plan) y luego `pause --stage <N>`",
+        "--reason <pause.reason> --stage <N> --detail <pause.detail>",
+        "`reasons` de `combine`",
         "ruta **absoluta**",
         "`rejection_base`",
         "nunca entra en la pausa",
@@ -75,7 +83,7 @@ MOVED_RULES = {
         "avise con `Escalar: <motivo>`",
         "diff-check --base <base> --mode direct",
         "--direct --result",
-        "harness:batch-flow",
+        "harness:full-path",
         "harness:self-evaluation",
         "harness:paused-job",
         "ámbito `<id>` sin `-E<N>`",
@@ -97,6 +105,8 @@ MOVED_RULES = {
         "registra el plan con `job-start --plan <ruta>`",
         "haz push de la rama",
         "sin pedir `--stage`",
+        "`approve`: sigue con el cierre",
+        "SHA base de la etapa 1",
     ],
     "paused-job": [
         "disable-model-invocation",
@@ -118,6 +128,8 @@ MOVED_RULES = {
         "un `implementer` nuevo",
         "ahora - since",
         "no salta ningún control posterior",
+        "Cierra la etapa como siempre",
+        "en la misma etapa",
     ],
     ORCHESTRATOR: [
         "Invariantes",
@@ -126,9 +138,11 @@ MOVED_RULES = {
         "installed_plugins.json",
         "`combine`",
         "`next-k`",
-        "`overlap-check`",
         "`diff-check`",
-        "`review-start --scope`",
+        "`review-start`",
+        "plan por etapas y revisores",
+        "apruebas una etapa",
+        "--stage \"N\\|nombre\"",
         "si el archivo se pierde se vuelve a crear desde el plan",
         "cierre del plan",
         "arquitecto sin `.harness/`",
@@ -137,6 +151,44 @@ MOVED_RULES = {
         "architect-howard",
         "S-01",
         "Lo hago directo",
+    ],
+    "agents/planner.md": [
+        "sin contar pruebas",
+        "8 archivos",
+        "el `HEAD` al aprobar la etapa anterior",
+        "antes de la etapa que los toca",
+        "se implementa la etapa 1",
+        "Una línea por etapa",
+    ],
+    "agents/implementer.md": [
+        "una etapa de un plan",
+        "en la misma etapa",
+        "avísalo",
+        "solo las pruebas",
+    ],
+    "agents/reviewer.md": [
+        "SHA base de la etapa",
+        "número de la etapa",
+        "<ultimo>..HEAD",
+        "Plan cambió: sí",
+        OMISSION_RULE,
+    ],
+    "agents/test-reviewer.md": [
+        "SHA base de la etapa",
+        "primera etapa con código",
+        "<ultimo>..HEAD",
+        "una sola corrida por ronda de revisión de la etapa",
+        "El rojo solo trae pruebas",
+        "Las pruebas que ya existían deben pasar",
+    ],
+    "AGENTS.md": [
+        "SHA base de la etapa",
+        OMISSION_RULE,
+        "## Ejecución por etapas",
+        "cada etapa es su propia ronda",
+        "sin contar las pruebas",
+        "`board.py diff-check --mode stage`",
+        "un exceso es solo una fricción",
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -152,7 +204,22 @@ MOVED_RULES = {
         "cambia `fuente` a `\"hooks+manual\"`",
         "`date +%s` (guardado primero en una variable y comprobado)",
         "arquitecto sin `.harness/`",
-        "no frenes la tanda: reejecuta el exportador",
+        "no frenes la etapa: reejecuta el exportador",
+        "--stage <N>",
+        "## Etapa <N>",
+        "Total de la etapa",
+        "- **Resultado:** ",
+        "`etapa_total`",
+        "una línea con `tanda` es de un plan anterior",
+        "se usan las nuevas",
+        "Por etapa: `--stage <N>`",
+        "`revision_pared` lleva solo `segundos`",
+    ],
+    "testing-standards": [
+        "el \"antes\" es la base de la etapa, ya aprobada",
+        "una sola vez por ronda de revisión de la etapa",
+        "la clave nueva del contrato de datos",
+        "la opción de línea de comandos nueva",
     ],
 }
 
@@ -367,10 +434,17 @@ def test_retomar_command_tells_to_load_the_paused_job_skill():
 DOC_FILES = ["AGENTS.md", "README.md"]
 SMOKE_SECTION_TITLE = "### Probar cambios locales"
 SMOKE_SCENARIO_MARKERS = {
-    "1": ["SendMessage", "harness:batch-flow", "stage_set", "revisión 1:"],
-    "2": ["low_confidence", "waiting_human", "harness:batch-flow", "pide un plan"],
-    "3": ["harness:direct-path", "harness:batch-flow", "prefiero el flujo completo", "Esto creció"],
-    "4": ["/harness:retomar", "harness:paused-job", "después de `board.py resume`", "aprobar", "devolver"],
+    "1": ["SendMessage", "harness:full-path", "stage_set", "revisión 1:", "una etapa", "e<N>-i1-"],
+    "2": ["low_confidence", "waiting_human", "harness:full-path", "pide un plan"],
+    "3": ["harness:direct-path", "harness:full-path", "prefiero el flujo completo", "Esto creció"],
+    "4": [
+        "/harness:retomar",
+        "harness:paused-job",
+        "después de `board.py resume`",
+        "aprobar",
+        "devolver",
+        "el orquestador sigue con la etapa siguiente",
+    ],
     "5": ["/harness:siguiente", "backlog.md"],
 }
 SMOKE_GENERAL_MARKERS = ["/harness:tablero", "board.json", "excepto"]
@@ -386,9 +460,9 @@ def direct_threshold_phrases() -> List[str]:
     ]
 
 
-def batch_threshold_phrases() -> List[str]:
-    """Return the numeric phrases of the batch size limits that live in planner, batch-flow and board.py."""
-    return ["400 líneas", f"{board.MAX_BATCH_LINES} líneas", f"{board.MAX_BATCH_FILES} archivos"]
+def stage_threshold_phrases() -> List[str]:
+    """Return the numeric phrases of the stage size limits that live in planner, full-path and board.py."""
+    return ["400 líneas", f"{board.MAX_STAGE_LINES} líneas", f"{board.MAX_STAGE_FILES} archivos"]
 
 
 def smoke_section() -> str:
@@ -407,10 +481,10 @@ def test_docs_do_not_repeat_the_direct_path_thresholds(relative):
 
 
 @pytest.mark.parametrize("relative", DOC_FILES)
-def test_docs_do_not_repeat_the_batch_size_thresholds(relative):
+def test_docs_do_not_repeat_the_stage_size_thresholds(relative):
     text = read_destination(relative)
 
-    assert [phrase for phrase in batch_threshold_phrases() if phrase in text] == []
+    assert [phrase for phrase in stage_threshold_phrases() if phrase in text] == []
 
 
 @pytest.mark.parametrize("relative", DOC_FILES)
@@ -445,3 +519,209 @@ def test_readme_smoke_section_states_where_to_check_and_the_load_order_exception
     section = smoke_section()
 
     assert [marker for marker in SMOKE_GENERAL_MARKERS if marker not in section] == []
+
+
+RENAMED_SKILL_OLD_NAME = "batch" + "-flow"
+
+
+def test_renamed_skill_old_name_has_no_live_reference_and_no_folder():
+    files = [path for pattern in REFERENCE_SOURCES for path in REPO_ROOT.glob(pattern)]
+
+    stale = sorted(
+        str(path.relative_to(REPO_ROOT))
+        for path in files
+        if RENAMED_SKILL_OLD_NAME in path.read_text(encoding="utf-8")
+    )
+
+    assert stale == []
+    assert not (REPO_ROOT / "skills" / RENAMED_SKILL_OLD_NAME).exists()
+
+
+NO_BATCH_FILES = [
+    "agents/planner.md",
+    "agents/implementer.md",
+    "agents/reviewer.md",
+    "agents/test-reviewer.md",
+    ORCHESTRATOR,
+    "skills/full-path/SKILL.md",
+    "skills/direct-path/SKILL.md",
+    "skills/paused-job/SKILL.md",
+    SELF_EVALUATION_SKILL,
+    "skills/testing-standards/SKILL.md",
+    "AGENTS.md",
+    "README.md",
+    *sorted(str(path.relative_to(REPO_ROOT)) for path in REPO_ROOT.glob("commands/*.md")),
+]
+HISTORICAL_LINE_PATTERN = re.compile(r"hist[óo]ric[ao]", re.IGNORECASE)
+EXAMPLE_LINE_PREFIX = "{"
+HISTORICAL_EXEMPT_FILES = [SELF_EVALUATION_SKILL, "AGENTS.md", "README.md"]
+HISTORICAL_PROMPT_SAMPLE = "Las tandas ya no existen (nota histórica).\nUna línea limpia."
+RESULT_PLACEHOLDER = "<APROBADA | RECHAZADA | REVISIÓN MANUAL | sin veredicto>"
+IMPLEMENTER_AGENT = "implementer"
+OPTIONAL_EXAMPLE_KEYS = {"reanudado"}
+RETIRED_EXAMPLE_KEYS = {"tanda", "etapas"}
+BATCH_VOCABULARY_PATTERN = re.compile(
+    r"\btandas?\b|\bbatch(?:es)?\b|--batch|--scope|approve_batch|overlap-check|batch-flow|--mode batch",
+    re.IGNORECASE,
+)
+OUT_OF_SCOPE_RED_RULE_TOKEN = "SystemExit"
+AGENT_CATALOG_ROWS = ["`planner`", "`implementer`", "`reviewer`", "`test-reviewer`"]
+VERDICT_SECTION_TITLE = "## Contrato de veredicto"
+FENCE_MARKER = "```"
+OBSOLETE_VERDICT_PHRASES = ["### Etapa <N>", "lista de etapas a revisar", "SHA base** de la tanda"]
+
+
+def batch_vocabulary_lines(text: str, allow_historical: bool = False) -> List[str]:
+    """Return the lines that use the retired batch vocabulary.
+
+    Args:
+        text: Text to scan.
+        allow_historical: When true, lines marked as historical are not reported.
+
+    Returns:
+        The offending lines.
+    """
+    return [
+        line
+        for line in text.splitlines()
+        if BATCH_VOCABULARY_PATTERN.search(line)
+        and not (allow_historical and HISTORICAL_LINE_PATTERN.search(line))
+    ]
+
+
+def exporter_line_keys() -> set:
+    """Return the keys of an ``eventos.jsonl`` line as the exporter writes them."""
+    meta = telemetry_export.Meta("project", "plan", None, "completo", "2026-01-01T00:00:00Z")
+    empty_tokens = {field: None for field, _ in telemetry_export.TOKEN_FIELDS}
+    line = telemetry_export.make_line(
+        meta, "reviewer", 1, stage=1, path_kind="completo", seconds=None, tokens=empty_tokens
+    )
+    return {key for key in line if not key.startswith(telemetry_export.EXTRA_PREFIX)}
+
+
+def verdict_contract_section() -> str:
+    """Return the text of the "Contrato de veredicto" section of AGENTS.md."""
+    section = []
+    in_section = False
+    in_fence = False
+    for line in read_destination("AGENTS.md").splitlines():
+        if line.startswith(FENCE_MARKER):
+            in_fence = not in_fence
+        if not in_fence and line.startswith("## "):
+            in_section = line.startswith(VERDICT_SECTION_TITLE)
+        if in_section:
+            section.append(line)
+    return "\n".join(section)
+
+
+@pytest.mark.parametrize("relative", NO_BATCH_FILES)
+def test_file_does_not_mention_batches(relative):
+    allow_historical = relative in HISTORICAL_EXEMPT_FILES
+
+    assert batch_vocabulary_lines(read_destination(relative), allow_historical) == []
+
+
+def test_historical_exemption_is_only_for_the_listed_files():
+    assert HISTORICAL_EXEMPT_FILES == [SELF_EVALUATION_SKILL, "AGENTS.md", "README.md"]
+    assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE) == [HISTORICAL_PROMPT_SAMPLE.splitlines()[0]]
+    assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE, allow_historical=True) == []
+
+
+@pytest.mark.parametrize("name", AGENT_CATALOG_ROWS)
+def test_agents_catalog_row_does_not_mention_batches(name):
+    rows = [line for line in read_destination("AGENTS.md").splitlines() if line.startswith(f"| [{name}]")]
+
+    assert len(rows) == 1
+    assert batch_vocabulary_lines(rows[0]) == []
+
+
+def test_verdict_contract_has_a_single_block_without_batch_vocabulary():
+    section = verdict_contract_section()
+
+    assert section
+    assert [phrase for phrase in OBSOLETE_VERDICT_PHRASES if phrase in section] == []
+    assert batch_vocabulary_lines(section) == []
+
+
+def test_full_path_pause_step_states_the_returned_stage_set_once():
+    text = read_destination("skills/full-path/SKILL.md")
+    lines = [line for line in text.splitlines() if "three_rejections" in line and "stage-set" in line]
+
+    assert len(lines) == 1
+    assert lines[0].count("stage-set … returned") == 1
+
+
+def test_self_evaluation_examples_match_the_lines_the_exporter_writes():
+    text = read_destination(SELF_EVALUATION_SKILL)
+    example_lines = [line for line in text.splitlines() if line.startswith(EXAMPLE_LINE_PREFIX)]
+    examples = [json.loads(line) for line in example_lines]
+    expected = exporter_line_keys()
+
+    assert examples
+    for example in examples:
+        assert not RETIRED_EXAMPLE_KEYS & set(example)
+        assert set(example) - OPTIONAL_EXAMPLE_KEYS == expected - OPTIONAL_EXAMPLE_KEYS
+        if example["agente"] == IMPLEMENTER_AGENT:
+            assert example["reanudado"] is False
+
+
+def test_self_evaluation_result_bullet_matches_the_exporter_bullet():
+    lines = read_destination(SELF_EVALUATION_SKILL).splitlines()
+
+    assert telemetry_export.RESULT_BULLET.format(RESULT_PLACEHOLDER) in lines
+
+
+def test_test_reviewer_does_not_define_extra_valid_red_reasons():
+    assert OUT_OF_SCOPE_RED_RULE_TOKEN not in read_destination("agents/test-reviewer.md")
+
+
+RED_REASONS_TABLE = 'tabla "Razón correcta del rojo"'
+RED_ENUMERATION_PHRASES = ["ImportError", "una aserción o un error que nombre exactamente"]
+RED_REASONS_FILES = ["agents/implementer.md", "agents/test-reviewer.md"]
+OLD_EXECUTION_TITLE = "## Ejecución por tandas"
+CHANGELOG_UNRELEASED_TITLE = "## [Sin publicar]"
+CHANGELOG_SECTION_PATTERN = re.compile(r"^## ", re.MULTILINE)
+CHANGELOG_SUBSECTION_TITLES = ["### Agregado", "### Cambiado"]
+UNPUBLISHED_VOCABULARY = ["batch-flow", "overlap-check", "approve_batch", "--scope", "--mode batch"]
+CHANGELOG_NET_MARKERS = ["schema_version: 2", "eventos.jsonl", "(incompatible)", "--stage"]
+SELF_EVALUATION_WALL_TOKENS_PHRASE = "`revision_pared`, `etapa_total`"
+
+
+@pytest.mark.parametrize("relative", RED_REASONS_FILES)
+def test_red_reasons_point_to_the_t12_table_instead_of_listing_them(relative):
+    text = read_destination(relative)
+
+    assert RED_REASONS_TABLE in text
+    assert [phrase for phrase in RED_ENUMERATION_PHRASES if phrase in text] == []
+
+
+def test_agents_file_has_the_stage_execution_section_and_not_the_batch_one():
+    text = read_destination("AGENTS.md")
+
+    assert OLD_EXECUTION_TITLE not in text
+    assert "## Ejecución por etapas" in text.splitlines()
+
+
+def unreleased_changelog() -> str:
+    """Return the text of the ``[Sin publicar]`` section of CHANGELOG.md."""
+    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = text.split(CHANGELOG_UNRELEASED_TITLE, 1)[1]
+    return CHANGELOG_SECTION_PATTERN.split(section, 1)[0]
+
+
+@pytest.mark.parametrize("title", CHANGELOG_SUBSECTION_TITLES)
+def test_unreleased_changelog_has_each_subsection_once(title):
+    assert unreleased_changelog().splitlines().count(title) == 1
+
+
+def test_unreleased_changelog_describes_the_net_state_without_unpublished_features():
+    section = unreleased_changelog()
+
+    assert [word for word in UNPUBLISHED_VOCABULARY if word in section] == []
+    assert [marker for marker in CHANGELOG_NET_MARKERS if marker not in section] == []
+
+
+def test_self_evaluation_does_not_give_tokens_to_the_wall_line():
+    text = read_destination(SELF_EVALUATION_SKILL)
+
+    assert SELF_EVALUATION_WALL_TOKENS_PHRASE not in text

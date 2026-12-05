@@ -46,6 +46,10 @@ const REVIEWER_TYPE = "reviewer";
 const KIND_PROMPT = "prompt";
 const TAB_INDEX_OFF = -1;
 const ORDER_FIRST = -1;
+const ORDER_STAGE = 0;
+const ORDER_BATCH = 1;
+const ORDER_LAST = 2;
+const PLANNING_NUMBER = 0;
 
 const CHART_WIDTH = 1000;
 const LABEL_WIDTH = 230;
@@ -122,11 +126,11 @@ const TEXT_NO_LANES = "Este trabajo todavía no tiene agentes registrados.";
 const TEXT_JOB_META = "{status} · {duration} · {tokens} tokens · {agents} agentes";
 const TEXT_JOB_TITLE = "Cascada de {title}";
 const TEXT_GROUP_SESSION = "Sesión y esperas de una persona";
-const TEXT_GROUP_UNASSIGNED = "Sin tanda asignada";
-const TEXT_GROUP_BATCH = "Tanda {batch}";
-const TEXT_GROUP_PLANNING = "Planificación (tanda 0)";
+const TEXT_GROUP_UNASSIGNED = "Sin etapa asignada";
+const TEXT_GROUP_STAGE = "Etapa {stage}";
+const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";
+const TEXT_GROUP_PLANNING = "Planificación";
 const TEXT_GROUP_ITERATION = "{group} · iteración {iteration}";
-const TEXT_LANE_STAGES = "{type} · etapa {stages}";
 const TEXT_TOOLTIP_TOKENS = "Tokens: entrada {input}, salida {output}, caché leída {cacheRead}, caché creada {cacheCreation}";
 const TEXT_TOOLTIP_TOOLS = "Herramientas usadas: {count}";
 const TEXT_TOOLTIP_DURATION = "Duración: {duration}";
@@ -225,14 +229,12 @@ function showTracesNotice(payload) {
   return missing;
 }
 
-/** Builds the label of an agent lane: its type, plus its stages when it has any. */
+/** Builds the label of a lane: the wait label of a person or the Spanish name of the agent type. */
 function laneLabel(lane) {
   if (lane.lane_kind === LANE_HUMAN_WAIT) {
     return label(WAIT_LABELS, lane.wait_type);
   }
-  const type = label(AGENT_TYPE_LABELS, lane.agent_type);
-  const stages = Array.isArray(lane.stages) ? lane.stages : [];
-  return stages.length > 0 ? fill(TEXT_LANE_STAGES, { type, stages: stages.join(", ") }) : type;
+  return label(AGENT_TYPE_LABELS, lane.agent_type);
 }
 
 /** Returns the CSS class that colors a lane bar. */
@@ -270,21 +272,26 @@ function placeLane(lane, eventsStart, eventsEnd) {
   return { lane, span: isOrchestrator ? clipOrchestratorLane(span, eventsStart, eventsEnd) : span };
 }
 
-/** Returns the group key and title of a lane: session, planning, a batch iteration or unassigned. */
+/** Returns the group key, order and title of a lane: session, planning, a stage iteration, a historic batch or unassigned. */
 function laneGroup(lane) {
   if (lane.lane_kind !== LANE_AGENT) {
-    return { key: GROUP_SESSION, order: [ORDER_FIRST, 0], title: TEXT_GROUP_SESSION };
+    return { key: GROUP_SESSION, order: [ORDER_FIRST, 0, 0], title: TEXT_GROUP_SESSION };
   }
-  if (lane.batch === null || lane.batch === undefined) {
-    return { key: GROUP_UNASSIGNED, order: [Infinity, 0], title: TEXT_GROUP_UNASSIGNED };
+  const hasStage = lane.stage !== null && lane.stage !== undefined;
+  const hasBatch = lane.batch !== null && lane.batch !== undefined;
+  if (!hasStage && !hasBatch) {
+    return { key: GROUP_UNASSIGNED, order: [ORDER_LAST, 0, 0], title: TEXT_GROUP_UNASSIGNED };
   }
-  const base = lane.batch === 0 ? TEXT_GROUP_PLANNING : fill(TEXT_GROUP_BATCH, { batch: lane.batch });
+  const kind = hasStage ? ORDER_STAGE : ORDER_BATCH;
+  const number = hasStage ? lane.stage : lane.batch;
+  const template = hasStage ? TEXT_GROUP_STAGE : TEXT_GROUP_BATCH;
+  const base = number === PLANNING_NUMBER ? TEXT_GROUP_PLANNING : fill(template, hasStage ? { stage: number } : { batch: number });
   const iteration = lane.iteration === null || lane.iteration === undefined ? 0 : lane.iteration;
   const title = iteration > 0 ? fill(TEXT_GROUP_ITERATION, { group: base, iteration }) : base;
-  return { key: lane.batch + GROUP_SEPARATOR + iteration, order: [lane.batch, iteration], title };
+  return { key: [kind, number, iteration].join(GROUP_SEPARATOR), order: [kind, number, iteration], title };
 }
 
-/** Groups placed lanes by batch and iteration, in order, keeping the start order inside each group. */
+/** Groups placed lanes by stage (or historic batch) and iteration, in order, keeping the start order inside each group. */
 function groupLanes(placed) {
   const groups = new Map();
   placed.forEach((item) => {
@@ -294,7 +301,7 @@ function groupLanes(placed) {
     }
     groups.get(group.key).items.push(item);
   });
-  return Array.from(groups.values()).sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]);
+  return Array.from(groups.values()).sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1] || a.order[2] - b.order[2]);
 }
 
 /** Returns the seconds of the stretch that is drawn (clipped for the orchestrator). */
@@ -379,7 +386,7 @@ function buildAxis(scale) {
   return axis;
 }
 
-/** Draws the cascade of a job as one SVG with a row per lane, grouped by batch and iteration. */
+/** Draws the cascade of a job as one SVG with a row per lane, grouped by stage and iteration. */
 function renderCascade(timeline, events) {
   tracesElements.cascade.replaceChildren();
   const eventsStart = events.length > 0 ? Date.parse(events[0].at) : null;

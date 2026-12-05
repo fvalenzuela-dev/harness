@@ -54,7 +54,6 @@ const STAT_LABELS = {
   "tokens": "Tokens consumidos",
   "agents": "Agentes",
   "seconds": "Tiempo",
-  "batch": "Tanda",
   "rounds": "Rondas de revisión",
   "stage": "Etapa",
   "rejections": "Rechazos",
@@ -79,7 +78,6 @@ const STAT_FORMATS = {
   "tokens": FORMAT_COUNT,
   "agents": FORMAT_COUNT,
   "seconds": FORMAT_SECONDS,
-  "batch": FORMAT_DECIMAL,
   "rounds": FORMAT_COUNT,
   "stage": FORMAT_DECIMAL,
   "rejections": FORMAT_COUNT,
@@ -102,16 +100,15 @@ const TEXT_DURATION_CHART = "Duración mediana por agente";
 const TEXT_TOKENS_CHART = "Tokens por tipo de agente";
 const TEXT_TIME_CHART = "Tiempo por tipo de agente";
 const TEXT_REJECTIONS_CHART = "Rechazos por etapa";
-const TEXT_ROUNDS_TITLE = "Rondas de revisión por tanda";
+const TEXT_ROUNDS_TITLE = "Rondas de revisión por etapa";
 const TEXT_TOOLS_CHART = "Herramientas más usadas";
-const TEXT_BATCH = "Tanda";
+const TEXT_STAGE_COLUMN = "Etapa";
 const TEXT_TOOL_NAME = "Herramienta";
 const TEXT_AGENT_TYPE = "Tipo de agente";
 const TEXT_SUMMARY_TITLE = "Resumen";
 const TEXT_STAGE_ROW = "Etapa {stage}";
-const TEXT_BATCH_ROW = "Tanda {batch}";
 const TEXT_NO_STAGE = "Sin etapa";
-const TEXT_NO_BATCH = "Sin tanda";
+const TEXT_NO_STAGE_HISTORIC = "Sin etapa (histórica)";
 const TEXT_SHARED_LABEL = "{agent}, {shared}";
 const TEXT_PERCENT = "{value} %";
 
@@ -249,7 +246,7 @@ function paintOverall(stats) {
   );
 }
 
-/** Returns the label of a stage or batch number; null means "not assigned". */
+/** Returns the label of a stage number; null means "not assigned" and uses the given fallback. */
 function numberedLabel(template, key, value, fallback) {
   return value === null ? fallback : fill(template, { [key]: value });
 }
@@ -260,8 +257,8 @@ function paintJob(stats) {
   const stageRows = stats.rejections_by_stage.map((item) => ({
     name: numberedLabel(TEXT_STAGE_ROW, "stage", item.stage, TEXT_NO_STAGE), value: item.rejections
   }));
-  const roundRows = stats.rounds_by_batch.map((item) => ({
-    name: numberedLabel(TEXT_BATCH_ROW, "batch", item.batch, TEXT_NO_BATCH), values: item
+  const roundRows = (stats.rounds_by_stage || []).map((item) => ({
+    name: numberedLabel(TEXT_STAGE_ROW, "stage", item.stage, TEXT_NO_STAGE_HISTORIC), values: item
   }));
   const toolRows = stats.tools.map((item) => ({ name: item.tool_name, values: item }));
   const summary = [
@@ -279,7 +276,7 @@ function paintJob(stats) {
       buildBarChart(TEXT_TIME_CHART, agentRows.map((row) => ({ name: row.name, value: row.values.seconds })), "seconds")
     ]),
     buildBlock(TEXT_REJECTIONS_CHART, [buildBarChart(TEXT_REJECTIONS_CHART, stageRows, "rejections")]),
-    buildBlock(TEXT_ROUNDS_TITLE, [buildTable(TEXT_BATCH, ["rounds"], roundRows)]),
+    buildBlock(TEXT_ROUNDS_TITLE, [buildTable(TEXT_STAGE_COLUMN, ["rounds"], roundRows)]),
     buildBlock(TEXT_TOOLS_CHART, [
       buildBarChart(
         TEXT_TOOLS_CHART, toolRows.slice(0, TOP_TOOLS).map((row) => ({ name: row.name, value: row.values.calls })), "calls"

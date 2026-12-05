@@ -28,11 +28,19 @@ def conn(tmp_path):
     connection.close()
 
 
-def stage_set(conn, seconds, batch, stage, status="implementing"):
+def stage_set(conn, seconds, stage, status="implementing", batch=None):
     add_event(conn, "stage_set", seconds, batch=batch, stage=stage, detail={"status": status})
 
 
-def review_start(conn, seconds, batch, iteration, stages):
+def review_start(conn, seconds, stage, iteration):
+    add_event(
+        conn, "review_start", seconds, stage=stage, iteration=iteration,
+        detail={"reviewers": ["reviewer", "test-reviewer"], "stages": [stage]},
+    )
+
+
+def legacy_review_start(conn, seconds, batch, iteration, stages):
+    """A ``review_start`` written before stages stopped being grouped (carries a batch)."""
     add_event(
         conn, "review_start", seconds, batch=batch, iteration=iteration,
         detail={"reviewers": ["reviewer", "test-reviewer"], "stages": stages},
@@ -49,11 +57,11 @@ def waits(timeline):
 
 @pytest.fixture
 def seeded_job(conn):
-    """A planner, one batch with an implementer and two parallel reviewers."""
+    """A planner, one stage with an implementer and two parallel reviewers."""
     add_agent(conn, "a-plan", "planner", 0, 10)
-    stage_set(conn, 20, 1, 1)
+    stage_set(conn, 20, 1)
     add_agent(conn, "a-impl", "implementer", 21, 50, tokens=(10, 20, 30, 40, 500, 3))
-    review_start(conn, 51, 1, 1, [1])
+    review_start(conn, 51, 1, 1)
     add_agent(conn, "a-rev", "reviewer", 52, 60)
     add_agent(conn, "a-trev", "test-reviewer", 52, 70)
     return conn
@@ -79,28 +87,47 @@ def test_timeline_lanes_are_ordered_by_start(seeded_job):
     assert starts == sorted(starts)
 
 
-def test_planner_belongs_to_batch_zero(seeded_job):
+def test_round_stage_prefers_the_stage_column():
+    assert traces_query.round_stage({"stage": 3, "detail": {"stages": [9]}}) == 3
+
+
+def test_round_stage_reads_the_single_stage_of_an_old_event():
+    assert traces_query.round_stage({"stage": None, "detail": {"stages": [2]}}) == 2
+
+
+def test_round_stage_is_none_for_an_old_round_of_several_stages():
+    assert traces_query.round_stage({"stage": None, "detail": {"stages": [1, 2]}}) is None
+
+
+def test_round_stage_is_none_without_detail():
+    assert traces_query.round_stage({"stage": None, "detail": {}}) is None
+    assert traces_query.round_stage({"stage": None, "detail": None}) is None
+
+
+def test_planner_belongs_to_stage_zero(seeded_job):
     lane = lanes_by_id(traces_query.job_timeline(seeded_job, JOB, now=at(1000)))["a-plan"]
 
-    assert lane["batch"] == 0
+    assert lane["stage"] == 0
     assert lane["iteration"] is None
+    assert lane["batch"] is None
 
 
-def test_reviewers_share_the_round_batch_iteration_and_stages(seeded_job):
+def test_reviewers_share_the_round_stage_and_iteration(seeded_job):
     lanes = lanes_by_id(traces_query.job_timeline(seeded_job, JOB, now=at(1000)))
 
     for agent_id in ("a-rev", "a-trev"):
-        assert lanes[agent_id]["batch"] == 1
+        assert lanes[agent_id]["stage"] == 1
         assert lanes[agent_id]["iteration"] == 1
-        assert lanes[agent_id]["stages"] == [1]
+        assert lanes[agent_id]["batch"] is None
+        assert "stages" not in lanes[agent_id]
 
 
-def test_implementer_takes_batch_and_stages_of_the_last_stage_set(seeded_job):
+def test_implementer_takes_the_stage_of_the_last_stage_set(seeded_job):
     lane = lanes_by_id(traces_query.job_timeline(seeded_job, JOB, now=at(1000)))["a-impl"]
 
-    assert lane["batch"] == 1
+    assert lane["stage"] == 1
     assert lane["iteration"] == 1
-    assert lane["stages"] == [1]
+    assert lane["batch"] is None
 
 
 def test_lane_carries_tokens_and_tool_uses(seeded_job):
@@ -122,45 +149,90 @@ def test_agent_without_token_totals_reports_none(seeded_job):
 
 
 def test_rejection_moves_the_second_implementer_and_reviewers_to_iteration_two(seeded_job):
-    stage_set(seeded_job, 80, 1, 1, status="returned")
+    stage_set(seeded_job, 80, 1, status="returned")
     add_agent(seeded_job, "a-impl2", "implementer", 81, 100)
-    review_start(seeded_job, 101, 1, 2, [1])
+    review_start(seeded_job, 101, 1, 2)
     add_agent(seeded_job, "a-rev2", "reviewer", 102, 110)
 
     lanes = lanes_by_id(traces_query.job_timeline(seeded_job, JOB, now=at(1000)))
 
     assert lanes["a-impl"]["iteration"] == 1
-    assert lanes["a-impl2"]["batch"] == 1
+    assert lanes["a-impl2"]["stage"] == 1
     assert lanes["a-impl2"]["iteration"] == 2
     assert lanes["a-rev2"]["iteration"] == 2
     assert lanes["a-rev"]["iteration"] == 1
 
 
-def test_two_batches_keep_their_agents_apart(seeded_job):
-    stage_set(seeded_job, 200, 2, 2)
+def test_a_review_of_the_previous_stage_does_not_count_for_the_next_implementer(seeded_job):
+    stage_set(seeded_job, 200, 2)
     add_agent(seeded_job, "b-impl", "implementer", 201, 250)
-    review_start(seeded_job, 251, 2, 1, [2, 3])
+    review_start(seeded_job, 251, 2, 1)
     add_agent(seeded_job, "b-rev", "reviewer", 252, 260)
 
     lanes = lanes_by_id(traces_query.job_timeline(seeded_job, JOB, now=at(1000)))
 
-    assert (lanes["b-impl"]["batch"], lanes["b-impl"]["iteration"]) == (2, 1)
-    assert lanes["b-impl"]["stages"] == [2]
-    assert (lanes["b-rev"]["batch"], lanes["b-rev"]["iteration"]) == (2, 1)
-    assert lanes["b-rev"]["stages"] == [2, 3]
-    assert lanes["a-impl"]["batch"] == 1
+    assert (lanes["b-impl"]["stage"], lanes["b-impl"]["iteration"]) == (2, 1)
+    assert (lanes["b-rev"]["stage"], lanes["b-rev"]["iteration"]) == (2, 1)
+    assert lanes["a-impl"]["stage"] == 1
 
 
-def test_direct_path_implementer_without_stage_events_has_no_batch(conn):
+def test_reviewer_takes_stage_and_iteration_of_the_last_review_start(conn):
+    review_start(conn, 10, 4, 2)
+    add_agent(conn, "r4", "reviewer", 11, 20)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["r4"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (4, 2, None)
+
+
+def test_reviewer_of_an_old_round_of_several_stages_keeps_its_batch(conn):
+    legacy_review_start(conn, 10, 1, 1, [1, 2])
+    add_agent(conn, "old-rev", "reviewer", 11, 20)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["old-rev"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, 1, 1)
+
+
+def test_reviewer_of_an_old_round_of_one_stage_gets_its_stage(conn):
+    legacy_review_start(conn, 10, 1, 1, [2])
+    add_agent(conn, "old-rev", "reviewer", 11, 20)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["old-rev"]
+
+    assert lane["stage"] == 2
+
+
+def test_implementer_of_an_old_batch_keeps_its_batch_and_stage(conn):
+    stage_set(conn, 5, 1, batch=1)
+    add_agent(conn, "old-impl", "implementer", 6, 30)
+    legacy_review_start(conn, 31, 1, 1, [1])
+    stage_set(conn, 40, 1, status="returned", batch=1)
+    add_agent(conn, "old-impl2", "implementer", 41, 50)
+
+    lanes = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))
+
+    assert (lanes["old-impl"]["stage"], lanes["old-impl"]["iteration"], lanes["old-impl"]["batch"]) == (1, 1, 1)
+    assert (lanes["old-impl2"]["stage"], lanes["old-impl2"]["iteration"]) == (1, 2)
+
+
+def test_reviewer_without_a_previous_review_start_has_no_stage(conn):
+    add_agent(conn, "lost-rev", "reviewer", 11, 20)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["lost-rev"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, None, None)
+
+
+def test_direct_path_implementer_without_stage_events_has_no_stage(conn):
     add_agent(conn, "d-impl", "implementer", 5, 30)
     add_event(conn, "review_start", 31, batch=None, iteration=1, detail={"reviewers": ["reviewer"]})
     add_agent(conn, "d-rev", "reviewer", 32, 40)
 
     lanes = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))
 
-    assert (lanes["d-impl"]["batch"], lanes["d-impl"]["iteration"]) == (None, 1)
-    assert (lanes["d-rev"]["batch"], lanes["d-rev"]["iteration"]) == (None, 1)
-    assert lanes["d-rev"]["stages"] == []
+    assert (lanes["d-impl"]["stage"], lanes["d-impl"]["iteration"]) == (None, 1)
+    assert (lanes["d-rev"]["stage"], lanes["d-rev"]["iteration"]) == (None, 1)
 
 
 def test_plugin_prefixed_agent_types_are_attributed_like_bare_ones(conn):
@@ -168,7 +240,7 @@ def test_plugin_prefixed_agent_types_are_attributed_like_bare_ones(conn):
 
     lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["p"]
 
-    assert lane["batch"] == 0
+    assert lane["stage"] == 0
     assert lane["agent_type"] == "planner"
 
 
@@ -458,3 +530,23 @@ def test_orchestrator_lane_survives_when_the_session_moves_to_another_job(conn):
     assert [lane["agent_id"] for lane in first] == ["main:s1"]
     assert [lane["agent_id"] for lane in second] == ["main:s1"]
     assert traces_query.list_jobs(conn, now=at(100))[-1]["agent_count"] == 1
+
+
+def test_agent_of_another_type_has_no_stage_or_iteration(conn):
+    stage_set(conn, 5, 1)
+    review_start(conn, 6, 1, 1)
+    add_agent(conn, "x-explorer", "explorer", 10, 20)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["x-explorer"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, None, None)
+
+
+def test_implementer_of_an_old_batch_with_several_stages_since_the_last_review_has_no_stage(conn):
+    stage_set(conn, 5, 1, batch=1)
+    stage_set(conn, 6, 2, batch=1)
+    add_agent(conn, "old-impl", "implementer", 7, 30)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["old-impl"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, 1, 1)
