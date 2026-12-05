@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import List
 
+import board
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -17,6 +18,22 @@ SKILL_CITATION_PATTERN = re.compile(r"(?<![/\w])harness:([\w-]+)")
 CITATION_SOURCES = ["skills/*/SKILL.md", "commands/*.md", "agents/*.md"]
 SIGUIENTE_COMMAND = "commands/siguiente.md"
 SELF_EVALUATION_SKILL = "skills/self-evaluation/SKILL.md"
+
+ORCHESTRATOR = "agents/orchestrator.md"
+MAX_CORE_WORDS = 2000
+CORE_SKILL_NAMES = ["batch-flow", "direct-path", "paused-job", "self-evaluation"]
+HEADING_PATTERN = re.compile(r"^#+\s+(.*?)\s*$", re.MULTILINE)
+QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)"')
+CORE_QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)" del núcleo')
+RETIRED_MIGRATION_PHRASES = ["durante la migración", "El detalle vive en", "Detalle en la sección"]
+MOVED_MECHANICS = ["git log --grep", "git diff --shortstat", "--numstat", "0.7"]
+SCRIPT_LOCATION_MARKER = "installed_plugins.json"
+SCRIPT_LOCATION_FILES = [
+    "skills/batch-flow/SKILL.md",
+    "skills/direct-path/SKILL.md",
+    "skills/paused-job/SKILL.md",
+]
+REFERENCE_SOURCES = ["AGENTS.md", "README.md", "agents/*.md", "skills/*/SKILL.md", "commands/*.md"]
 
 NEW_SKILLS = ["batch-flow", "direct-path", "paused-job"]
 REFERENCE_FILES = [SIGUIENTE_COMMAND, SELF_EVALUATION_SKILL]
@@ -42,7 +59,6 @@ MOVED_RULES = {
         "las etapas que `pause.detail` marca como `etapa N: three_rejections`",
         "`stages[].reasons`",
         "ruta **absoluta**",
-        "${CLAUDE_PLUGIN_ROOT}/board/board.py",
         "`rejection_base`",
         "nunca entra en la pausa",
         "Nunca se trabaja sobre una protegida",
@@ -63,7 +79,6 @@ MOVED_RULES = {
         "harness:paused-job",
         "ámbito `<id>` sin `-E<N>`",
         "revisión <k>:",
-        "${CLAUDE_PLUGIN_ROOT}/board/board.py",
         "Ante la duda, rama nueva",
         "`job-start --path directo`",
         "que el `test-reviewer` no participa",
@@ -102,6 +117,21 @@ MOVED_RULES = {
         "un `implementer` nuevo",
         "ahora - since",
         "no salta ningún control posterior",
+    ],
+    ORCHESTRATOR: [
+        "Invariantes",
+        "si dudas, cárgala",
+        "${CLAUDE_PLUGIN_ROOT}/board/board.py",
+        "installed_plugins.json",
+        "`combine`",
+        "`next-k`",
+        "`overlap-check`",
+        "`diff-check`",
+        "`review-start --scope`",
+        "Elegir el camino",
+        "architect-howard",
+        "S-01",
+        "Lo hago directo",
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -235,3 +265,95 @@ def test_siguiente_command_states_one_item_per_invocation_once():
     text = read_destination(SIGUIENTE_COMMAND)
 
     assert text.count("por invocación") == 1
+
+
+def core_body() -> str:
+    """Return the orchestrator prompt without its frontmatter."""
+    text = read_destination(ORCHESTRATOR)
+    return FRONTMATTER_PATTERN.sub("", text, count=1)
+
+
+def core_headings() -> List[str]:
+    """Return the titles of every heading of the orchestrator prompt."""
+    return HEADING_PATTERN.findall(core_body())
+
+
+def trigger_table_rows() -> List[str]:
+    """Return the Markdown table rows of the orchestrator prompt that mention a harness skill."""
+    return [line for line in core_body().splitlines() if line.startswith("|") and "harness:" in line]
+
+
+def test_core_body_has_at_most_the_word_limit():
+    words = len(core_body().split())
+
+    assert words <= MAX_CORE_WORDS
+
+
+@pytest.mark.parametrize("skill", CORE_SKILL_NAMES)
+def test_core_trigger_table_names_each_skill_with_its_exact_name(skill):
+    rows = trigger_table_rows()
+
+    assert any(f"`harness:{skill}`" in row for row in rows)
+
+
+def test_core_has_an_invariants_section_with_the_critical_rules():
+    body = core_body()
+    section = body.split("# Invariantes", 1)[1].split("\n# ", 1)[0] if "# Invariantes" in body else ""
+
+    missing = [marker for marker in ["resume", "main", "board.py", "T-12", "R-09", "S-01"] if marker not in section]
+
+    assert section
+    assert missing == []
+
+
+@pytest.mark.parametrize("mechanic", MOVED_MECHANICS)
+def test_core_no_longer_contains_the_moved_mechanics(mechanic):
+    assert mechanic not in core_body()
+
+
+def test_core_direct_thresholds_match_the_board_constants():
+    body = core_body()
+    expected = [
+        f"**{board.MAX_DIRECT_CHANGE_FILES} archivos de cambio**",
+        f"**{board.MAX_DIRECT_CHANGE_LINES} líneas cambiadas**",
+        f"**{board.MAX_DIRECT_TOTAL_LINES} líneas**",
+    ]
+
+    assert [phrase for phrase in expected if phrase not in body] == []
+
+
+@pytest.mark.parametrize("relative", SCRIPT_LOCATION_FILES)
+def test_script_location_lives_only_in_the_core(relative):
+    assert SCRIPT_LOCATION_MARKER not in read_destination(relative)
+
+
+def orchestrator_section_references() -> List[str]:
+    """Return the quoted titles cited next to ``agents/orchestrator.md`` that are not headings of it."""
+    titles = core_headings()
+    cited = []
+    for pattern in REFERENCE_SOURCES:
+        for path in REPO_ROOT.glob(pattern):
+            if path.name == "orchestrator.md":
+                continue
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if "agents/orchestrator.md" in line:
+                    cited += [(path, title) for title in QUOTED_TITLE_PATTERN.findall(line)]
+                cited += [(path, title) for title in CORE_QUOTED_TITLE_PATTERN.findall(line)]
+    return sorted({f"{path.relative_to(REPO_ROOT)}: {title}" for path, title in cited if title not in titles})
+
+
+def test_orchestrator_section_references_point_to_existing_headings():
+    assert orchestrator_section_references() == []
+
+
+@pytest.mark.parametrize("phrase", RETIRED_MIGRATION_PHRASES)
+def test_agents_file_no_longer_describes_the_migration_or_points_to_orchestrator_sections(phrase):
+    text = read_destination("AGENTS.md")
+
+    assert phrase not in text
+
+
+def test_retomar_command_tells_to_load_the_paused_job_skill():
+    text = read_destination("commands/retomar.md")
+
+    assert "carga `harness:paused-job`" in text
