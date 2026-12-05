@@ -4,6 +4,8 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.14.0] - 2026-12-05
+
 ### Agregado
 - Subcomandos de solo lectura de `board.py` que sacan del prompt del orquestador las reglas mecánicas (no escriben `board.json`, no crean `.harness/`, no dejan eventos; imprimen una línea JSON y ante un error de uso salen con `2`). Todo git pasa por el ayudante `run_git` (sin shell, `--fixed-strings`, `--no-ext-diff --no-textconv`, SHA validados con un patrón hexadecimal):
   - `next-k --id ID [--stage N]`: número `revisión <k>:` de la próxima corrección (el ámbito directo sin `--stage`; en la etapa 1 también cuenta `(<id>)` por el escalamiento).
