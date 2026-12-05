@@ -296,3 +296,10 @@ def test_server_whitelist_serves_the_real_stats_js(tmp_path):
     served = trace_server.resolve_static("/stats.js", str(tmp_path), str(BOARD_DIR))
 
     assert served == str(STATS_PATH.resolve())
+
+
+def test_stats_script_reads_the_rounds_by_stage_the_api_returns():
+    source = read_source(STATS_PATH)
+
+    assert "rounds_by_stage" in source
+    assert "rounds_by_batch" not in source
