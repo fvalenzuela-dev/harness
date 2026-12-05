@@ -48,6 +48,7 @@ Cada etapa debe cumplir:
 - **Dentro del tope de tamaño:** como máximo **8 archivos distintos** y un estimado de **≤ 400 líneas cambiadas**, sin contar pruebas; si no cabe, se parte en dos etapas. Por qué: la efectividad de una revisión cae cuando el diff pasa de ~400 líneas.
 - **Verificable:** dice cómo comprobar que quedó bien.
 - **Deja el sistema funcionando:** al terminar cualquier etapa, el proyecto compila y no hay nada roto.
+- **Refactor puro:** su "antes" es el `HEAD` al aprobar la etapa anterior, ya verificado.
 
 - **Trae sus pruebas:** las pruebas se escriben en la misma etapa que el código. Nunca crees una etapa final "de tests".
 - **Se desarrolla en TDD (`T-12`):** cada etapa con código define primero sus **casos de prueba** (entrada → resultado esperado). Esos casos son lo que el `implementer` escribe en el commit rojo, antes que el código. Las etapas solo de documentación o de configuración sin código se marcan `TDD: no`.
@@ -59,8 +60,6 @@ Para definir las pruebas de cada etapa, usa la skill `testing-standards` (ya car
 - Si un endpoint es crítico o de alto tráfico, exige prueba de carga y **define los umbrales** (usuarios concurrentes, duración, latencia p95, tasa de error máxima). Si no sabes qué umbrales usar, déjalo como **❓ Decisión pendiente** con tu propuesta.
 
 Ordena las etapas de menor a mayor riesgo cuando sea posible. Si una depende de otra, dilo explícitamente.
-
-- **Refactor puro:** su "antes" es la base de la etapa, ya aprobada y verificada.
 
 - **Cambio de responsable:** si una etapa cambia qué agente hace una tarea o en qué orden (quién decide la rama, arma una ruta o escribe un archivo), el plan declara quién la hace ahora y en qué paso del flujo, y comprueba que ese agente ya tiene el dato que necesita en ese momento, sin depender de algo que se produce después. Ejemplo: al nombrar el plan desde la rama, la rama debe decidirla el orquestador antes de invocar al planner, y el plan debía decirlo.
 

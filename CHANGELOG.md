@@ -5,7 +5,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ## [Sin publicar]
 
 ### Cambiado
-- Los prompts de `planner`, `implementer`, `reviewer` y `test-reviewer` y el "Contrato de veredicto" de `AGENTS.md` trabajan con una sola etapa: el `planner` ya no agrupa en tandas y fija el tope por etapa (≤ 8 archivos y ~400 líneas, sin contar pruebas); el encargo y el veredicto de los revisores son de una etapa con su SHA base, y el bloque de veredicto es único. El `test-reviewer` acepta un `KeyError` o un `SystemExit` de argparse que nombra la clave u opción nueva como rojo válido.
+- Los prompts de `planner`, `implementer`, `reviewer` y `test-reviewer` y el "Contrato de veredicto" de `AGENTS.md` trabajan con una sola etapa: el `planner` ya no agrupa en tandas y fija el tope por etapa (≤ 8 archivos y ~400 líneas, sin contar pruebas); el encargo y el veredicto de los revisores son de una etapa con su SHA base, y el bloque de veredicto es único.
 - La skill `batch-flow` se renombra a `full-path` (`skills/full-path/SKILL.md`), con el mismo contenido y todas sus citas actualizadas.
 
 ### Agregado

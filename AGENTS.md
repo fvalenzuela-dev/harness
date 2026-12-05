@@ -182,7 +182,7 @@ Todo agente o skill de revisión debe terminar su respuesta con este bloque, par
 - Qué no pudo verificar y qué necesitaría decidir una persona.
 ```
 
-Regla de omisión: un revisor que no responde cuenta como confianza < 0.7 en la etapa.
+Regla de omisión: un revisor que no responde o no entrega el bloque de veredicto cuenta como confianza < 0.7 en la etapa.
 
 Al invocar a los revisores, el orquestador les entrega el **SHA base de la etapa** (el `HEAD` antes de empezarla) y el número de la etapa: revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos y el **último SHA revisado**: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o el encargo informa `Plan cambió: sí — etapas N…` (lo informa el orquestador; si la línea falta, el revisor asume que no cambió y lo anota como `[menor]`). El veredicto sigue cubriendo `<base>..HEAD`.
 

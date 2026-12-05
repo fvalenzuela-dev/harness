@@ -136,6 +136,6 @@ Una a tres frases: qué revisaste y la conclusión.
 - Qué no pudiste verificar o qué debe decidir una persona, explicado en lenguaje sencillo.
 ```
 
-Si no entregas el bloque de veredicto, el orquestador lo cuenta como confianza < 0.7: no lo omitas.
+Regla de omisión: un revisor que no responde o no entrega el bloque de veredicto cuenta como confianza < 0.7 en la etapa: no lo omitas.
 
 Cada observación bloqueante debe ser **accionable**: el implementer tiene que poder corregirla solo con lo que escribiste.
