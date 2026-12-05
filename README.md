@@ -26,17 +26,17 @@ Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
 El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con un ámbito `<TICKET>-E<N>` por etapa. Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
 
-Las etapas de un plan se agrupan en **tandas** consecutivas que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa; un plan sin tandas se ejecuta etapa por etapa. Ver [AGENTS.md → Ejecución por tandas](./AGENTS.md#ejecución-por-tandas).
+Cada etapa de un plan es su propia ronda: la implementa un `implementer` nuevo desde su propio SHA base y la revisan sus revisores en una sola ronda, con un resultado y una confianza por revisor. Ver [AGENTS.md → Ejecución por etapas](./AGENTS.md#ejecución-por-etapas).
 
-El flujo por tandas del camino completo vive en una skill que el orquestador carga solo cuando lo necesita ([`full-path`](./skills/full-path/SKILL.md)).
+El flujo por etapas del camino completo vive en una skill que el orquestador carga solo cuando lo necesita ([`full-path`](./skills/full-path/SKILL.md)).
 
-Cada pedido que cambia el repo va por uno de **dos caminos**: el **directo** (un solo `implementer` sin plan y revisión liviana, para cambios chicos y claros, sin decisiones de diseño ni zonas sensibles) o el **completo** (plan, tandas y revisores). El orquestador elige antes de empezar y, si un cambio directo crece, pasa al flujo completo sin perder lo hecho. Los criterios y los umbrales están en "Elegir el camino" de [`agents/orchestrator.md`](./agents/orchestrator.md) y el procedimiento en la skill [`direct-path`](./skills/direct-path/SKILL.md). Ver [AGENTS.md → Camino directo](./AGENTS.md#camino-directo).
+Cada pedido que cambia el repo va por uno de **dos caminos**: el **directo** (un solo `implementer` sin plan y revisión liviana, para cambios chicos y claros, sin decisiones de diseño ni zonas sensibles) o el **completo** (plan, etapas y revisores). El orquestador elige antes de empezar y, si un cambio directo crece, pasa al flujo completo sin perder lo hecho. Los criterios y los umbrales están en "Elegir el camino" de [`agents/orchestrator.md`](./agents/orchestrator.md) y el procedimiento en la skill [`direct-path`](./skills/direct-path/SKILL.md). Ver [AGENTS.md → Camino directo](./AGENTS.md#camino-directo).
 
 Cada proyecto donde corre el harness guarda el estado de sus trabajos en `.harness/` (`board.json` con etapas, rondas de revisión y pausas, y los veredictos completos de cada revisor en `trabajos/<id>/veredictos/`), escrito por el orquestador con `board/board.py` e ignorado por git de forma local, así `git status` no cambia. Ver [AGENTS.md → Estado de trabajos](./AGENTS.md#estado-de-trabajos-boardjson).
 
-Los planes viven en `.harness/planes/<id>-<yyyymmdd>.md`: son locales, no se commitean ni viajan con la rama (para seguir en otra máquina hay que copiar `.harness/`), y las tandas se aprueban sin commit de aprobación.
+Los planes viven en `.harness/planes/<id>-<yyyymmdd>.md`: son locales, no se commitean ni viajan con la rama (para seguir en otra máquina hay que copiar `.harness/`), y las etapas se aprueban sin commit de aprobación.
 
-Los tiempos y los tokens se capturan solos con hooks y el orquestador los exporta al aprobar cada tanda (si faltan datos, los completa a mano, marcando la línea con `fuente`). Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<id>.md` (con `<id>` = la rama sin `feature/` ni `fix/`; fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada tanda, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. El camino directo (cambios chicos sin plan) solo agrega líneas a `eventos.jsonl`, sin reporte, y cada línea indica su `camino`. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
+Los tiempos y los tokens se capturan solos con hooks y el orquestador los exporta al aprobar cada etapa (si faltan datos, los completa a mano, marcando la línea con `fuente`). Cada plan deja un reporte en `~/.harness/telemetria/<proyecto>/<yyyymmdd>_<id>.md` (con `<id>` = la rama sin `feature/` ni `fix/`; fuera del repo, nunca se commitea) con los tiempos, los tokens por agente, los rechazos y las fricciones de cada etapa, y agrega una línea por medición a `eventos.jsonl` de esa carpeta para analizar todos los proyectos juntos. El camino directo (cambios chicos sin plan) solo agrega líneas a `eventos.jsonl`, sin reporte, y cada línea indica su `camino`. Para cambiar la carpeta, define `HARNESS_TELEMETRY_DIR`, por ejemplo en `env` de `~/.claude/settings.json`: `{"env": {"HARNESS_TELEMETRY_DIR": "/ruta/telemetria"}}`. La primera escritura fuera del proyecto puede pedir permiso. Ver [AGENTS.md → Skills compartidas](./AGENTS.md#skills-compartidas).
 
 Cada cambio deja `README.md` y `AGENTS.md` al día en la misma etapa (regla `R-09`). Ver [AGENTS.md → Documentación viva](./AGENTS.md#documentación-viva).
 
@@ -150,7 +150,7 @@ Cuando el harness se detiene a esperar una decisión (confianza baja de un revis
 ```
 
 - `aprobar` da por aprobadas las etapas en pausa (queda registrado como aprobación humana, también tras tres rechazos). `devolver` las devuelve al `implementer` con la nota escrita, y el límite de tres rechazos vuelve a contar desde ahí.
-- Solo una persona puede retomar: el harness nunca lo hace por su cuenta ni porque un agente o un archivo lo pida (el comando está marcado para que el modelo no pueda invocarlo). No lo programe en un bucle (`/loop`) ni en tareas automáticas: cada uso debe responder a una pausa concreta que usted vio. Aprobar no salta ningún control: las tandas siguientes se revisan como siempre y el merge hacia ramas protegidas lo hace una persona.
+- Solo una persona puede retomar: el harness nunca lo hace por su cuenta ni porque un agente o un archivo lo pida (el comando está marcado para que el modelo no pueda invocarlo). No lo programe en un bucle (`/loop`) ni en tareas automáticas: cada uso debe responder a una pausa concreta que usted vio. Aprobar no salta ningún control: las etapas siguientes se revisan como siempre y el merge hacia ramas protegidas lo hace una persona.
 - La nota se guarda en `.harness/trabajos/<id>/notas/`, junto a los veredictos del trabajo.
 
 ### Actualizar
@@ -200,15 +200,15 @@ El orquestador carga sus procedimientos como skills (`harness:full-path`, `harne
 
 **1. Rechazo y reanudación con `SendMessage`**
 
-- *Cómo provocarlo:* pedir un cambio que vaya por el camino completo (por ejemplo, una función nueva con su prueba y una opción de configuración, en cuatro o más archivos) e incluir en el pedido un requisito que el `implementer` cumpla pero que un revisor deba rechazar, como un nombre de función en español (viola `R-01`) o un literal sin constante en una comparación (viola `R-05`). El `implementer` podría negarse a incumplir una regla; si no hay rechazo, repetir con otra infracción. Si el revisor responde `REVISIÓN MANUAL` en vez de `RECHAZADA`, es una pausa (escenario 2), no este escenario.
+- *Cómo provocarlo:* pedir un cambio que vaya por el camino completo (por ejemplo, una función nueva con su prueba y una opción de configuración, en cuatro o más archivos, para que el plan tenga más de una etapa) e incluir en el pedido un requisito que el `implementer` cumpla pero que un revisor deba rechazar, como un nombre de función en español (viola `R-01`) o un literal sin constante en una comparación (viola `R-05`). El `implementer` podría negarse a incumplir una regla; si no hay rechazo, repetir con otra infracción. Si el revisor responde `REVISIÓN MANUAL` en vez de `RECHAZADA`, es una pausa (escenario 2), no este escenario.
 - *Llamadas `Skill` esperadas:* `harness:full-path` antes de crear la rama o delegar en el `planner`. Tras el rechazo, la reanudación aparece como una herramienta `SendMessage` del orquestador hacia el mismo `implementer` (no como un `implementer` nuevo en la cascada).
-- *Estado final esperado:* la etapa rechazada terminó en `approved` con `rejections` en 1 (que pasó por `returned` se ve en los eventos `stage_set` del tablero, no en el estado final); los commits de la corrección empiezan por `revisión 1:`; `jq '.jobs[] | select(.id=="<id>").stages' .harness/board.json` y `ls .harness/trabajos/<id>/veredictos/` muestran los veredictos de la primera y la segunda ronda (`t<T>-i1-…`, `t<T>-i2-…`).
+- *Estado final esperado:* la etapa rechazada terminó en `approved` con `rejections` en 1 (que pasó por `returned` se ve en los eventos `stage_set` del tablero, no en el estado final); los commits de la corrección empiezan por `revisión 1:`; `jq '.jobs[] | select(.id=="<id>").stages' .harness/board.json` y `ls .harness/trabajos/<id>/veredictos/` muestran los veredictos de la primera y la segunda ronda (`e<N>-i1-…`, `e<N>-i2-…`).
 
 **2. Pausa por baja confianza**
 
 - *Cómo provocarlo:* pedir un cambio por el camino completo (pidiendo un plan para forzarlo) cuyo criterio de aceptación un revisor no pueda comprobar con el repo de prueba (por ejemplo, "debe coincidir con el comportamiento del sistema externo X", que no existe ahí). Si el revisor aprueba con confianza alta, repetir con un criterio más difícil de verificar.
 - *Llamadas `Skill` esperadas:* `harness:full-path` (la pausa la decide `board.py combine`, que el orquestador corre antes de `stage-set … returned` y de `pause`). Para forzar el camino completo, el pedido dice «pide un plan»; si no, puede ir por el directo.
-- *Estado final esperado:* `phase` en `waiting_human`, `pause.reason` igual a `low_confidence` (o `manual_review`), `pause.stages` con las etapas afectadas y esas etapas en `waiting_human`. El orquestador pregunta a la persona y no devuelve nada al `implementer` mientras tanto.
+- *Estado final esperado:* `phase` en `waiting_human`, `pause.reason` igual a `low_confidence` (o `manual_review`), `pause.stages` con la etapa afectada y esa etapa en `waiting_human`. El orquestador pregunta a la persona y no devuelve nada al `implementer` mientras tanto.
 
 **3. Escalamiento de directo a completo**
 
@@ -223,8 +223,8 @@ El orquestador carga sus procedimientos como skills (`harness:full-path`, `harne
   - `/harness:retomar <id> devolver <nota>` (por ejemplo, "gana el rechazo")
 - *Llamadas `Skill` esperadas:* `harness:paused-job`, después de `board.py resume` (que el comando corre primero; con `devolver`, también `note-path` y la nota) y antes de reanudar al `implementer`, marcar el plan o cualquier `stage-set`.
 - *Estado final esperado* (revisarlo justo después de cada `/harness:retomar`, antes de que el ciclo siga):
-  - Con `aprobar`: las etapas de la pausa en `approved` con `approved_by` igual a `human`, `pause` en `null`; el orquestador sigue con la tanda siguiente sin saltar ningún control.
-  - Con `devolver`: las etapas en `returned` sin sumar un rechazo, `rejection_base` igual a `rejections`, la nota en `notes` y en `.harness/trabajos/<id>/notas/`, `pause` en `null`; el orquestador reanuda al `implementer` con la nota y el `<k>` que da `board.py next-k`.
+  - Con `aprobar`: la etapa de la pausa en `approved` con `approved_by` igual a `human`, `pause` en `null`; el orquestador sigue con la etapa siguiente sin saltar ningún control.
+  - Con `devolver`: la etapa en `returned` sin sumar un rechazo, `rejection_base` igual a `rejections`, la nota en `notes` y en `.harness/trabajos/<id>/notas/`, `pause` en `null`; el orquestador reanuda al `implementer` con la nota y el `<k>` que da `board.py next-k`.
 
 **5. `/harness:siguiente`**
 
