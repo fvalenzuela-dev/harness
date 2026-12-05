@@ -53,6 +53,9 @@ MOVED_RULES = {
         "review-start",
         "--stage <N>",
         "`approve`: ",
+        "Declara en `review-start` solo a los revisores que participan",
+        "Si `pause.reason` es `three_rejections`",
+        "Antes de pedirla corre el exportador",
         "base siguiente",
         "Cierre de etapa",
         "una línea por etapa",
@@ -123,7 +126,7 @@ MOVED_RULES = {
         "un `implementer` nuevo",
         "ahora - since",
         "no salta ningún control posterior",
-        "si la etapa quedó aprobada",
+        "Cierra la etapa como siempre",
         "en la misma etapa",
     ],
     ORCHESTRATOR: [
@@ -565,6 +568,13 @@ def test_verdict_contract_has_a_single_block_without_batch_vocabulary():
     assert section
     assert [phrase for phrase in OBSOLETE_VERDICT_PHRASES if phrase in section] == []
     assert batch_vocabulary_lines(section) == []
+
+
+def test_full_path_pause_step_states_the_returned_stage_set_once():
+    lines = [line for line in read_destination("skills/full-path/SKILL.md").splitlines() if "three_rejections" in line and "stage-set" in line]
+
+    assert len(lines) == 1
+    assert lines[0].count("stage-set … returned") == 1
 
 
 def test_test_reviewer_does_not_define_extra_valid_red_reasons():
