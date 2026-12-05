@@ -540,3 +540,13 @@ def test_agent_of_another_type_has_no_stage_or_iteration(conn):
     lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["x-explorer"]
 
     assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, None, None)
+
+
+def test_implementer_of_an_old_batch_with_several_stages_since_the_last_review_has_no_stage(conn):
+    stage_set(conn, 5, 1, batch=1)
+    stage_set(conn, 6, 2, batch=1)
+    add_agent(conn, "old-impl", "implementer", 7, 30)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["old-impl"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, 1, 1)
