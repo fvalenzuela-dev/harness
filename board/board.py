@@ -195,6 +195,7 @@ REVIEW_STAGE_REQUIRED_MESSAGE = "La ronda de un trabajo completo requiere --stag
 REVIEW_STAGE_DIRECT_MESSAGE = "El camino directo no usa --stage: no tiene etapas."
 INVALID_LEGACY_STAGES_MESSAGE = "review.stages of a version 1 board must be null or a list."
 REVIEW_ONE_STAGE_MESSAGE = "Una ronda revisa una sola etapa; use --stage una vez."
+PAUSE_ONE_STAGE_MESSAGE = "Una pausa afecta a una sola etapa como máximo; use --stage una vez."
 MISSING_VERDICT_FILE_MESSAGE = (
     "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
 )
@@ -219,11 +220,8 @@ MIN_APPROVAL_CONFIDENCE = 0.7
 MAX_REJECTIONS = 3
 ACTION_PAUSE = "pause"
 ACTION_RETURN = "return"
-ACTION_APPROVE_BATCH = "approve_batch"
+ACTION_APPROVE = "approve"
 PAUSE_PRECEDENCE = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIONS)
-STAGE_PAUSE = "pause"
-STAGE_RETURN = "return"
-STAGE_APPROVE = "approve"
 REASON_MANUAL_MESSAGE = "{reviewer} pidió revisión manual."
 REASON_LOW_CONFIDENCE_MESSAGE = "{reviewer} dio confianza {confidence}, menor que {minimum}."
 REASON_OMITTED_MESSAGE = "{reviewer} omitió la etapa."
@@ -232,7 +230,6 @@ REASON_REJECTED_MESSAGE = "{reviewer} rechazó la etapa."
 REASON_THIRD_REJECTION_MESSAGE = "Sería el rechazo número {count} desde la última decisión de una persona."
 PAUSE_DETAIL_STAGE_TEMPLATE = "etapa {stage}: {reason}"
 PAUSE_DETAIL_DIRECT_TEMPLATE = "ronda directa: {reason}"
-PAUSE_DETAIL_SEPARATOR = "; "
 PAUSE_REASON_SEPARATOR = ", "
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
 GIT_TIMEOUT_SECONDS = 30
@@ -952,26 +949,17 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
     )
 
 
-def stage_reviewers(review: Dict[str, Any], stage: Optional[int]) -> List[str]:
-    """Return the reviewers that must give a verdict on ``stage`` (all, unless a scope limits them)."""
-    scopes = review.get("scopes", {})
-    return [
-        reviewer
-        for reviewer in review["expected_reviewers"]
-        if reviewer not in scopes or stage in scopes[reviewer]
-    ]
-
-
 def evaluate_stage(
     review: Dict[str, Any], stage: Optional[int], job_stage: Optional[Dict[str, Any]]
 ) -> Tuple[Dict[str, Any], List[str]]:
-    """Decide one stage from the verdicts of the reviewers that had to answer it.
+    """Decide the stage of a round from the verdicts of the reviewers that had to answer it.
 
     A rejection wins (decision of a person): a stage with any rejection returns and
     never pauses for the doubts of another reviewer, which stay in ``reasons`` as context
     for the correction; the only exception is a rejection that would be the third since
     ``rejection_base``, which pauses. Without rejections, a manual review, a confidence
-    below the minimum or an omission pauses; otherwise the stage is approved.
+    below the minimum, an omission or a round without reviewers pauses; otherwise the
+    stage is approved.
 
     Args:
         review: The current round of the job.
@@ -979,12 +967,13 @@ def evaluate_stage(
         job_stage: The stage entry of the job, or ``None`` when there is none.
 
     Returns:
-        The stage entry of the output and its pause reasons in precedence order (empty unless it pauses).
+        The decision (``action``, ``reasons`` and ``rejections_so_far``) and its pause
+        reasons in precedence order (empty unless it pauses).
     """
     answers = {
         verdict["reviewer"]: verdict for verdict in review["verdicts"] if verdict["stage"] == stage
     }
-    reviewers = stage_reviewers(review, stage)
+    reviewers = review["expected_reviewers"]
     reasons: List[str] = []
     manual = low = rejected = False
     for reviewer in reviewers:
@@ -1019,74 +1008,51 @@ def evaluate_stage(
         doubts = ((PAUSE_MANUAL_REVIEW, manual), (PAUSE_LOW_CONFIDENCE, low))
         pause_reasons = [reason for reason, found in doubts if found]
     if pause_reasons:
-        decision = STAGE_PAUSE
+        action = ACTION_PAUSE
     elif rejected:
-        decision = STAGE_RETURN
+        action = ACTION_RETURN
     else:
-        decision = STAGE_APPROVE
-    entry = {"stage": stage, "decision": decision, "reasons": reasons, "rejections_so_far": rejections_so_far}
-    return entry, pause_reasons
+        action = ACTION_APPROVE
+    decision = {"action": action, "reasons": reasons, "rejections_so_far": rejections_so_far}
+    return decision, pause_reasons
 
 
 def combine_round(job: Job) -> Dict[str, Any]:
     """Combine the verdicts of the current round into the action the orchestrator must take.
 
-    Pure function: it reads ``job`` and returns a new dictionary. The batch pauses if any
-    stage pauses, else returns if any stage returns, else is approved. The pause reason
-    follows ``PAUSE_PRECEDENCE`` and its stages are the union of the paused stages; every
-    reason found is listed in ``detail``. On the direct path the single evaluated stage
-    has ``stage: None`` and the stage lists stay empty.
+    Pure function: it reads ``job`` and returns a new dictionary. The round has one
+    stage (``review.stage``) or none on the direct path, where ``stage`` is ``None`` and
+    ``pause.stages`` stays empty. The pause reason follows ``PAUSE_PRECEDENCE`` and every
+    reason found is listed in ``pause.detail``.
 
     Args:
         job: A job with an open review round.
 
     Returns:
-        ``id``, ``path``, ``batch``, ``iteration``, ``action``, ``stages``, ``pause``
-        (or ``None``), ``return`` and ``approved``.
+        ``id``, ``path``, ``stage``, ``iteration``, ``action`` (``approve``, ``return`` or
+        ``pause``), ``reasons``, ``rejections_so_far`` and ``pause`` (or ``None``).
     """
     review = job["review"]
-    stage_numbers = review.get("stages") or [review.get("stage")]
-    job_stages = {stage["number"]: stage for stage in job["stages"]}
-    entries = []
-    pauses = []
-    for number in stage_numbers:
-        entry, pause_reasons = evaluate_stage(review, number, job_stages.get(number))
-        entries.append(entry)
-        if pause_reasons:
-            pauses.append((number, pause_reasons))
-    numbered = [entry for entry in entries if entry["stage"] is not None]
-    returned = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_RETURN]
-    approved = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_APPROVE]
+    stage = review["stage"]
+    job_stage = next((entry for entry in job["stages"] if entry["number"] == stage), None)
+    decision, pause_reasons = evaluate_stage(review, stage, job_stage)
     pause = None
-    if pauses:
-        found = {reason for _, reasons in pauses for reason in reasons}
-        details = [
-            (PAUSE_DETAIL_DIRECT_TEMPLATE if number is None else PAUSE_DETAIL_STAGE_TEMPLATE).format(
-                stage=number, reason=PAUSE_REASON_SEPARATOR.join(reasons)
-            )
-            for number, reasons in pauses
-        ]
+    if pause_reasons:
+        template = PAUSE_DETAIL_DIRECT_TEMPLATE if stage is None else PAUSE_DETAIL_STAGE_TEMPLATE
         pause = {
-            "reason": next(reason for reason in PAUSE_PRECEDENCE if reason in found),
-            "stages": [number for number, _ in pauses if number is not None],
-            "detail": PAUSE_DETAIL_SEPARATOR.join(details),
+            "reason": next(reason for reason in PAUSE_PRECEDENCE if reason in pause_reasons),
+            "stages": [] if stage is None else [stage],
+            "detail": template.format(stage=stage, reason=PAUSE_REASON_SEPARATOR.join(pause_reasons)),
         }
-    if pause is not None:
-        action = ACTION_PAUSE
-    elif any(entry["decision"] == STAGE_RETURN for entry in entries):
-        action = ACTION_RETURN
-    else:
-        action = ACTION_APPROVE_BATCH
     return {
         "id": job["id"],
         "path": job["path"],
-        "batch": review.get("batch"),
+        "stage": stage,
         "iteration": review["iteration"],
-        "action": action,
-        "stages": entries,
+        "action": decision["action"],
+        "reasons": decision["reasons"],
+        "rejections_so_far": decision["rejections_so_far"],
         "pause": pause,
-        "return": returned,
-        "approved": approved,
     }
 
 
@@ -1451,18 +1417,20 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
 
 
 def pause_job(root: str, args: argparse.Namespace) -> None:
-    """Pause a job until a person decides, marking the given stages as waiting for a human.
+    """Pause a job until a person decides, marking the given stage (at most one) as waiting for a human.
 
     Args:
         root: Project root.
         args: Parsed options of ``pause``.
 
     Raises:
-        BoardError: On an invalid reason, an unknown job or stage, or an unreadable board.
+        BoardError: On an invalid reason, more than one stage, an unknown job or stage, or an unreadable board.
     """
     reason = choice(args.reason, PAUSE_REASONS, INVALID_REASON_MESSAGE)
     board = load_board(root)
     job = find_job(board, args.id, root)
+    if len(args.stage) > 1:
+        raise BoardError(PAUSE_ONE_STAGE_MESSAGE)
     stages = [find_stage(job, number) for number in args.stage]
     for stage in stages:
         stage["status"] = STATUS_WAITING_HUMAN
