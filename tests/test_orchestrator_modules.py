@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from typing import List
 
 import pytest
 
@@ -173,7 +174,7 @@ def test_moved_rule_marker_exists_in_its_destination(name, marker):
     assert marker in text
 
 
-def missing_references(path: Path, text: str) -> list:
+def missing_references(path: Path, text: str) -> List[str]:
     """Return the relative links and repo paths cited in ``text`` that do not exist."""
     links = [(path.parent / target).resolve() for target in MARKDOWN_LINK_PATTERN.findall(text)]
     repo_paths = [REPO_ROOT / target for target in REPO_PATH_PATTERN.findall(text)]
