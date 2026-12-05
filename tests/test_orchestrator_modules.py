@@ -138,6 +138,39 @@ MOVED_RULES = {
         "S-01",
         "Lo hago directo",
     ],
+    "agents/planner.md": [
+        "sin contar pruebas",
+        "8 archivos",
+        "la base de la etapa",
+        "antes de la etapa que los toca",
+        "se implementa la etapa 1",
+        "Una línea por etapa",
+    ],
+    "agents/implementer.md": [
+        "una etapa de un plan",
+        "en la misma etapa",
+        "avísalo",
+        "solo las pruebas",
+    ],
+    "agents/reviewer.md": [
+        "SHA base de la etapa",
+        "número de la etapa",
+        "<ultimo>..HEAD",
+        "Plan cambió: sí",
+    ],
+    "agents/test-reviewer.md": [
+        "SHA base de la etapa",
+        "primera etapa con código",
+        "<ultimo>..HEAD",
+        "una sola corrida por ronda de revisión de la etapa",
+        "`KeyError`",
+        "El rojo solo trae pruebas",
+        "Las pruebas que ya existían deben pasar",
+    ],
+    "AGENTS.md": [
+        "SHA base de la etapa",
+        "un revisor que no responde cuenta como confianza < 0.7",
+    ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
         "mientras tanto queda `[~]`",
@@ -461,3 +494,64 @@ def test_renamed_skill_old_name_has_no_live_reference_and_no_folder():
 
     assert stale == []
     assert not (REPO_ROOT / "skills" / RENAMED_SKILL_OLD_NAME).exists()
+
+
+NO_BATCH_FILES = [
+    "agents/planner.md",
+    "agents/implementer.md",
+    "agents/reviewer.md",
+    "agents/test-reviewer.md",
+]
+BATCH_VOCABULARY_PATTERN = re.compile(
+    r"\btandas?\b|--batch|--scope|approve_batch|overlap-check|batch-flow|--mode batch", re.IGNORECASE
+)
+HISTORICAL_MARKERS = ("histórica", "histórico")
+AGENT_CATALOG_ROWS = ["`planner`", "`implementer`", "`reviewer`", "`test-reviewer`"]
+VERDICT_SECTION_TITLE = "## Contrato de veredicto"
+FENCE_MARKER = "```"
+OBSOLETE_VERDICT_PHRASES = ["### Etapa <N>", "lista de etapas a revisar", "SHA base** de la tanda"]
+
+
+def batch_vocabulary_lines(text: str) -> List[str]:
+    """Return the lines that use the retired batch vocabulary, except the ones marked as historical."""
+    return [
+        line
+        for line in text.splitlines()
+        if BATCH_VOCABULARY_PATTERN.search(line) and not any(marker in line for marker in HISTORICAL_MARKERS)
+    ]
+
+
+def verdict_contract_section() -> str:
+    """Return the text of the "Contrato de veredicto" section of AGENTS.md."""
+    section = []
+    in_section = False
+    in_fence = False
+    for line in read_destination("AGENTS.md").splitlines():
+        if line.startswith(FENCE_MARKER):
+            in_fence = not in_fence
+        if not in_fence and line.startswith("## "):
+            in_section = line.startswith(VERDICT_SECTION_TITLE)
+        if in_section:
+            section.append(line)
+    return "\n".join(section)
+
+
+@pytest.mark.parametrize("relative", NO_BATCH_FILES)
+def test_file_does_not_mention_batches(relative):
+    assert batch_vocabulary_lines(read_destination(relative)) == []
+
+
+@pytest.mark.parametrize("name", AGENT_CATALOG_ROWS)
+def test_agents_catalog_row_does_not_mention_batches(name):
+    rows = [line for line in read_destination("AGENTS.md").splitlines() if line.startswith(f"| [{name}]")]
+
+    assert len(rows) == 1
+    assert batch_vocabulary_lines(rows[0]) == []
+
+
+def test_verdict_contract_has_a_single_block_without_batch_vocabulary():
+    section = verdict_contract_section()
+
+    assert section
+    assert [phrase for phrase in OBSOLETE_VERDICT_PHRASES if phrase in section] == []
+    assert batch_vocabulary_lines(section) == []
