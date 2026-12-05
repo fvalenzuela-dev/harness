@@ -530,3 +530,13 @@ def test_orchestrator_lane_survives_when_the_session_moves_to_another_job(conn):
     assert [lane["agent_id"] for lane in first] == ["main:s1"]
     assert [lane["agent_id"] for lane in second] == ["main:s1"]
     assert traces_query.list_jobs(conn, now=at(100))[-1]["agent_count"] == 1
+
+
+def test_agent_of_another_type_has_no_stage_or_iteration(conn):
+    stage_set(conn, 5, 1)
+    review_start(conn, 6, 1, 1)
+    add_agent(conn, "x-explorer", "explorer", 10, 20)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["x-explorer"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, None, None)
