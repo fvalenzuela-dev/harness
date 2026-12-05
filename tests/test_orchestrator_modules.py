@@ -184,6 +184,11 @@ MOVED_RULES = {
     "AGENTS.md": [
         "SHA base de la etapa",
         OMISSION_RULE,
+        "## Ejecución por etapas",
+        "cada etapa es su propia ronda",
+        "sin contar las pruebas",
+        "`board.py diff-check --mode stage`",
+        "un exceso es solo una fricción",
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -208,6 +213,7 @@ MOVED_RULES = {
         "una línea con `tanda` es de un plan anterior",
         "se usan las nuevas",
         "Por etapa: `--stage <N>`",
+        "`revision_pared` lleva solo `segundos`",
     ],
     "testing-standards": [
         "el \"antes\" es la base de la etapa, ya aprobada",
@@ -428,10 +434,17 @@ def test_retomar_command_tells_to_load_the_paused_job_skill():
 DOC_FILES = ["AGENTS.md", "README.md"]
 SMOKE_SECTION_TITLE = "### Probar cambios locales"
 SMOKE_SCENARIO_MARKERS = {
-    "1": ["SendMessage", "harness:full-path", "stage_set", "revisión 1:"],
+    "1": ["SendMessage", "harness:full-path", "stage_set", "revisión 1:", "una etapa", "e<N>-i1-"],
     "2": ["low_confidence", "waiting_human", "harness:full-path", "pide un plan"],
     "3": ["harness:direct-path", "harness:full-path", "prefiero el flujo completo", "Esto creció"],
-    "4": ["/harness:retomar", "harness:paused-job", "después de `board.py resume`", "aprobar", "devolver"],
+    "4": [
+        "/harness:retomar",
+        "harness:paused-job",
+        "después de `board.py resume`",
+        "aprobar",
+        "devolver",
+        "el orquestador sigue con la etapa siguiente",
+    ],
     "5": ["/harness:siguiente", "backlog.md"],
 }
 SMOKE_GENERAL_MARKERS = ["/harness:tablero", "board.json", "excepto"]
@@ -535,10 +548,13 @@ NO_BATCH_FILES = [
     "skills/paused-job/SKILL.md",
     SELF_EVALUATION_SKILL,
     "skills/testing-standards/SKILL.md",
+    "AGENTS.md",
+    "README.md",
+    *sorted(str(path.relative_to(REPO_ROOT)) for path in REPO_ROOT.glob("commands/*.md")),
 ]
 HISTORICAL_LINE_PATTERN = re.compile(r"hist[óo]ric[ao]", re.IGNORECASE)
 EXAMPLE_LINE_PREFIX = "{"
-HISTORICAL_EXEMPT_FILES = [SELF_EVALUATION_SKILL]
+HISTORICAL_EXEMPT_FILES = [SELF_EVALUATION_SKILL, "AGENTS.md", "README.md"]
 HISTORICAL_PROMPT_SAMPLE = "Las tandas ya no existen (nota histórica).\nUna línea limpia."
 RESULT_PLACEHOLDER = "<APROBADA | RECHAZADA | REVISIÓN MANUAL | sin veredicto>"
 IMPLEMENTER_AGENT = "implementer"
@@ -606,7 +622,7 @@ def test_file_does_not_mention_batches(relative):
 
 
 def test_historical_exemption_is_only_for_the_listed_files():
-    assert HISTORICAL_EXEMPT_FILES == [SELF_EVALUATION_SKILL]
+    assert HISTORICAL_EXEMPT_FILES == [SELF_EVALUATION_SKILL, "AGENTS.md", "README.md"]
     assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE) == [HISTORICAL_PROMPT_SAMPLE.splitlines()[0]]
     assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE, allow_historical=True) == []
 
@@ -657,3 +673,55 @@ def test_self_evaluation_result_bullet_matches_the_exporter_bullet():
 
 def test_test_reviewer_does_not_define_extra_valid_red_reasons():
     assert OUT_OF_SCOPE_RED_RULE_TOKEN not in read_destination("agents/test-reviewer.md")
+
+
+RED_REASONS_TABLE = 'tabla "Razón correcta del rojo"'
+RED_ENUMERATION_PHRASES = ["ImportError", "una aserción o un error que nombre exactamente"]
+RED_REASONS_FILES = ["agents/implementer.md", "agents/test-reviewer.md"]
+OLD_EXECUTION_TITLE = "## Ejecución por tandas"
+CHANGELOG_UNRELEASED_TITLE = "## [Sin publicar]"
+CHANGELOG_SECTION_PATTERN = re.compile(r"^## ", re.MULTILINE)
+CHANGELOG_SUBSECTION_TITLES = ["### Agregado", "### Cambiado"]
+UNPUBLISHED_VOCABULARY = ["batch-flow", "overlap-check", "approve_batch", "--scope", "--mode batch"]
+CHANGELOG_NET_MARKERS = ["schema_version: 2", "eventos.jsonl", "(incompatible)", "--stage"]
+SELF_EVALUATION_WALL_TOKENS_PHRASE = "`revision_pared`, `etapa_total`"
+
+
+@pytest.mark.parametrize("relative", RED_REASONS_FILES)
+def test_red_reasons_point_to_the_t12_table_instead_of_listing_them(relative):
+    text = read_destination(relative)
+
+    assert RED_REASONS_TABLE in text
+    assert [phrase for phrase in RED_ENUMERATION_PHRASES if phrase in text] == []
+
+
+def test_agents_file_has_the_stage_execution_section_and_not_the_batch_one():
+    text = read_destination("AGENTS.md")
+
+    assert OLD_EXECUTION_TITLE not in text
+    assert "## Ejecución por etapas" in text.splitlines()
+
+
+def unreleased_changelog() -> str:
+    """Return the text of the ``[Sin publicar]`` section of CHANGELOG.md."""
+    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = text.split(CHANGELOG_UNRELEASED_TITLE, 1)[1]
+    return CHANGELOG_SECTION_PATTERN.split(section, 1)[0]
+
+
+@pytest.mark.parametrize("title", CHANGELOG_SUBSECTION_TITLES)
+def test_unreleased_changelog_has_each_subsection_once(title):
+    assert unreleased_changelog().splitlines().count(title) == 1
+
+
+def test_unreleased_changelog_describes_the_net_state_without_unpublished_features():
+    section = unreleased_changelog()
+
+    assert [word for word in UNPUBLISHED_VOCABULARY if word in section] == []
+    assert [marker for marker in CHANGELOG_NET_MARKERS if marker not in section] == []
+
+
+def test_self_evaluation_does_not_give_tokens_to_the_wall_line():
+    text = read_destination(SELF_EVALUATION_SKILL)
+
+    assert SELF_EVALUATION_WALL_TOKENS_PHRASE not in text
