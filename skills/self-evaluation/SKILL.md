@@ -74,7 +74,7 @@ Reglas de medición:
 | 2 | implementer (reanudado) | <N> s | <N> (contexto, no consumo) | <N> | — |
 
 - **Total de la etapa:** <N> s · <N> tokens de sub-agentes (sin espera de usuario).
-- **Resultado:** <APROBADA | RECHAZADA | REVISIÓN MANUAL | sin veredicto>.
+- **Resultado:** <APROBADA | RECHAZADA | REVISIÓN MANUAL | sin veredicto>
 - **Espera de usuario:** <N> s (o "ninguna").
 - **Rechazos:** <N> en total. <causa en una línea> (`R-XX` / `T-XX`).
 - **Fricciones:** <hook `S-XX`, comando fallido, revisor fuera de formato, pausa, plan B de una reanudación del `implementer` y, si hubo vueltas reanudadas, la advertencia de que sus tokens miden contexto y no se usan para calcular el ahorro> o "ninguna".
@@ -139,6 +139,6 @@ Los cambios chicos que el orquestador resuelve por el camino directo (un solo `i
 Ejemplo de la delegación del `implementer` y del cierre de un cambio directo aprobado:
 
 ```json
-{"fecha":"2026-11-20T16:40:00Z","proyecto":"harness","plan":"camino-directo-ejemplo","reporte":null,"etapa":null,"camino":"directo","iteracion":1,"agente":"implementer","segundos":95,"tokens":21400,"resultado":null,"confianza":null,"fuente":"hooks","tokens_entrada":80,"tokens_salida":1500,"tokens_cache_lectura":18000,"tokens_cache_escritura":1820}
+{"fecha":"2026-11-20T16:40:00Z","proyecto":"harness","plan":"camino-directo-ejemplo","reporte":null,"etapa":null,"camino":"directo","iteracion":1,"agente":"implementer","segundos":95,"tokens":21400,"resultado":null,"confianza":null,"reanudado":false,"fuente":"hooks","tokens_entrada":80,"tokens_salida":1500,"tokens_cache_lectura":18000,"tokens_cache_escritura":1820}
 {"fecha":"2026-11-20T16:40:00Z","proyecto":"harness","plan":"camino-directo-ejemplo","reporte":null,"etapa":null,"camino":"directo","iteracion":1,"agente":"directo_total","segundos":240,"tokens":52000,"resultado":"APROBADA","confianza":null,"fuente":"hooks","tokens_entrada":200,"tokens_salida":4000,"tokens_cache_lectura":44000,"tokens_cache_escritura":3800}
 ```
