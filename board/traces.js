@@ -131,7 +131,6 @@ const TEXT_GROUP_STAGE = "Etapa {stage}";
 const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";
 const TEXT_GROUP_PLANNING = "Planificación";
 const TEXT_GROUP_ITERATION = "{group} · iteración {iteration}";
-const TEXT_LANE_STAGES = "{type} · etapa {stages}";
 const TEXT_TOOLTIP_TOKENS = "Tokens: entrada {input}, salida {output}, caché leída {cacheRead}, caché creada {cacheCreation}";
 const TEXT_TOOLTIP_TOOLS = "Herramientas usadas: {count}";
 const TEXT_TOOLTIP_DURATION = "Duración: {duration}";
@@ -230,14 +229,12 @@ function showTracesNotice(payload) {
   return missing;
 }
 
-/** Builds the label of an agent lane: its type, plus its stages when it has any. */
+/** Builds the label of a lane: the wait label of a person or the Spanish name of the agent type. */
 function laneLabel(lane) {
   if (lane.lane_kind === LANE_HUMAN_WAIT) {
     return label(WAIT_LABELS, lane.wait_type);
   }
-  const type = label(AGENT_TYPE_LABELS, lane.agent_type);
-  const stages = Array.isArray(lane.stages) ? lane.stages : [];
-  return stages.length > 0 ? fill(TEXT_LANE_STAGES, { type, stages: stages.join(", ") }) : type;
+  return label(AGENT_TYPE_LABELS, lane.agent_type);
 }
 
 /** Returns the CSS class that colors a lane bar. */
