@@ -713,3 +713,68 @@ def test_version_two_board_is_written_with_schema_version_two(tmp_path):
     start_staged_job(tmp_path)
 
     assert load(tmp_path)["schema_version"] == 2
+
+
+def test_verdict_path_without_stage_fails_on_a_complete_job(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = run(tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER)
+
+    assert_rejected(tmp_path, capsys, before, "requiere --stage", exit_code)
+    assert not (tmp_path / ".harness" / "trabajos" / JOB_ID / "veredictos").exists()
+
+
+def test_verdict_path_with_stage_fails_on_a_direct_job(tmp_path, capsys):
+    start_staged_job(tmp_path, path="directo")
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = run(
+        tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER, "--stage", "2"
+    )
+
+    assert_rejected(tmp_path, capsys, before, "no usa --stage", exit_code)
+
+
+def test_verdict_path_with_unknown_stage_fails(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = run(
+        tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER, "--stage", "9"
+    )
+
+    assert_rejected(tmp_path, capsys, before, "no tiene la etapa 9", exit_code)
+
+
+def test_verdict_without_stage_on_a_complete_round_asks_for_the_stage(tmp_path, capsys):
+    start_staged_job(tmp_path)
+    start_round(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = record_verdict(tmp_path, stage=None)
+
+    assert_rejected(tmp_path, capsys, before, "requiere --stage", exit_code)
+
+
+def test_version_one_round_with_an_invalid_stage_list_is_an_unreadable_board(tmp_path, capsys):
+    review = {"batch": 1, "iteration": 1, "stages": "1",
+              "expected_reviewers": [REVIEWER], "verdicts": []}
+    write_legacy_board(tmp_path, review)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = touch_board(tmp_path)
+
+    assert_rejected(tmp_path, capsys, before, "No se pudo leer", exit_code)
+
+
+def test_version_one_round_of_one_stage_keeps_its_verdicts(tmp_path):
+    answer = {"reviewer": REVIEWER, "stage": 2, "result": "APROBADA", "confidence": 0.9,
+              "file": "trabajos/demo/veredictos/t1-i1-reviewer.md", "reviewed_sha": REVIEWED_SHA}
+    review = {"batch": 1, "iteration": 1, "stages": [2],
+              "expected_reviewers": [REVIEWER], "verdicts": [answer]}
+    write_legacy_board(tmp_path, review)
+
+    touch_board(tmp_path)
+
+    assert get_job(tmp_path)["review"]["verdicts"] == [answer]
