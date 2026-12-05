@@ -7,7 +7,7 @@ description: Procedimiento del camino completo del orquestador (solución nueva 
 
 Procedimiento del orquestador para un trabajo con plan en `.harness/planes/` (local, fuera de git). Una **tanda** es un grupo de 1 a 3 etapas consecutivas que se implementan juntas y se revisan en una sola ronda, con un veredicto por etapa (ver "Ejecución por tandas" en `AGENTS.md`). Léelas de la sección `## Tandas` del plan y del campo `**Tanda:**` de cada etapa; **si el plan no tiene `## Tandas`, cada etapa es su propia tanda**.
 
-**Ubicar el script.** Todo `board.py` y `telemetry_export.py` se llama desde el plugin instalado, nunca desde la copia del repo del proyecto: `python3 "${CLAUDE_PLUGIN_ROOT}/board/board.py" [--root <proyecto>] <subcomando>`. Si `${CLAUDE_PLUGIN_ROOT}` no aparece reemplazado por una ruta, usa el `installPath` de `harness@harness-marketplace` en `~/.claude/plugins/installed_plugins.json` y `<installPath>/board/board.py`. Si `board.py` falla, anota la fricción y sigue: el tablero es visibilidad, no un control (el plan manda sobre `board.json`).
+**Ubicar el script.** `board.py` y `telemetry_export.py` se ubican como indica "Estado del trabajo" del núcleo (siempre los del plugin instalado, nunca la copia del repo del proyecto). Si `board.py` falla, anota la fricción y sigue: el tablero es visibilidad, no un control (el plan manda sobre `board.json`).
 
 ## 1. Antes del plan
 

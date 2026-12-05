@@ -5,7 +5,7 @@ description: Procedimiento del camino directo del orquestador (cambio chico y cl
 
 # Camino directo
 
-Se aplica cuando "Elegir el camino" del núcleo lo decide (los umbrales viven allí y en las constantes de `board/board.py`; no se repiten aquí). No hay plan ni tandas. Carga `harness:self-evaluation` para la telemetría. `board.py` es `python3 "${CLAUDE_PLUGIN_ROOT}/board/board.py"` (ubicación en "Estado del trabajo" del núcleo; usa el del plugin instalado). Aviso inicial, en una línea y sin esperar respuesta: `Lo hago directo: <qué>, en <rama>. Si prefieres el flujo completo, dímelo.`
+Se aplica cuando "Elegir el camino" del núcleo lo decide (los umbrales viven allí y en las constantes de `board/board.py`; no se repiten aquí). No hay plan ni tandas. Carga `harness:self-evaluation` para la telemetría. `board.py` se ubica como indica "Estado del trabajo" del núcleo. Aviso inicial, en una línea y sin esperar respuesta: `Lo hago directo: <qué>, en <rama>. Si prefieres el flujo completo, dímelo.`
 
 `rama` → `job-start` → `implementer` → `diff-check` → revisión liviana → `combine` → cierre.
 
