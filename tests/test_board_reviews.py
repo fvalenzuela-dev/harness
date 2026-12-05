@@ -460,7 +460,7 @@ def test_pause_with_unknown_stage_fails_and_keeps_board(tmp_path, capsys):
 
     exit_code = run(
         tmp_path, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "x",
-        "--stage", "1", "--stage", "9",
+        "--stage", "9",
     )
 
     assert_rejected(tmp_path, capsys, before, "no tiene la etapa 9", exit_code)
