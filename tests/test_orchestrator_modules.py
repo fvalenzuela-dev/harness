@@ -62,7 +62,7 @@ MOVED_RULES = {
         "telemetry_export.py\" --root \"$(git rev-parse --show-toplevel)\" --id <id> --stage <N>",
         "architect-howard",
         "antes de cualquier `stage-set … returned`",
-        "`stage-set … returned` y luego `pause --stage <N>`",
+        "(y `🔁 Devuelta` en el plan) y luego `pause --stage <N>`",
         "--reason <pause.reason> --stage <N> --detail <pause.detail>",
         "`reasons` de `combine`",
         "ruta **absoluta**",
