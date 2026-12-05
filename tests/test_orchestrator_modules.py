@@ -702,20 +702,56 @@ def test_agents_file_has_the_stage_execution_section_and_not_the_batch_one():
     assert "## Ejecución por etapas" in text.splitlines()
 
 
-def unreleased_changelog() -> str:
-    """Return the text of the ``[Sin publicar]`` section of CHANGELOG.md."""
-    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    section = text.split(CHANGELOG_UNRELEASED_TITLE, 1)[1]
+def changelog_section(text: str, title: str) -> str:
+    """Return the body of the changelog section whose heading starts with ``title``."""
+    section = text.split(title, 1)[1]
     return CHANGELOG_SECTION_PATTERN.split(section, 1)[0]
 
 
+def current_changelog_section(text: str, version: str) -> str:
+    """Return ``[Sin publicar]`` if it has content, else the section of ``version``."""
+    unreleased = changelog_section(text, CHANGELOG_UNRELEASED_TITLE)
+    if unreleased.strip():
+        return unreleased
+    return changelog_section(text, f"## [{version}]")
+
+
+def current_changelog() -> str:
+    """Return the current section of CHANGELOG.md for the version in plugin.json."""
+    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    manifest = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    return current_changelog_section(text, manifest["version"])
+
+
+CHANGELOG_SAMPLE_BODY = "\n### Agregado\n- algo\n\n"
+CHANGELOG_SAMPLE_OLD = "## [0.1.0] - 2026-01-01\n### Agregado\n- viejo\n"
+
+
+def test_current_changelog_section_prefers_unreleased_with_content():
+    text = f"# Changelog\n\n## [Sin publicar]\n{CHANGELOG_SAMPLE_BODY}## [0.2.0] - 2026-02-02\n- otro\n\n{CHANGELOG_SAMPLE_OLD}"
+
+    section = current_changelog_section(text, "0.2.0")
+
+    assert "- algo" in section
+    assert "- otro" not in section
+
+
+def test_current_changelog_section_falls_back_to_the_manifest_version_when_unreleased_is_empty():
+    text = f"# Changelog\n\n## [Sin publicar]\n\n## [0.2.0] - 2026-02-02\n- otro\n\n{CHANGELOG_SAMPLE_OLD}"
+
+    section = current_changelog_section(text, "0.2.0")
+
+    assert "- otro" in section
+    assert "- viejo" not in section
+
+
 @pytest.mark.parametrize("title", CHANGELOG_SUBSECTION_TITLES)
-def test_unreleased_changelog_has_each_subsection_once(title):
-    assert unreleased_changelog().splitlines().count(title) == 1
+def test_current_changelog_has_each_subsection_once(title):
+    assert current_changelog().splitlines().count(title) == 1
 
 
-def test_unreleased_changelog_describes_the_net_state_without_unpublished_features():
-    section = unreleased_changelog()
+def test_current_changelog_describes_the_net_state_without_unpublished_features():
+    section = current_changelog()
 
     assert [word for word in UNPUBLISHED_VOCABULARY if word in section] == []
     assert [marker for marker in CHANGELOG_NET_MARKERS if marker not in section] == []
