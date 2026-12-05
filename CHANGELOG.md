@@ -7,6 +7,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 ### Cambiado
 - Los prompts de `planner`, `implementer`, `reviewer` y `test-reviewer` y el "Contrato de veredicto" de `AGENTS.md` trabajan con una sola etapa: el `planner` ya no agrupa en tandas y fija el tope por etapa (≤ 8 archivos y ~400 líneas, sin contar pruebas); el encargo y el veredicto de los revisores son de una etapa con su SHA base, y el bloque de veredicto es único.
 - La skill `batch-flow` se renombra a `full-path` (`skills/full-path/SKILL.md`), con el mismo contenido y todas sus citas actualizadas.
+- El orquestador (`agents/orchestrator.md`) y las skills `full-path`, `direct-path` y `paused-job` describen el ciclo de una etapa (`SHA base` → `implementer` nuevo → `diff-check --mode stage` → revisores → `combine` → aprobar, devolver o pausar): `review-start --stage N`, `verdict-path`/`verdict --stage N`, acciones `approve`/`return`/`pause`, `telemetry_export.py --stage N` y cierre de etapa; sin `--scope`, `overlap-check` ni `approve_batch`.
 
 ### Agregado
 - Subcomandos de solo lectura de `board.py` que sacan del prompt del orquestador las reglas mecánicas (no escriben `board.json`, no crean `.harness/`, no dejan eventos; imprimen una línea JSON y ante un error de uso salen con `2`). Todo git pasa por el ayudante `run_git` (sin shell, `--fixed-strings`, `--no-ext-diff --no-textconv`, SHA validados con un patrón hexadecimal):
