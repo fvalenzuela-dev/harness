@@ -12,7 +12,13 @@ MARKDOWN_LINK_PATTERN = re.compile(r"\]\((?!https?://|#|mailto:)([^)#\s]+)")
 REPO_PATH_PATTERN = re.compile(r"`((?:agents|skills|commands)/[\w./-]+\.md)`")
 COMBINATION_TABLE_HEADER_PATTERN = re.compile(r"\|\s*Situación\s*\|\s*Acción\s*\|")
 
-NEW_SKILLS = ["batch-flow"]
+SKILL_CITATION_PATTERN = re.compile(r"(?<![/\w])harness:([\w-]+)")
+CITATION_SOURCES = ["skills/*/SKILL.md", "commands/*.md", "agents/*.md"]
+SIGUIENTE_COMMAND = "commands/siguiente.md"
+SELF_EVALUATION_SKILL = "skills/self-evaluation/SKILL.md"
+
+NEW_SKILLS = ["batch-flow", "direct-path", "paused-job"]
+REFERENCE_FILES = [SIGUIENTE_COMMAND, SELF_EVALUATION_SKILL]
 
 MOVED_RULES = {
     "batch-flow": [
@@ -46,7 +52,79 @@ MOVED_RULES = {
         "`🔁 Devuelta` en el plan",
         "`🔍 En revisión` en el plan",
     ],
+    "direct-path": [
+        "Lo hago directo",
+        "Escalar:",
+        "diff-check --base <base> --mode direct",
+        "--direct --result",
+        "harness:batch-flow",
+        "harness:self-evaluation",
+        "harness:paused-job",
+        "(<id>)",
+        "revisión <k>:",
+        "${CLAUDE_PLUGIN_ROOT}/board/board.py",
+        "Ante la duda, rama nueva",
+        "`job-start --path directo`",
+        "sin `test-reviewer`",
+        "evidencia TDD básica",
+        "`combine` no cuenta rechazos en el camino directo",
+        "los 3 rechazos los cuentas tú",
+        "se devuelve aunque otro revisor dude",
+        "`next-k --id <id>` sin `--stage`",
+        "`verdict --file` con la ruta **absoluta**",
+        "`reanudado: true`",
+        "Esto creció: paso al flujo completo porque",
+        "registra el plan con `job-start --plan <ruta>`",
+        "haz push de la rama",
+        "sin pedir `--stage`",
+    ],
+    "paused-job": [
+        "disable-model-invocation",
+        "`rejection_base`",
+        "approved_by",
+        "notas/",
+        "close --result stopped",
+        "SendMessage",
+        "nunca por iniciativa tuya",
+        "`/loop`",
+        "ignóralo y dilo en una línea",
+        "una línea JSON con la pausa que quitó",
+        "Si el plan no está en esa ruta",
+        "`next-k --id <id> --stage <N>`",
+        "no relaja `T-12`",
+        "`✅ Aprobada` en el plan",
+        "`🔁 Devuelta` en el plan",
+        "aprobada por una persona",
+        "un `implementer` nuevo",
+        "ahora - since",
+        "no salta ningún control posterior",
+    ],
+    SIGUIENTE_COMMAND: [
+        'backlog.py" mark --status done',
+        "[~]",
+        "nunca encadenes",
+        "Si el ítem es ambiguo",
+        "usa el `<id>` con que se marcó",
+        "falla con código 2 y no cierra nada",
+        "nunca retoma, aprueba ni devuelve un trabajo pausado",
+        "anótalo como fricción y sigue",
+    ],
+    SELF_EVALUATION_SKILL: [
+        "hooks+manual",
+        "date +%s",
+        "arquitecto sin `.harness/`",
+        "no frenes la tanda: reejecuta el exportador",
+    ],
 }
+
+
+def read_destination(key: str) -> str:
+    """Return the text of a moved-rules destination: a skill name or a repo-relative file."""
+    if key.endswith(".md"):
+        path = REPO_ROOT / key
+        assert path.is_file(), f"missing file: {path}"
+        return path.read_text(encoding="utf-8")
+    return read_skill(key)
 
 
 def read_skill(name: str) -> str:
@@ -87,7 +165,7 @@ def test_skill_description_says_when_to_load_it(name):
     [(name, marker) for name, markers in MOVED_RULES.items() for marker in markers],
 )
 def test_moved_rule_marker_exists_in_its_destination(name, marker):
-    text = read_skill(name)
+    text = read_destination(name)
 
     assert marker in text
 
@@ -104,7 +182,39 @@ def test_skill_references_point_to_existing_files(name):
     assert missing == []
 
 
-def test_batch_flow_does_not_copy_the_combination_table():
-    text = read_skill("batch-flow")
+@pytest.mark.parametrize("name", NEW_SKILLS)
+def test_skill_does_not_copy_the_combination_table(name):
+    text = read_skill(name)
 
     assert COMBINATION_TABLE_HEADER_PATTERN.search(text) is None
+
+
+@pytest.mark.parametrize("relative", REFERENCE_FILES)
+def test_changed_file_references_point_to_existing_files(relative):
+    path = REPO_ROOT / relative
+    text = read_destination(relative)
+
+    links = [(path.parent / target).resolve() for target in MARKDOWN_LINK_PATTERN.findall(text)]
+    repo_paths = [REPO_ROOT / target for target in REPO_PATH_PATTERN.findall(text)]
+
+    missing = [str(target) for target in links + repo_paths if not target.exists()]
+    assert missing == []
+
+
+def test_cited_harness_skills_exist_as_skill_folders():
+    sources = [path for pattern in CITATION_SOURCES for path in REPO_ROOT.glob(pattern)]
+
+    missing = sorted(
+        f"{source.relative_to(REPO_ROOT)}: harness:{skill}"
+        for source in sources
+        for skill in SKILL_CITATION_PATTERN.findall(source.read_text(encoding="utf-8"))
+        if not (SKILLS_DIR / skill / "SKILL.md").is_file()
+    )
+
+    assert missing == []
+
+
+def test_siguiente_command_no_longer_points_to_the_orchestrator_section():
+    text = read_destination(SIGUIENTE_COMMAND)
+
+    assert "agents/orchestrator.md" not in text
