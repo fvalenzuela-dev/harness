@@ -206,7 +206,7 @@ Un revisor que omite una etapa que le tocaba revisar cuenta como confianza < 0.7
 
 Al invocar a los revisores, el orquestador les entrega el **SHA base** de la tanda (el `HEAD` antes de empezarla) y la **lista de etapas a revisar**: revisan `git diff <base>..HEAD`, no el árbol de trabajo. Tras un rechazo, cada revisor recibe además sus observaciones anteriores, las observaciones combinadas de todos, el **último SHA revisado** y la lista de etapas a revisar en esa ronda: revisa el diff incremental `<ultimo>..HEAD` y verifica sus observaciones, y solo amplía si se tocan archivos no observados o el encargo informa `Plan cambió: sí — etapas N…` (lo informa el orquestador; si la línea falta, el revisor asume que no cambió y lo anota como `[menor]`). El veredicto sigue cubriendo `<base>..HEAD`.
 
-Reglas de combinación (las implementa `board.py combine`, pero manda esta tabla; las aplica el orquestador a la etapa, considerando solo los revisores que emitieron veredicto sobre ella):
+Reglas de combinación (las implementa `board.py combine`, pero manda esta tabla; las aplica el orquestador a la etapa, considerando los revisores esperados de la ronda):
 
 | Situación | Acción |
 |---|---|
