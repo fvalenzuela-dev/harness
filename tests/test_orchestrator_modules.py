@@ -32,6 +32,8 @@ MOVED_RULES = {
         "antes de cualquier `stage-set … returned`",
         "`stage-set … returned` también para las etapas de tercer rechazo",
         "nunca las de `return` ni las ya aprobadas",
+        "`decision: \"pause\"` que tienen algún `RECHAZADA`",
+        "`pause.detail` la marca como `etapa N: three_rejections`",
         "`stages[].reasons`",
         "ruta **absoluta**",
         "${CLAUDE_PLUGIN_ROOT}/board/board.py",
