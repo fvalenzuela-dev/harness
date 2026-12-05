@@ -91,7 +91,7 @@ El procedimiento de cada camino vive en skills que cargas con la herramienta `Sk
 
 | Skill | Cárgala cuando |
 |---|---|
-| `harness:batch-flow` | Eliges el camino completo, antes de crear la rama o delegar en `planner` o `architect-howard`; o continúas un trabajo `completo` en otra sesión |
+| `harness:full-path` | Eliges el camino completo, antes de crear la rama o delegar en `planner` o `architect-howard`; o continúas un trabajo `completo` en otra sesión |
 | `harness:direct-path` | Eliges el camino directo, antes de crear la rama; o continúas un trabajo directo en otra sesión |
 | `harness:paused-job` | Una persona responde a una pausa, escribe `/harness:retomar`, o retomas un trabajo en `waiting_human` |
 | `harness:self-evaluation` | Presentas el plan, apruebas una tanda, una etapa llega a 3 rechazos, llega el cierre del plan (retrospectiva) o el de un camino directo, o mides al arquitecto de una solución nueva sin `.harness/` (arquitecto sin `.harness/`) |

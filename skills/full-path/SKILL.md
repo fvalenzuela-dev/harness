@@ -1,5 +1,5 @@
 ---
-name: batch-flow
+name: full-path
 description: Procedimiento del camino completo del orquestador (solución nueva y arquitecto, rama y ruta del plan, PR abiertos, ciclo de cada tanda, revisión, rechazos y reanudación del implementer, cierre de tanda y de plan). Cargar al elegir el camino completo, antes de crear la rama o delegar en `planner` o `architect-howard`, y al continuar un trabajo `completo` en otra sesión. La usa solo el orquestador.
 ---
 
