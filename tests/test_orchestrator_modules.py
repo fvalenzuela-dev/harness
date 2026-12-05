@@ -386,9 +386,9 @@ def direct_threshold_phrases() -> List[str]:
     ]
 
 
-def batch_threshold_phrases() -> List[str]:
-    """Return the numeric phrases of the batch size limits that live in planner, batch-flow and board.py."""
-    return ["400 líneas", f"{board.MAX_BATCH_LINES} líneas", f"{board.MAX_BATCH_FILES} archivos"]
+def stage_threshold_phrases() -> List[str]:
+    """Return the numeric phrases of the stage size limits that live in planner, batch-flow and board.py."""
+    return ["400 líneas", f"{board.MAX_STAGE_LINES} líneas", f"{board.MAX_STAGE_FILES} archivos"]
 
 
 def smoke_section() -> str:
@@ -407,10 +407,10 @@ def test_docs_do_not_repeat_the_direct_path_thresholds(relative):
 
 
 @pytest.mark.parametrize("relative", DOC_FILES)
-def test_docs_do_not_repeat_the_batch_size_thresholds(relative):
+def test_docs_do_not_repeat_the_stage_size_thresholds(relative):
     text = read_destination(relative)
 
-    assert [phrase for phrase in batch_threshold_phrases() if phrase in text] == []
+    assert [phrase for phrase in stage_threshold_phrases() if phrase in text] == []
 
 
 @pytest.mark.parametrize("relative", DOC_FILES)

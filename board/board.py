@@ -213,7 +213,6 @@ UNKNOWN_SHA_MESSAGE = "El SHA '{value}' no corresponde a ningún commit del repo
 GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
 
 COMMAND_NEXT_K = "next-k"
-COMMAND_OVERLAP_CHECK = "overlap-check"
 COMMAND_DIFF_CHECK = "diff-check"
 COMMAND_COMBINE = "combine"
 MIN_APPROVAL_CONFIDENCE = 0.7
@@ -241,8 +240,8 @@ STAGE_SCOPE_TEMPLATE = "({job_id}-E{stage})"
 REVISION_PATTERN = re.compile(r"revisión (\d+):")
 DIFF_SAFE_ARGUMENTS = ["--no-renames", "--no-ext-diff", "--no-textconv"]
 MODE_DIRECT = "direct"
-MODE_BATCH = "batch"
-DIFF_MODES = (MODE_DIRECT, MODE_BATCH)
+MODE_STAGE = "stage"
+DIFF_MODES = (MODE_DIRECT, MODE_STAGE)
 INVALID_MODE_MESSAGE = "El modo '{value}' no es válido; use uno de: {allowed}."
 NUMSTAT_FIELD_SEPARATOR = "\t"
 NUMSTAT_FIELD_COUNT = 3
@@ -250,8 +249,8 @@ NUMSTAT_BINARY_COUNT = "-"
 MAX_DIRECT_CHANGE_FILES = 3
 MAX_DIRECT_CHANGE_LINES = 100
 MAX_DIRECT_TOTAL_LINES = 250
-MAX_BATCH_LINES = 600
-MAX_BATCH_FILES = 8
+MAX_STAGE_LINES = 600
+MAX_STAGE_FILES = 8
 TEST_DIR_NAMES = frozenset(("tests", "test", "__tests__"))
 TEST_FILE_PATTERNS = (
     "test_*.py", "*_test.*", "*.test.*", "*.spec.*", "conftest.py", "pytest.ini", ".coveragerc", "jest.config.*",
@@ -1185,32 +1184,6 @@ def next_k(root: str, args: argparse.Namespace) -> None:
     print(json.dumps(result, ensure_ascii=False))
 
 
-def overlap_check(root: str, args: argparse.Namespace) -> None:
-    """Print which approved stages touch the files changed after ``--last``.
-
-    Read-only. The files of each stage come from its commits in ``<base>..<last>``.
-
-    Args:
-        root: Project root.
-        args: Parsed options of ``overlap-check``.
-
-    Raises:
-        BoardError: If a SHA is invalid or git cannot be queried.
-    """
-    base = resolve_commit(root, args.base)
-    last = resolve_commit(root, args.last)
-    diff_arguments = ["diff", "--name-only", "-z", *DIFF_SAFE_ARGUMENTS, last, "HEAD"]
-    changed = sorted(split_nul(run_git(root, diff_arguments)))
-    reopen = []
-    for stage in args.stage:
-        commits = stage_scope_commits(root, args.id, stage, f"{base}..{last}")
-        stage_files = {name for commit in commits for name in commit_files(root, commit["sha"])}
-        shared = sorted(stage_files.intersection(changed))
-        if shared:
-            reopen.append({"stage": stage, "files": shared})
-    print(json.dumps({"changed": changed, "reopen": reopen}, ensure_ascii=False))
-
-
 def classify_path(path: str) -> str:
     """Classify a changed file as ``test``, ``doc`` (``R-09`` files) or ``change``.
 
@@ -1247,7 +1220,10 @@ def exceeded_limits(measured: Dict[str, int], limits: Dict[str, int]) -> List[st
 
 
 def diff_check(root: str, args: argparse.Namespace) -> None:
-    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of a batch.
+    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of a stage.
+
+    The stage mode does not count test files (``classify_path``) in ``files`` or ``lines``;
+    their lines are reported apart as ``test_lines``. Documentation does count.
 
     Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
 
@@ -1260,23 +1236,26 @@ def diff_check(root: str, args: argparse.Namespace) -> None:
     """
     mode = choice(args.mode, DIFF_MODES, INVALID_MODE_MESSAGE)
     changes = changed_line_counts(root, resolve_commit(root, args.base))
-    total_lines = sum(change["lines"] for change in changes)
-    if mode == MODE_BATCH:
-        limits = {"files": MAX_BATCH_FILES, "lines": MAX_BATCH_LINES}
-        measured = {"files": len(changes), "lines": total_lines}
-        result = {"mode": mode, **measured, "limits": limits, "exceeded": exceeded_limits(measured, limits)}
+    files_of = {KIND_CHANGE: 0, KIND_TEST: 0, KIND_DOC: 0}
+    lines_of = dict(files_of)
+    for change in changes:
+        kind = classify_path(change["path"])
+        files_of[kind] += 1
+        lines_of[kind] += change["lines"]
+    if mode == MODE_STAGE:
+        limits = {"files": MAX_STAGE_FILES, "lines": MAX_STAGE_LINES}
+        measured = {
+            "files": files_of[KIND_CHANGE] + files_of[KIND_DOC],
+            "lines": lines_of[KIND_CHANGE] + lines_of[KIND_DOC],
+        }
+        result = {"mode": mode, **measured, "test_lines": lines_of[KIND_TEST], "limits": limits}
     else:
         limits = {
             "change_files": MAX_DIRECT_CHANGE_FILES,
             "change_lines": MAX_DIRECT_CHANGE_LINES,
             "total_lines": MAX_DIRECT_TOTAL_LINES,
         }
-        files_of = {KIND_CHANGE: 0, KIND_TEST: 0, KIND_DOC: 0}
-        lines_of = dict(files_of)
-        for change in changes:
-            kind = classify_path(change["path"])
-            files_of[kind] += 1
-            lines_of[kind] += change["lines"]
+        total_lines = sum(change["lines"] for change in changes)
         measured = {
             "change_files": files_of[KIND_CHANGE], "change_lines": lines_of[KIND_CHANGE],
             "total_lines": total_lines,
@@ -1284,8 +1263,9 @@ def diff_check(root: str, args: argparse.Namespace) -> None:
         result = {
             "mode": mode, "change_files": measured["change_files"], "change_lines": measured["change_lines"],
             "test_lines": lines_of[KIND_TEST], "doc_lines": lines_of[KIND_DOC], "total_lines": total_lines,
-            "limits": limits, "exceeded": exceeded_limits(measured, limits),
+            "limits": limits,
         }
+    result["exceeded"] = exceeded_limits(measured, limits)
     print(json.dumps(result, ensure_ascii=False))
 
 
@@ -1661,14 +1641,6 @@ def build_parser() -> argparse.ArgumentParser:
     next_k_parser.add_argument("--id", required=True)
     next_k_parser.add_argument("--stage", type=int, default=None)
 
-    overlap = subparsers.add_parser(
-        COMMAND_OVERLAP_CHECK, help="Detecta etapas aprobadas que cruzan archivos con la última corrección."
-    )
-    overlap.add_argument("--id", required=True)
-    overlap.add_argument("--base", required=True)
-    overlap.add_argument("--last", required=True)
-    overlap.add_argument("--stage", type=int, action="append", required=True)
-
     diff = subparsers.add_parser(COMMAND_DIFF_CHECK, help="Mide <base>..HEAD contra los umbrales de tamaño.")
     diff.add_argument("--base", required=True)
     diff.add_argument("--mode", required=True)
@@ -1693,7 +1665,6 @@ HANDLERS = {
     COMMAND_RESUME: resume_job,
     COMMAND_PLAN_PATH: plan_path,
     COMMAND_NEXT_K: next_k,
-    COMMAND_OVERLAP_CHECK: overlap_check,
     COMMAND_DIFF_CHECK: diff_check,
     COMMAND_COMBINE: combine_verdicts,
     COMMAND_DASHBOARD: publish_dashboard,
