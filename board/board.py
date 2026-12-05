@@ -193,6 +193,7 @@ UNEXPECTED_REVIEWER_MESSAGE = (
 STAGE_NOT_IN_REVIEW_MESSAGE = "La etapa {stage} no forma parte de la ronda de revisión."
 REVIEW_STAGE_REQUIRED_MESSAGE = "La ronda de un trabajo completo requiere --stage con el número de la etapa."
 REVIEW_STAGE_DIRECT_MESSAGE = "El camino directo no usa --stage: no tiene etapas."
+INVALID_LEGACY_STAGES_MESSAGE = "review.stages of a version 1 board must be null or a list."
 REVIEW_ONE_STAGE_MESSAGE = "Una ronda revisa una sola etapa; use --stage una vez."
 MISSING_VERDICT_FILE_MESSAGE = (
     "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
@@ -346,6 +347,9 @@ def normalize_legacy_job(job: Job) -> None:
 
     Args:
         job: A valid job; it is modified in place.
+
+    Raises:
+        ValueError: If ``review.stages`` is neither ``None`` nor a list.
     """
     for key in LEGACY_JOB_KEYS:
         job.pop(key, None)
@@ -356,6 +360,8 @@ def normalize_legacy_job(job: Job) -> None:
     if not isinstance(review, dict) or "stages" not in review:
         return
     legacy_stages = review["stages"]
+    if legacy_stages is not None and not isinstance(legacy_stages, list):
+        raise ValueError(INVALID_LEGACY_STAGES_MESSAGE)
     for key in LEGACY_REVIEW_KEYS:
         review.pop(key, None)
     if legacy_stages is None:
@@ -391,8 +397,11 @@ def load_board(root: str) -> Board:
         raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
     if not all(is_valid_job(job) for job in board["jobs"]):
         raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
-    for job in board["jobs"]:
-        normalize_legacy_job(job)
+    try:
+        for job in board["jobs"]:
+            normalize_legacy_job(job)
+    except ValueError:
+        raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
     return board
 
 
@@ -795,6 +804,9 @@ def round_stage_number(job: Job, stages: List[int]) -> Optional[int]:
         job: Job that opens the round.
         stages: Values given with ``--stage``.
 
+    Returns:
+        The stage number, or ``None`` for a direct job.
+
     Raises:
         BoardError: If a complete job gets no stage, a direct job gets one, or more than one is given.
     """
@@ -850,12 +862,14 @@ def verdict_path(root: str, args: argparse.Namespace) -> None:
         args: Parsed options of ``verdict-path``.
 
     Raises:
-        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
+        BoardError: On an unknown job or stage, an invalid reviewer name, a stage that does not
+            fit the job path, or an unreadable board.
     """
     reviewer = check_reviewer_name(args.reviewer)
-    find_job(load_board(root), args.id, root)
-    template = DIRECT_VERDICT_NAME if args.stage is None else STAGE_VERDICT_NAME
-    name = template.format(stage=args.stage, iteration=args.iteration, reviewer=reviewer)
+    job = find_job(load_board(root), args.id, root)
+    stage = round_stage_number(job, [] if args.stage is None else [args.stage])
+    template = DIRECT_VERDICT_NAME if stage is None else STAGE_VERDICT_NAME
+    name = template.format(stage=stage, iteration=args.iteration, reviewer=reviewer)
     folder = verdicts_dir(root, args.id)
     ensure_dir(folder)
     print(os.path.join(folder, name))
@@ -1410,6 +1424,8 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
                 reviewer=args.reviewer, allowed=", ".join(review["expected_reviewers"])
             )
         )
+    if args.stage is None and review["stage"] is not None:
+        raise BoardError(REVIEW_STAGE_REQUIRED_MESSAGE)
     if args.stage != review["stage"]:
         raise BoardError(STAGE_NOT_IN_REVIEW_MESSAGE.format(stage=args.stage))
     verdict = {
