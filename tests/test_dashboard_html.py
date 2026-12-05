@@ -211,3 +211,13 @@ def test_phase_order_uses_the_phase_constants():
 
     assert declaration is not None
     assert '"' not in declaration.group(1)
+
+
+def test_card_shows_the_stage_of_the_round_and_marks_batches_as_historic():
+    text = read_dashboard()
+    body = function_body(text, "buildCard")
+
+    assert "review.stage" in body
+    assert 'const TEXT_REVIEW_STAGE = "Etapa {stage}";' in text
+    assert 'const TEXT_BATCH = "Tanda {batch} (histórica)";' in text
+    assert "review.batch" in body

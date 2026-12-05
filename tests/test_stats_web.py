@@ -40,7 +40,7 @@ PARAM_MARK = "*"
 QUERY_MARK = "?"
 EXPECTED_FORMATS = (
     ("seconds", "FORMAT_SECONDS"), ("percent", "FORMAT_PERCENT"), ("error_rate", "FORMAT_FRACTION"),
-    ("avg_rejections_per_stage", "FORMAT_DECIMAL"), ("batch", "FORMAT_DECIMAL"), ("stage", "FORMAT_DECIMAL"),
+    ("avg_rejections_per_stage", "FORMAT_DECIMAL"), ("stage", "FORMAT_DECIMAL"),
 )
 FORMAT_ENTRY = re.compile(r'"([a-z0-9_]+)": (FORMAT_[A-Z]+)')
 NO_DATA_CONSTANT = re.compile(r'const TEXT_NO_DATA = "Sin datos";')
@@ -303,3 +303,18 @@ def test_stats_script_reads_the_rounds_by_stage_the_api_returns():
 
     assert "rounds_by_stage" in source
     assert "rounds_by_batch" not in source
+
+
+def test_stats_script_titles_rounds_by_stage_and_labels_historic_rows():
+    source = read_source(STATS_PATH)
+
+    assert 'const TEXT_ROUNDS_TITLE = "Rondas de revisión por etapa";' in source
+    assert 'const TEXT_NO_STAGE_HISTORIC = "Sin etapa (histórica)";' in source
+    assert 'const TEXT_STAGE_COLUMN = "Etapa";' in source
+
+
+def test_stats_script_no_longer_mentions_batches():
+    source = read_source(STATS_PATH)
+
+    assert "Tanda" not in source
+    assert '"batch"' not in source

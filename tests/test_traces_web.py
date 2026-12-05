@@ -293,3 +293,16 @@ def test_has_no_unnamed_number_constant_or_reviewer_literal_in_actor_text():
     assert text != ""
     assert re.search(r"\bTEN\b", text) is None
     assert '"reviewer"' not in function_body(text, "actorText")
+
+
+def test_lane_group_uses_the_stage_and_marks_batches_as_historic():
+    text = read_traces()
+    body = function_body(text, "laneGroup")
+
+    assert "lane.stage" in body
+    assert 'const TEXT_GROUP_STAGE = "Etapa {stage}";' in text
+    assert 'const TEXT_GROUP_PLANNING = "Planificación";' in text
+    assert 'const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";' in text
+    assert 'const TEXT_GROUP_UNASSIGNED = "Sin etapa asignada";' in text
+    assert "Sin tanda asignada" not in text
+    assert "tanda 0" not in text
