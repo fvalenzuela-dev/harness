@@ -21,7 +21,7 @@ SELF_EVALUATION_SKILL = "skills/self-evaluation/SKILL.md"
 
 ORCHESTRATOR = "agents/orchestrator.md"
 MAX_CORE_WORDS = 2000
-CORE_SKILL_NAMES = ["batch-flow", "direct-path", "paused-job", "self-evaluation"]
+CORE_SKILL_NAMES = ["full-path", "direct-path", "paused-job", "self-evaluation"]
 HEADING_PATTERN = re.compile(r"^#+\s+(.*?)\s*$", re.MULTILINE)
 QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)"')
 CORE_QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)" del núcleo')
@@ -29,17 +29,17 @@ RETIRED_MIGRATION_PHRASES = ["durante la migración", "El detalle vive en", "Det
 MOVED_MECHANICS = [r"git log --grep", r"git diff --shortstat", r"--numstat", r"(?<![\d.])0\.7(?!\d)"]
 SCRIPT_LOCATION_MARKER = "installed_plugins.json"
 SCRIPT_LOCATION_FILES = [
-    "skills/batch-flow/SKILL.md",
+    "skills/full-path/SKILL.md",
     "skills/direct-path/SKILL.md",
     "skills/paused-job/SKILL.md",
 ]
 REFERENCE_SOURCES = ["AGENTS.md", "README.md", "agents/*.md", "skills/*/SKILL.md", "commands/*.md"]
 
-NEW_SKILLS = ["batch-flow", "direct-path", "paused-job"]
+NEW_SKILLS = ["full-path", "direct-path", "paused-job"]
 REFERENCE_FILES = [SIGUIENTE_COMMAND, SELF_EVALUATION_SKILL]
 
 MOVED_RULES = {
-    "batch-flow": [
+    "full-path": [
         "plan-path",
         "gh pr list",
         "SendMessage",
@@ -75,7 +75,7 @@ MOVED_RULES = {
         "avise con `Escalar: <motivo>`",
         "diff-check --base <base> --mode direct",
         "--direct --result",
-        "harness:batch-flow",
+        "harness:full-path",
         "harness:self-evaluation",
         "harness:paused-job",
         "ámbito `<id>` sin `-E<N>`",
@@ -367,9 +367,9 @@ def test_retomar_command_tells_to_load_the_paused_job_skill():
 DOC_FILES = ["AGENTS.md", "README.md"]
 SMOKE_SECTION_TITLE = "### Probar cambios locales"
 SMOKE_SCENARIO_MARKERS = {
-    "1": ["SendMessage", "harness:batch-flow", "stage_set", "revisión 1:"],
-    "2": ["low_confidence", "waiting_human", "harness:batch-flow", "pide un plan"],
-    "3": ["harness:direct-path", "harness:batch-flow", "prefiero el flujo completo", "Esto creció"],
+    "1": ["SendMessage", "harness:full-path", "stage_set", "revisión 1:"],
+    "2": ["low_confidence", "waiting_human", "harness:full-path", "pide un plan"],
+    "3": ["harness:direct-path", "harness:full-path", "prefiero el flujo completo", "Esto creció"],
     "4": ["/harness:retomar", "harness:paused-job", "después de `board.py resume`", "aprobar", "devolver"],
     "5": ["/harness:siguiente", "backlog.md"],
 }
@@ -387,7 +387,7 @@ def direct_threshold_phrases() -> List[str]:
 
 
 def stage_threshold_phrases() -> List[str]:
-    """Return the numeric phrases of the stage size limits that live in planner, batch-flow and board.py."""
+    """Return the numeric phrases of the stage size limits that live in planner, full-path and board.py."""
     return ["400 líneas", f"{board.MAX_STAGE_LINES} líneas", f"{board.MAX_STAGE_FILES} archivos"]
 
 
@@ -445,3 +445,19 @@ def test_readme_smoke_section_states_where_to_check_and_the_load_order_exception
     section = smoke_section()
 
     assert [marker for marker in SMOKE_GENERAL_MARKERS if marker not in section] == []
+
+
+RENAMED_SKILL_OLD_NAME = "batch" + "-flow"
+
+
+def test_renamed_skill_old_name_has_no_live_reference_and_no_folder():
+    files = [path for pattern in REFERENCE_SOURCES for path in REPO_ROOT.glob(pattern)]
+
+    stale = sorted(
+        str(path.relative_to(REPO_ROOT))
+        for path in files
+        if RENAMED_SKILL_OLD_NAME in path.read_text(encoding="utf-8")
+    )
+
+    assert stale == []
+    assert not (REPO_ROOT / "skills" / RENAMED_SKILL_OLD_NAME).exists()
