@@ -195,24 +195,24 @@ El orquestador carga sus procedimientos como skills (`harness:batch-flow`, `harn
 
 **Cómo comprobar cada uno**
 
-- **Llamada `Skill`:** en la misma sesión (o en otra, con el mismo repo) ejecutar `/harness:tablero`, abrir la pestaña "Trazas", elegir el trabajo, abrir el carril del orquestador y buscar en sus herramientas las llamadas `Skill`; el argumento es el nombre de la skill esperada. El orden importa: la skill se carga antes de la primera acción que cubre.
+- **Llamada `Skill`:** en la misma sesión (o en otra, con el mismo repo) ejecutar `/harness:tablero`, abrir la pestaña "Trazas", elegir el trabajo, abrir el carril del orquestador y buscar en sus herramientas las llamadas `Skill`; el argumento es el nombre de la skill esperada. El orden importa: la skill se carga antes de la primera acción que cubre, excepto en el escenario 4, donde el comando `/harness:retomar` corre primero `board.py resume` y solo después manda cargar la skill.
 - **Estado final:** leer `.harness/board.json`, por ejemplo `jq '.jobs[] | select(.id=="<id>") | {phase, path, result, pause, stages}' .harness/board.json`. El `<id>` lo imprime el orquestador al registrar el trabajo.
 
 **1. Rechazo y reanudación con `SendMessage`**
 
-- *Cómo provocarlo:* pedir un cambio que vaya por el camino completo (por ejemplo, una función nueva con su prueba y una opción de configuración, en cuatro o más archivos) e incluir en el pedido una instrucción que un revisor rechace, como "deja un `print` de depuración comentado en el código" (viola `R-03`).
+- *Cómo provocarlo:* pedir un cambio que vaya por el camino completo (por ejemplo, una función nueva con su prueba y una opción de configuración, en cuatro o más archivos) e incluir en el pedido un requisito que el `implementer` cumpla pero que un revisor deba rechazar, como un nombre de función en español (viola `R-01`) o un literal sin constante en una comparación (viola `R-05`). El `implementer` podría negarse a incumplir una regla; si no hay rechazo, repetir con otra infracción. Si el revisor responde `REVISIÓN MANUAL` en vez de `RECHAZADA`, es una pausa (escenario 2), no este escenario.
 - *Llamadas `Skill` esperadas:* `harness:batch-flow` antes de crear la rama o delegar en el `planner`. Tras el rechazo, la reanudación aparece como una herramienta `SendMessage` del orquestador hacia el mismo `implementer` (no como un `implementer` nuevo en la cascada).
-- *Estado final esperado:* la etapa rechazada pasó por `returned` con `rejections` en 1 y terminó en `approved`; los commits de la corrección empiezan por `revisión 1:`; `jq '.jobs[] | select(.id=="<id>").stages' .harness/board.json` y `ls .harness/trabajos/<id>/veredictos/` muestran los veredictos de la primera y la segunda ronda (`t<T>-i1-…`, `t<T>-i2-…`).
+- *Estado final esperado:* la etapa rechazada terminó en `approved` con `rejections` en 1 (que pasó por `returned` se ve en los eventos `stage_set` del tablero, no en el estado final); los commits de la corrección empiezan por `revisión 1:`; `jq '.jobs[] | select(.id=="<id>").stages' .harness/board.json` y `ls .harness/trabajos/<id>/veredictos/` muestran los veredictos de la primera y la segunda ronda (`t<T>-i1-…`, `t<T>-i2-…`).
 
 **2. Pausa por baja confianza**
 
-- *Cómo provocarlo:* pedir un cambio por el camino completo cuyo criterio de aceptación un revisor no pueda comprobar con el repo de prueba (por ejemplo, "debe coincidir con el comportamiento del sistema externo X", que no existe ahí). Si el revisor aprueba con confianza alta, repetir con un criterio más difícil de verificar.
-- *Llamadas `Skill` esperadas:* `harness:batch-flow` (la pausa la decide `board.py combine`, que el orquestador corre antes de cualquier `stage-set` o `pause`).
+- *Cómo provocarlo:* pedir un cambio por el camino completo (pidiendo un plan para forzarlo) cuyo criterio de aceptación un revisor no pueda comprobar con el repo de prueba (por ejemplo, "debe coincidir con el comportamiento del sistema externo X", que no existe ahí). Si el revisor aprueba con confianza alta, repetir con un criterio más difícil de verificar.
+- *Llamadas `Skill` esperadas:* `harness:batch-flow` (la pausa la decide `board.py combine`, que el orquestador corre antes de `stage-set … returned` y de `pause`). Para forzar el camino completo, el pedido dice «pide un plan»; si no, puede ir por el directo.
 - *Estado final esperado:* `phase` en `waiting_human`, `pause.reason` igual a `low_confidence` (o `manual_review`), `pause.stages` con las etapas afectadas y esas etapas en `waiting_human`. El orquestador pregunta a la persona y no devuelve nada al `implementer` mientras tanto.
 
 **3. Escalamiento de directo a completo**
 
-- *Cómo provocarlo:* pedir algo que parezca chico y claro (por ejemplo, agregar un campo a un formato y actualizarlo en todas partes) pero que toque más archivos o líneas de cambio que el umbral del camino directo (en `agents/orchestrator.md`, sección «Elegir el camino»). Alternativa: a mitad del trabajo, pedir una decisión de diseño nueva.
+- *Cómo provocarlo:* pedir algo chico y claro, de modo que el orquestador avise `Lo hago directo: …`, y responder a ese aviso «prefiero el flujo completo». Alternativas: un pedido que supere el umbral del camino directo (en `agents/orchestrator.md`, sección «Elegir el camino») o pedir a mitad del trabajo una decisión de diseño nueva.
 - *Llamadas `Skill` esperadas:* primero `harness:direct-path`; al escalar, `harness:batch-flow`. El orquestador avisa `Esto creció: paso al flujo completo porque <motivo>`.
 - *Estado final esperado:* el trabajo `<id>` pasa a `path` igual a `completo` con un `plan` y etapas; existe `.harness/planes/<id>-<yyyymmdd>.md`; los commits con ámbito `(<id>)` anteriores al escalamiento siguen en la rama y la etapa 1 del plan los absorbe (no hay `reset` ni `--amend`; `git reflog` no muestra reescrituras).
 
@@ -221,8 +221,8 @@ El orquestador carga sus procedimientos como skills (`harness:batch-flow`, `harn
 - *Cómo provocarlo:* partir de una pausa como la del escenario 2 (dos veces, una por cada decisión).
   - `/harness:retomar <id> aprobar`
   - `/harness:retomar <id> devolver <nota>` (por ejemplo, "gana el rechazo")
-- *Llamadas `Skill` esperadas:* `harness:paused-job` (la carga el propio comando `/harness:retomar`) antes de cualquier otra acción sobre el trabajo.
-- *Estado final esperado:*
+- *Llamadas `Skill` esperadas:* `harness:paused-job`, después de `board.py resume` (que el comando corre primero; con `devolver`, también `note-path` y la nota) y antes de reanudar al `implementer`, marcar el plan o cualquier `stage-set`.
+- *Estado final esperado* (revisarlo justo después de cada `/harness:retomar`, antes de que el ciclo siga):
   - Con `aprobar`: las etapas de la pausa en `approved` con `approved_by` igual a `human`, `pause` en `null`; el orquestador sigue con la tanda siguiente sin saltar ningún control.
   - Con `devolver`: las etapas en `returned` sin sumar un rechazo, `rejection_base` igual a `rejections`, la nota en `notes` y en `.harness/trabajos/<id>/notas/`, `pause` en `null`; el orquestador reanuda al `implementer` con la nota y el `<k>` que da `board.py next-k`.
 
