@@ -1,11 +1,13 @@
 """Structural checks for the orchestrator skills: frontmatter, moved rules and valid references."""
 
+import json
 import re
 from pathlib import Path
 from typing import List
 
 import board
 import pytest
+import telemetry_export
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"
@@ -197,7 +199,21 @@ MOVED_RULES = {
         "cambia `fuente` a `\"hooks+manual\"`",
         "`date +%s` (guardado primero en una variable y comprobado)",
         "arquitecto sin `.harness/`",
-        "no frenes la tanda: reejecuta el exportador",
+        "no frenes la etapa: reejecuta el exportador",
+        "--stage <N>",
+        "## Etapa <N>",
+        "Total de la etapa",
+        "- **Resultado:** ",
+        "`etapa_total`",
+        "una línea con `tanda` es de un plan anterior",
+        "se usan las nuevas",
+        "Por etapa: `--stage <N>`",
+    ],
+    "testing-standards": [
+        "el \"antes\" es la base de la etapa, ya aprobada",
+        "una sola vez por ronda de revisión de la etapa",
+        "la clave nueva del contrato de datos",
+        "la opción de línea de comandos nueva",
     ],
 }
 
@@ -517,7 +533,13 @@ NO_BATCH_FILES = [
     "skills/full-path/SKILL.md",
     "skills/direct-path/SKILL.md",
     "skills/paused-job/SKILL.md",
+    SELF_EVALUATION_SKILL,
+    "skills/testing-standards/SKILL.md",
 ]
+HISTORICAL_LINE_PATTERN = re.compile(r"hist[óo]ric[ao]", re.IGNORECASE)
+EXAMPLE_LINE_PREFIX = '{"fecha"'
+OPTIONAL_EXAMPLE_KEYS = {"reanudado"}
+RETIRED_EXAMPLE_KEYS = {"tanda", "etapas"}
 BATCH_VOCABULARY_PATTERN = re.compile(
     r"\btandas?\b|\bbatch(?:es)?\b|--batch|--scope|approve_batch|overlap-check|batch-flow|--mode batch",
     re.IGNORECASE,
@@ -530,8 +552,22 @@ OBSOLETE_VERDICT_PHRASES = ["### Etapa <N>", "lista de etapas a revisar", "SHA b
 
 
 def batch_vocabulary_lines(text: str) -> List[str]:
-    """Return the lines that use the retired batch vocabulary."""
-    return [line for line in text.splitlines() if BATCH_VOCABULARY_PATTERN.search(line)]
+    """Return the lines that use the retired batch vocabulary, except the ones marked as historical."""
+    return [
+        line
+        for line in text.splitlines()
+        if BATCH_VOCABULARY_PATTERN.search(line) and not HISTORICAL_LINE_PATTERN.search(line)
+    ]
+
+
+def exporter_line_keys() -> set:
+    """Return the keys of an ``eventos.jsonl`` line as the exporter writes them."""
+    meta = telemetry_export.Meta("project", "plan", None, "completo", "2026-01-01T00:00:00Z")
+    empty_tokens = {field: None for field, _ in telemetry_export.TOKEN_FIELDS}
+    line = telemetry_export.make_line(
+        meta, "reviewer", 1, stage=1, path_kind="completo", seconds=None, tokens=empty_tokens
+    )
+    return {key for key in line if not key.startswith(telemetry_export.EXTRA_PREFIX)}
 
 
 def verdict_contract_section() -> str:
@@ -575,6 +611,17 @@ def test_full_path_pause_step_states_the_returned_stage_set_once():
 
     assert len(lines) == 1
     assert lines[0].count("stage-set … returned") == 1
+
+
+def test_self_evaluation_examples_match_the_lines_the_exporter_writes():
+    text = read_destination(SELF_EVALUATION_SKILL)
+    examples = [json.loads(line) for line in text.splitlines() if line.startswith(EXAMPLE_LINE_PREFIX)]
+    expected = exporter_line_keys()
+
+    assert examples
+    for example in examples:
+        assert not RETIRED_EXAMPLE_KEYS & set(example)
+        assert set(example) - OPTIONAL_EXAMPLE_KEYS == expected - OPTIONAL_EXAMPLE_KEYS
 
 
 def test_test_reviewer_does_not_define_extra_valid_red_reasons():
