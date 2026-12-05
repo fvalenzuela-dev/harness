@@ -134,14 +134,14 @@ def test_approve_only_touches_the_stages_listed_in_the_pause(tmp_path):
     assert get_stage(tmp_path, 3)["approved_by"] is None
 
 
-def test_approve_covers_every_stage_listed_in_the_pause(tmp_path):
+def test_approve_covers_the_stage_listed_in_the_pause(tmp_path):
     start_job(tmp_path)
-    pause(tmp_path, "manual_review", 1, 3)
+    pause(tmp_path, "manual_review", 3)
 
     resume(tmp_path, "approve")
 
-    assert stage_statuses(tmp_path) == ["approved", "pending", "approved"]
-    assert [stage["approved_by"] for stage in get_job(tmp_path)["stages"]] == ["human", None, "human"]
+    assert stage_statuses(tmp_path) == ["pending", "pending", "approved"]
+    assert [stage["approved_by"] for stage in get_job(tmp_path)["stages"]] == [None, None, "human"]
 
 
 def test_approve_without_stages_in_the_pause_only_clears_it(tmp_path):
@@ -211,19 +211,19 @@ def test_return_works_for_every_pause_reason(tmp_path, reason):
     assert stage_statuses(tmp_path) == ["pending", "returned", "pending"]
 
 
-def test_return_sets_the_rejection_base_of_each_listed_stage_to_its_own_rejections(tmp_path):
+def test_return_sets_the_rejection_base_of_the_listed_stage_to_its_own_rejections(tmp_path):
     start_job(tmp_path)
     reject_stage(tmp_path, 1, 1)
     reject_stage(tmp_path, 2, 3)
-    pause(tmp_path, "three_rejections", 1, 2)
+    pause(tmp_path, "three_rejections", 2)
     note = write_note(tmp_path)
 
     resume(tmp_path, "return", "--note-file", str(note))
 
     assert [(stage["rejections"], stage["rejection_base"]) for stage in get_job(tmp_path)["stages"]] == [
-        (1, 1), (3, 3), (0, 0),
+        (1, 0), (3, 3), (0, 0),
     ]
-    assert stage_statuses(tmp_path) == ["returned", "returned", "pending"]
+    assert stage_statuses(tmp_path) == ["reviewing", "returned", "pending"]
 
 
 def test_return_only_touches_the_stages_listed_in_the_pause(tmp_path):
@@ -598,6 +598,38 @@ def test_return_accepts_a_note_file_reached_through_a_symlinked_project_root(tmp
     assert get_job(root_link)["notes"] == ["trabajos/demo/notas/nota.md"]
 
 
+def test_pause_accepts_one_stage_and_waits_for_a_human_on_it(tmp_path):
+    start_job(tmp_path)
+
+    exit_code = pause(tmp_path, "low_confidence", 2)
+
+    job = get_job(tmp_path)
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert job["pause"]["stages"] == [2]
+    assert stage_statuses(tmp_path) == ["pending", "waiting_human", "pending"]
+    assert job["phase"] == "waiting_human"
+
+
+def test_pause_without_stage_keeps_an_empty_stage_list(tmp_path):
+    start_job(tmp_path)
+
+    exit_code = pause(tmp_path, "decision")
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert get_job(tmp_path)["pause"]["stages"] == []
+    assert stage_statuses(tmp_path) == ["pending", "pending", "pending"]
+
+
+def test_pause_rejects_more_than_one_stage_and_changes_nothing(tmp_path, capsys):
+    start_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+    capsys.readouterr()
+
+    exit_code = pause(tmp_path, "low_confidence", 2, 3)
+
+    assert_rejected(tmp_path, capsys, before, "una sola etapa", exit_code)
+
+
 def printed_pause(capsys):
     output = capsys.readouterr().out
     assert output.strip() != ""
@@ -606,7 +638,7 @@ def printed_pause(capsys):
 
 def test_resume_prints_the_pause_it_removed_when_approving(tmp_path, capsys):
     start_job(tmp_path)
-    pause(tmp_path, "low_confidence", 1, 3)
+    pause(tmp_path, "low_confidence", 1)
     removed = get_job(tmp_path)["pause"]
     capsys.readouterr()
 
@@ -617,7 +649,7 @@ def test_resume_prints_the_pause_it_removed_when_approving(tmp_path, capsys):
         "since": removed["since"],
         "reason": "low_confidence",
         "detail": "Detalle",
-        "stages": [1, 3],
+        "stages": [1],
         "decision": "approve",
     }
 
