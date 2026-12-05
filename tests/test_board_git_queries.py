@@ -1,4 +1,4 @@
-"""Tests for the ``next-k`` and ``overlap-check`` commands of ``board.py``.
+"""Tests for the ``next-k`` command of ``board.py``.
 
 Every test builds a real git repository in ``tmp_path`` (git is local and
 deterministic, so it is not mocked) and runs ``board.main`` against it.
@@ -124,64 +124,16 @@ def test_next_k_ignores_scope_mentioned_only_in_message_body(repo, capsys):
     assert out["k"] == 1
 
 
-def stage_one_scenario(repo):
-    """Return ``(base, last)``: stage 1 touched a.py, then a correction touched a.py and b.py."""
+def test_overlap_check_is_an_unknown_subcommand(repo, capsys):
     base = git(repo, "rev-parse", "HEAD")
-    commit(repo, "feat(demo-E1): 🟢 stage one", {"a.py": "1"})
-    commit(repo, "feat(demo-E2): 🟢 stage two", {"c.py": "1"})
-    last = git(repo, "rev-parse", "HEAD")
-    commit(repo, "fix(demo-E2): revisión 1: fix", {"a.py": "2", "b.py": "2"})
-    return base, last
-
-
-def test_overlap_check_reopens_approved_stage_sharing_files(repo, capsys):
-    base, last = stage_one_scenario(repo)
-
-    code, out, _ = query(
-        repo, capsys, "overlap-check", "--id", JOB_ID, "--base", base, "--last", last, "--stage", "1"
-    )
-
-    assert code == SUCCESS_EXIT_CODE
-    assert out["changed"] == ["a.py", "b.py"]
-    assert out["reopen"] == [{"stage": 1, "files": ["a.py"]}]
-
-
-def test_overlap_check_reports_nothing_without_overlap(repo, capsys):
-    base, last = stage_one_scenario(repo)
-
-    _, out, _ = query(
-        repo, capsys, "overlap-check", "--id", JOB_ID, "--base", base, "--last", last, "--stage", "2"
-    )
-
-    assert out["reopen"] == []
-    assert out["changed"] == ["a.py", "b.py"]
-
-
-@pytest.mark.parametrize("bad_base", ["--output=x", "zzz"])
-def test_overlap_check_rejects_malformed_base(repo, capsys, bad_base):
-    _, last = stage_one_scenario(repo)
 
     code, out, err = query(
-        repo, capsys, "overlap-check", "--id", JOB_ID, f"--base={bad_base}", "--last", last, "--stage", "1"
+        repo, capsys, "overlap-check", "--id", JOB_ID, "--base", base, "--last", base, "--stage", "1"
     )
 
     assert code == INVALID_USAGE_EXIT_CODE
     assert out is None
     assert err.strip()
-    assert USAGE_ERROR_MARKER not in err
-    assert not (repo / "x").exists()
-
-
-def test_overlap_check_rejects_unknown_sha_with_valid_format(repo, capsys):
-    base, _ = stage_one_scenario(repo)
-
-    code, _, err = query(
-        repo, capsys, "overlap-check", "--id", JOB_ID, "--base", base, "--last", "deadbeef", "--stage", "1"
-    )
-
-    assert code == INVALID_USAGE_EXIT_CODE
-    assert err.strip()
-    assert USAGE_ERROR_MARKER not in err
 
 
 def test_next_k_outside_a_git_repository_fails(tmp_path, capsys):
@@ -202,14 +154,10 @@ def test_invalid_job_id_is_rejected(repo, capsys, bad_id):
     assert USAGE_ERROR_MARKER not in err
 
 
-def test_commands_do_not_create_harness_folder_or_traces(repo, capsys):
-    base, last = stage_one_scenario(repo)
+def test_next_k_does_not_create_harness_folder_or_traces(repo, capsys):
+    commit(repo, "feat(demo-E1): 🟢 stage one")
 
-    next_code, _, _ = query(repo, capsys, "next-k", "--id", JOB_ID, "--stage", "1")
-    overlap_code, _, _ = query(
-        repo, capsys, "overlap-check", "--id", JOB_ID, "--base", base, "--last", last, "--stage", "1"
-    )
+    code, _, _ = query(repo, capsys, "next-k", "--id", JOB_ID, "--stage", "1")
 
-    assert next_code == SUCCESS_EXIT_CODE
-    assert overlap_code == SUCCESS_EXIT_CODE
+    assert code == SUCCESS_EXIT_CODE
     assert not (repo / ".harness").exists()
