@@ -41,12 +41,14 @@ def stage_statuses(root):
 
 def start_job(root, job_id=JOB_ID, stage_count=3):
     stages = [
-        option for number in range(1, stage_count + 1) for option in ("--stage", "%d|Stage %d|1" % (number, number))
+        option for number in range(1, stage_count + 1) for option in ("--stage", "%d|Stage %d" % (number, number))
     ]
-    return run(
+    exit_code = run(
         root, "job-start", "--id", job_id, "--title", "Demo", "--path", "completo",
         "--branch", "feature/demo", *stages,
     )
+    assert exit_code == 0
+    return exit_code
 
 
 def set_stage(root, number, status, job_id=JOB_ID):

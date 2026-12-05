@@ -422,13 +422,13 @@ def test_combine_does_not_mutate_the_job():
     assert json.dumps(job, sort_keys=True) == snapshot
 
 
-def start_round_in(root, stages=("1", "2")):
-    stage_options = [option for number in stages for option in ("--stage", "%s|S%s|1" % (number, number))]
-    run(root, "job-start", "--id", JOB_ID, "--title", "Demo", "--path", "completo",
-        "--branch", "feature/demo", *stage_options)
-    review_stages = [option for number in stages for option in ("--stage", number)]
+def start_round_in(root, stages=("1", "2"), round_stage="1"):
+    stage_options = [option for number in stages for option in ("--stage", "%s|S%s" % (number, number))]
+    started = run(root, "job-start", "--id", JOB_ID, "--title", "Demo", "--path", "completo",
+                  "--branch", "feature/demo", *stage_options)
+    assert started == SUCCESS_EXIT_CODE
     run(root, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", "24257cd",
-        "--reviewer", REVIEWER, "--batch", "1", *review_stages)
+        "--reviewer", REVIEWER, "--stage", round_stage)
 
 
 def record(root, stage, result="APROBADA", confidence="0.9"):
@@ -450,8 +450,7 @@ def run_combine(root, *extra):
 
 def test_combine_command_prints_one_json_line_and_leaves_board_untouched(tmp_path, capsys):
     start_round_in(tmp_path)
-    record(tmp_path, 1)
-    record(tmp_path, 2, result="RECHAZADA")
+    record(tmp_path, 1, result="RECHAZADA")
     before = board_path(tmp_path).read_bytes()
     capsys.readouterr()
 
@@ -462,9 +461,22 @@ def test_combine_command_prints_one_json_line_and_leaves_board_untouched(tmp_pat
     assert len(output.strip().splitlines()) == 1
     outcome = json.loads(output)
     assert outcome["action"] == "return"
-    assert outcome["return"] == [2]
-    assert outcome["approved"] == [1]
+    assert outcome["return"] == [1]
+    assert outcome["approved"] == []
     assert board_path(tmp_path).read_bytes() == before
+
+
+def test_combine_command_reads_the_single_stage_of_the_round(tmp_path, capsys):
+    start_round_in(tmp_path, round_stage="2")
+    record(tmp_path, 2)
+    capsys.readouterr()
+
+    exit_code = run_combine(tmp_path, "--id", JOB_ID)
+
+    outcome = json.loads(capsys.readouterr().out)
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert [entry["stage"] for entry in outcome["stages"]] == [2]
+    assert outcome["action"] == "approve_batch"
 
 
 def test_combine_command_adds_no_trace_events_and_creates_no_database(tmp_path, capsys):

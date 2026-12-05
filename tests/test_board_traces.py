@@ -57,22 +57,24 @@ def events_of(root, kind):
 
 
 def start_job(root, job_id=JOB_ID):
-    return run(
+    exit_code = run(
         root, "job-start", "--id", job_id, "--title", "Demo", "--path", "completo",
-        "--branch", "feature/demo", "--stage", "1|One|1", "--stage", "2|Two|3",
+        "--branch", "feature/demo", "--stage", "1|One", "--stage", "2|Two",
     )
+    assert exit_code == SUCCESS_EXIT_CODE
+    return exit_code
 
 
 def start_review(root, reviewers=(REVIEWER_NAME, "test-reviewer")):
     options = [option for name in reviewers for option in ("--reviewer", name)]
     return run(
         root, "review-start", "--id", JOB_ID, "--iteration", "2", "--base-sha", "abc123",
-        "--batch", "1", "--stage", "1", *options,
+        "--stage", "1", *options,
     )
 
 
 def write_verdict_file(root):
-    path = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "t1-i2-reviewer.md"
+    path = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "e1-i2-reviewer.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("verdict", encoding="utf-8")
     return path
@@ -96,7 +98,7 @@ def test_job_start_appends_job_start_event_with_orchestrator_actor(harness_root)
     assert ISO_PATTERN.match(events[0]["at"])
 
 
-def test_stage_set_appends_event_with_stage_batch_and_status(harness_root):
+def test_stage_set_appends_event_with_stage_and_status(harness_root):
     start_job(harness_root)
 
     exit_code = run(harness_root, "stage-set", "--id", JOB_ID, "--stage", "2", "--status", "implementing")
@@ -106,12 +108,12 @@ def test_stage_set_appends_event_with_stage_batch_and_status(harness_root):
     assert len(events) == 1
     assert events[0]["job_id"] == JOB_ID
     assert events[0]["stage"] == 2
-    assert events[0]["batch"] == 3
+    assert events[0]["batch"] is None
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
     assert events[0]["detail"]["status"] == "implementing"
 
 
-def test_review_start_appends_event_with_batch_iteration_reviewers_and_stages(harness_root):
+def test_review_start_appends_event_with_stage_iteration_reviewers_and_stages(harness_root):
     start_job(harness_root)
 
     exit_code = start_review(harness_root)
@@ -120,7 +122,8 @@ def test_review_start_appends_event_with_batch_iteration_reviewers_and_stages(ha
     assert exit_code == SUCCESS_EXIT_CODE
     assert len(events) == 1
     assert events[0]["job_id"] == JOB_ID
-    assert events[0]["batch"] == 1
+    assert events[0]["stage"] == 1
+    assert events[0]["batch"] is None
     assert events[0]["iteration"] == 2
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
     assert events[0]["detail"]["reviewers"] == [REVIEWER_NAME, "test-reviewer"]
@@ -143,7 +146,7 @@ def test_verdict_appends_event_with_reviewer_actor_result_and_confidence(harness
     assert events[0]["actor"] == "reviewer:" + REVIEWER_NAME
     assert events[0]["job_id"] == JOB_ID
     assert events[0]["stage"] == 1
-    assert events[0]["batch"] == 1
+    assert events[0]["batch"] is None
     assert events[0]["iteration"] == 2
     assert events[0]["detail"]["result"] == "RECHAZADA"
     assert events[0]["detail"]["confidence"] == 0.7
@@ -238,7 +241,7 @@ def test_read_only_subcommands_append_no_event(harness_root):
     before = len(read_events(harness_root))
 
     run(harness_root, "note-path", "--id", JOB_ID)
-    run(harness_root, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER_NAME, "--batch", "1")
+    run(harness_root, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER_NAME, "--stage", "1")
 
     assert before == 1
     assert len(read_events(harness_root)) == before
