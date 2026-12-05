@@ -109,9 +109,7 @@ const TEXT_TOOL_NAME = "Herramienta";
 const TEXT_AGENT_TYPE = "Tipo de agente";
 const TEXT_SUMMARY_TITLE = "Resumen";
 const TEXT_STAGE_ROW = "Etapa {stage}";
-const TEXT_BATCH_ROW = "Tanda {batch}";
 const TEXT_NO_STAGE = "Sin etapa";
-const TEXT_NO_BATCH = "Sin tanda";
 const TEXT_SHARED_LABEL = "{agent}, {shared}";
 const TEXT_PERCENT = "{value} %";
 
@@ -260,8 +258,8 @@ function paintJob(stats) {
   const stageRows = stats.rejections_by_stage.map((item) => ({
     name: numberedLabel(TEXT_STAGE_ROW, "stage", item.stage, TEXT_NO_STAGE), value: item.rejections
   }));
-  const roundRows = stats.rounds_by_batch.map((item) => ({
-    name: numberedLabel(TEXT_BATCH_ROW, "batch", item.batch, TEXT_NO_BATCH), values: item
+  const roundRows = (stats.rounds_by_stage || []).map((item) => ({
+    name: numberedLabel(TEXT_STAGE_ROW, "stage", item.stage, TEXT_NO_STAGE), values: item
   }));
   const toolRows = stats.tools.map((item) => ({ name: item.tool_name, values: item }));
   const summary = [

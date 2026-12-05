@@ -114,8 +114,8 @@ def _verdict_counts(events: Sequence[Row]) -> Tuple[Dict[Optional[int], int], in
     A verdict re-registered by the same reviewer for the same stage and iteration replaces
     the previous one (the last wins); the (old) batch is part of the key, so a stage reviewed
     again in another batch keeps both; new events have no batch. A rejection is counted per
-    round, like ``board.json``: once per (batch, stage, iteration) with at least one rejecting reviewer. Every stage with a
-    verdict appears, even with 0 rejections.
+    round, like ``board.json``: once per (batch, stage, iteration) with at least one rejecting
+    reviewer. Every stage with a verdict appears, even with 0 rejections.
     """
     latest: Dict[Tuple[Optional[int], Optional[str], Optional[int], Optional[int]], Optional[str]] = {}
     for event in events:
