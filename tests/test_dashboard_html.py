@@ -221,3 +221,21 @@ def test_card_shows_the_stage_of_the_round_and_marks_batches_as_historic():
     assert 'const TEXT_REVIEW_STAGE = "Etapa {stage}";' in text
     assert 'const TEXT_BATCH = "Tanda {batch} (histórica)";' in text
     assert "review.batch" in body
+
+
+def test_card_checks_the_stage_before_falling_back_to_the_historic_batch():
+    body = function_body(read_dashboard(), "buildCard")
+    stage_branch = (
+        r"if \(review && review\.stage !== null && review\.stage !== undefined\) \{\s*"
+        r"parts\.push\(fill\(TEXT_REVIEW_STAGE, \{ stage: review\.stage \}\)\);\s*\}\s*"
+        r"else if \(review && review\.batch !== null && review\.batch !== undefined\) \{\s*"
+        r"parts\.push\(fill\(TEXT_BATCH, \{ batch: review\.batch \}\)\);"
+    )
+
+    assert re.search(stage_branch, body) is not None
+
+
+def test_batch_wording_only_appears_in_the_historic_template():
+    lines = [line for line in read_dashboard().splitlines() if "Tanda" in line]
+
+    assert lines == ['const TEXT_BATCH = "Tanda {batch} (histórica)";']
