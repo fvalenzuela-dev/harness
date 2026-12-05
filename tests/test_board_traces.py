@@ -165,6 +165,7 @@ def test_pause_appends_event_with_reason(harness_root):
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
     assert events[0]["detail"]["reason"] == "low_confidence"
     assert events[0]["detail"]["stages"] == [2]
+    assert events[0]["detail"]["detail"] == "Dudas"
 
 
 def test_resume_appends_event_with_human_actor_and_decision(harness_root):
