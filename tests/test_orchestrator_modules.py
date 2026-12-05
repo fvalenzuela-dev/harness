@@ -26,7 +26,7 @@ HEADING_PATTERN = re.compile(r"^#+\s+(.*?)\s*$", re.MULTILINE)
 QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)"')
 CORE_QUOTED_TITLE_PATTERN = re.compile(r'"([^"]+)" del núcleo')
 RETIRED_MIGRATION_PHRASES = ["durante la migración", "El detalle vive en", "Detalle en la sección"]
-MOVED_MECHANICS = ["git log --grep", "git diff --shortstat", "--numstat", "0.7"]
+MOVED_MECHANICS = [r"git log --grep", r"git diff --shortstat", r"--numstat", r"(?<![\d.])0\.7(?!\d)"]
 SCRIPT_LOCATION_MARKER = "installed_plugins.json"
 SCRIPT_LOCATION_FILES = [
     "skills/batch-flow/SKILL.md",
@@ -55,6 +55,7 @@ MOVED_RULES = {
         "architect-howard",
         "antes de cualquier `stage-set … returned`",
         "`stage-set … returned` también para las etapas de tercer rechazo",
+        "--stage … --detail <pause.detail>",
         "nunca las de `return` ni las ya aprobadas",
         "las etapas que `pause.detail` marca como `etapa N: three_rejections`",
         "`stages[].reasons`",
@@ -128,6 +129,10 @@ MOVED_RULES = {
         "`overlap-check`",
         "`diff-check`",
         "`review-start --scope`",
+        "si el archivo se pierde se vuelve a crear desde el plan",
+        "cierre del plan",
+        "arquitecto sin `.harness/`",
+        "(dinero, reglas de negocio centrales)",
         "Elegir el camino",
         "architect-howard",
         "S-01",
@@ -300,7 +305,7 @@ def test_core_has_an_invariants_section_with_the_critical_rules():
     body = core_body()
     section = body.split("# Invariantes", 1)[1].split("\n# ", 1)[0] if "# Invariantes" in body else ""
 
-    missing = [marker for marker in ["resume", "main", "board.py", "T-12", "R-09", "S-01"] if marker not in section]
+    missing = [marker for marker in ["`resume`", "`main`", "`board.py`", "T-12", "R-09", "S-01"] if marker not in section]
 
     assert section
     assert missing == []
@@ -308,7 +313,7 @@ def test_core_has_an_invariants_section_with_the_critical_rules():
 
 @pytest.mark.parametrize("mechanic", MOVED_MECHANICS)
 def test_core_no_longer_contains_the_moved_mechanics(mechanic):
-    assert mechanic not in core_body()
+    assert re.search(mechanic, core_body()) is None
 
 
 def test_core_direct_thresholds_match_the_board_constants():
