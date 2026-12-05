@@ -54,20 +54,23 @@ MOVED_RULES = {
     ],
     "direct-path": [
         "Lo hago directo",
-        "Escalar:",
+        "avise con `Escalar: <motivo>`",
         "diff-check --base <base> --mode direct",
         "--direct --result",
         "harness:batch-flow",
         "harness:self-evaluation",
         "harness:paused-job",
-        "(<id>)",
+        "ámbito `<id>` sin `-E<N>`",
         "revisión <k>:",
         "${CLAUDE_PLUGIN_ROOT}/board/board.py",
         "Ante la duda, rama nueva",
         "`job-start --path directo`",
-        "sin `test-reviewer`",
+        "que el `test-reviewer` no participa",
         "evidencia TDD básica",
         "`combine` no cuenta rechazos en el camino directo",
+        "registras la pausa con `pause --reason three_rejections --detail <texto>` sin `--stage`",
+        "(el exportador calcula `reanudado`)",
+        "una ruta relativa a la raíz del proyecto hace fallar",
         "los 3 rechazos los cuentas tú",
         "se devuelve aunque otro revisor dude",
         "`next-k --id <id>` sin `--stage`",
@@ -80,7 +83,7 @@ MOVED_RULES = {
     ],
     "paused-job": [
         "disable-model-invocation",
-        "`rejection_base`",
+        "desde `rejection_base` (`rejections - rejection_base`",
         "approved_by",
         "notas/",
         "close --result stopped",
@@ -101,7 +104,7 @@ MOVED_RULES = {
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
-        "[~]",
+        "mientras tanto queda `[~]`",
         "nunca encadenes",
         "Si el ítem es ambiguo",
         "usa el `<id>` con que se marcó",
@@ -110,8 +113,8 @@ MOVED_RULES = {
         "anótalo como fricción y sigue",
     ],
     SELF_EVALUATION_SKILL: [
-        "hooks+manual",
-        "date +%s",
+        "cambia `fuente` a `\"hooks+manual\"`",
+        "`date +%s` (guardado primero en una variable y comprobado)",
         "arquitecto sin `.harness/`",
         "no frenes la tanda: reejecuta el exportador",
     ],
@@ -170,16 +173,18 @@ def test_moved_rule_marker_exists_in_its_destination(name, marker):
     assert marker in text
 
 
+def missing_references(path: Path, text: str) -> list:
+    """Return the relative links and repo paths cited in ``text`` that do not exist."""
+    links = [(path.parent / target).resolve() for target in MARKDOWN_LINK_PATTERN.findall(text)]
+    repo_paths = [REPO_ROOT / target for target in REPO_PATH_PATTERN.findall(text)]
+    return [str(target) for target in links + repo_paths if not target.exists()]
+
+
 @pytest.mark.parametrize("name", NEW_SKILLS)
 def test_skill_references_point_to_existing_files(name):
     path = SKILLS_DIR / name / "SKILL.md"
-    text = read_skill(name)
 
-    links = [(path.parent / target).resolve() for target in MARKDOWN_LINK_PATTERN.findall(text)]
-    repo_paths = [REPO_ROOT / target for target in REPO_PATH_PATTERN.findall(text)]
-
-    missing = [str(target) for target in links + repo_paths if not target.exists()]
-    assert missing == []
+    assert missing_references(path, read_skill(name)) == []
 
 
 @pytest.mark.parametrize("name", NEW_SKILLS)
@@ -191,14 +196,7 @@ def test_skill_does_not_copy_the_combination_table(name):
 
 @pytest.mark.parametrize("relative", REFERENCE_FILES)
 def test_changed_file_references_point_to_existing_files(relative):
-    path = REPO_ROOT / relative
-    text = read_destination(relative)
-
-    links = [(path.parent / target).resolve() for target in MARKDOWN_LINK_PATTERN.findall(text)]
-    repo_paths = [REPO_ROOT / target for target in REPO_PATH_PATTERN.findall(text)]
-
-    missing = [str(target) for target in links + repo_paths if not target.exists()]
-    assert missing == []
+    assert missing_references(REPO_ROOT / relative, read_destination(relative)) == []
 
 
 def test_cited_harness_skills_exist_as_skill_folders():
@@ -218,3 +216,21 @@ def test_siguiente_command_no_longer_points_to_the_orchestrator_section():
     text = read_destination(SIGUIENTE_COMMAND)
 
     assert "agents/orchestrator.md" not in text
+
+
+def test_direct_path_does_not_close_the_job_on_the_third_rejection():
+    text = read_skill("direct-path")
+
+    assert "close --result stopped" not in text
+
+
+def test_direct_path_states_the_returned_rejection_rule_once():
+    text = read_skill("direct-path")
+
+    assert text.count("se devuelve aunque otro revisor dude") == 1
+
+
+def test_siguiente_command_states_one_item_per_invocation_once():
+    text = read_destination(SIGUIENTE_COMMAND)
+
+    assert text.count("por invocación") == 1
