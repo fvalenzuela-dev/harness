@@ -354,7 +354,7 @@ def batch_export(conn: Any, job_id: str, batch: int, meta: Meta) -> Optional[Exp
     stages = sorted({
         stage for stage in
         [e["stage"] for e in events if e["kind"] == board.TRACE_KIND_STAGE_SET and e["batch"] == batch]
-        + [stage for lane in lanes for stage in lane["stages"]]
+        + [lane["stage"] for lane in lanes]
         + [stage for review in reviews for stage in review["detail"].get("stages") or []]
         + [key[1] for key in verdicts]
         if stage is not None
@@ -430,7 +430,7 @@ def planner_export(conn: Any, job_id: str, meta: Meta) -> Optional[Export]:
     lanes = agent_lanes(traces_query.job_timeline(conn, job_id), tuple(traces_query.PLANNING_TYPES))
     if not lanes:
         return None
-    meta = meta._replace(batch=traces_query.PLANNING_BATCH, stages=[PLANNING_STAGE])
+    meta = meta._replace(batch=traces_query.PLANNING_STAGE, stages=[PLANNING_STAGE])
     events = traces_query.fetch_job_events(conn, job_id)
     lines = counted_lines(meta, delegation_turns(lanes, events), PLANNING_STAGE, PATH_COMPLETE)
     return Export(lines, PLANNING_TITLE, [])

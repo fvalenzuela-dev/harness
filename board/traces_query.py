@@ -2,14 +2,19 @@
 
 Nothing here writes to the database. Durations are always derived (``ended_at - started_at``,
 or ``now`` for what is still running); the clock is injected through ``now`` so results are
-deterministic. Batch, iteration and stages are attributed by time, never stored:
+deterministic. Stage and iteration are attributed by time, never stored:
 
-* ``architect-howard`` and ``planner`` belong to batch 0.
-* An ``implementer`` belongs to the batch of the last ``stage_set`` (``implementing`` or
+* ``architect-howard`` and ``planner`` belong to stage 0.
+* An ``implementer`` belongs to the stage of the last ``stage_set`` (``implementing`` or
   ``returned``) before its start; its iteration is 1 + the ``review_start`` events of that
-  batch before it, and its stages are the ones set since the previous review of the batch.
-* A reviewer belongs to the last ``review_start`` before its start (batch, iteration and
-  stages of that round).
+  stage before it.
+* A reviewer belongs to the last ``review_start`` before its start (stage and iteration of
+  that round).
+
+Events written before stages stopped being grouped carry a ``batch`` and no ``stage``:
+``round_stage`` still resolves the stage of a round of one stage from ``detail.stages``, and a
+round of several stages has no stage, so its lane keeps the ``batch`` (the dashboard shows it
+as historical). New events leave ``batch`` empty.
 
 Real sessions leave some noise that is handled here: a phantom agent (a ``SubagentStop``
 without ``SubagentStart``: no start, no tools) is ignored, a sub-agent result that comes back as
@@ -47,7 +52,7 @@ ORCHESTRATOR_TYPE = traces_store.ORCHESTRATOR_TYPE
 IMPLEMENTER_TYPE = "implementer"
 REVIEWER_TYPES = frozenset(("reviewer", "test-reviewer"))
 PLANNING_TYPES = frozenset(("architect-howard", "planner"))
-PLANNING_BATCH = 0
+PLANNING_STAGE = 0
 AGENT_MESSAGE_PREFIX = "<agent-message"
 AGENT_TYPE_SEPARATOR = ":"
 TOKEN_COLUMNS = (
@@ -183,35 +188,74 @@ def job_agent_rows(conn: sqlite3.Connection, job_id: str) -> List[Row]:
     return [agent for agent in agents + mains if not _is_phantom(agent)]
 
 
-def _attribution(
-    agent_type: Optional[str], started_at: Optional[str], events: Sequence[Row]
-) -> Tuple[Optional[int], Optional[int], List[int]]:
-    """Return ``(batch, iteration, stages)`` of an agent from the harness events of its job."""
-    if agent_type in PLANNING_TYPES:
-        return PLANNING_BATCH, None, []
-    if started_at is None:
-        return None, None, []
-    before = [event for event in events if event["at"] <= started_at]
-    reviews = [event for event in before if event["kind"] == KIND_REVIEW_START]
-    if agent_type in REVIEWER_TYPES:
-        if not reviews:
-            return None, None, []
-        last = reviews[-1]
-        return last["batch"], last["iteration"], list(last["detail"].get("stages") or [])
-    if agent_type != IMPLEMENTER_TYPE:
-        return None, None, []
+def round_stage(event: Row) -> Optional[int]:
+    """Return the stage a ``review_start`` round belongs to, or ``None`` when it has none.
+
+    This is the only place that resolves the stage of a round: the ``stage`` column of new
+    events, or the single element of ``detail.stages`` of an old event of one stage.
+    """
+    if event["stage"] is not None:
+        return event["stage"]
+    stages = (event["detail"] or {}).get("stages")
+    if isinstance(stages, list) and len(stages) == 1:
+        return stages[0]
+    return None
+
+
+def _reviews_of_round(
+    reviews: Sequence[Row], stage: Optional[int], batch: Optional[int]
+) -> List[Row]:
+    """Return the ``review_start`` events of the same stage (or old batch) as a round."""
+    if batch is not None:
+        return [event for event in reviews if event["batch"] == batch]
+    return [
+        event for event in reviews if event["batch"] is None and round_stage(event) == stage
+    ]
+
+
+def _implementer_round(
+    before: Sequence[Row], reviews: Sequence[Row]
+) -> Tuple[Optional[int], Optional[int], Optional[int]]:
+    """Return ``(stage, iteration, batch)`` of an implementer from the events before its start."""
     sets = [
         event for event in before
         if event["kind"] == KIND_STAGE_SET and event["detail"].get("status") in IMPLEMENTING_STATUSES
     ]
-    batch = sets[-1]["batch"] if sets else None
-    batch_reviews = [event for event in reviews if event["batch"] == batch]
-    window_start = batch_reviews[-1]["at"] if batch_reviews else ""
-    stages = sorted({
-        event["stage"] for event in sets
-        if event["batch"] == batch and event["at"] >= window_start and event["stage"] is not None
-    })
-    return batch, 1 + len(batch_reviews), stages
+    last = sets[-1] if sets else None
+    stage = last["stage"] if last else None
+    batch = last["batch"] if last else None
+    if batch is not None:
+        batch_reviews = _reviews_of_round(reviews, None, batch)
+        window_start = batch_reviews[-1]["at"] if batch_reviews else ""
+        stages = {
+            event["stage"] for event in sets
+            if event["batch"] == batch and event["at"] >= window_start and event["stage"] is not None
+        }
+        stage = stage if len(stages) == 1 else None
+    return stage, 1 + len(_reviews_of_round(reviews, stage, batch)), batch
+
+
+def _attribution(
+    agent_type: Optional[str], started_at: Optional[str], events: Sequence[Row]
+) -> Tuple[Optional[int], Optional[int], Optional[int]]:
+    """Return ``(stage, iteration, batch)`` of an agent from the harness events of its job.
+
+    ``batch`` is only set for agents of rounds written before stages stopped being grouped.
+    """
+    if agent_type in PLANNING_TYPES:
+        return PLANNING_STAGE, None, None
+    if started_at is None:
+        return None, None, None
+    before = [event for event in events if event["at"] <= started_at]
+    reviews = [event for event in before if event["kind"] == KIND_REVIEW_START]
+    if agent_type in REVIEWER_TYPES:
+        if not reviews:
+            return None, None, None
+        last = reviews[-1]
+        return round_stage(last), last["iteration"], last["batch"]
+    if agent_type != IMPLEMENTER_TYPE:
+        return None, None, None
+    return _implementer_round(before, reviews)
 
 
 def _span(started_at: Optional[str], ended_at: Optional[str], now: str) -> Row:
@@ -239,8 +283,8 @@ def _agent_lane(agent: Row, events: Sequence[Row], now: str) -> Row:
     """Build the timeline lane of an agent row."""
     is_main = agent["agent_id"].startswith(traces_store.MAIN_AGENT_PREFIX)
     agent_type = ORCHESTRATOR_TYPE if is_main else bare_agent_type(agent["agent_type"])
-    batch, iteration, stages = (
-        (None, None, []) if is_main else _attribution(agent_type, agent["started_at"], events)
+    stage, iteration, batch = (
+        (None, None, None) if is_main else _attribution(agent_type, agent["started_at"], events)
     )
     ended_at = agent.get("session_ended_at") if is_main else agent["ended_at"]
     lane = {
@@ -248,9 +292,9 @@ def _agent_lane(agent: Row, events: Sequence[Row], now: str) -> Row:
         "agent_id": agent["agent_id"],
         "agent_type": agent_type,
         "description": agent["description"],
-        "batch": batch,
+        "stage": stage,
         "iteration": iteration,
-        "stages": stages,
+        "batch": batch,
         "tokens": agent_tokens(agent),
         "tool_uses": agent["tool_uses"],
         "actor": None,
@@ -267,9 +311,9 @@ def _wait_lane(wait_type: str, started_at: str, ended_at: Optional[str], now: st
         "agent_id": None,
         "agent_type": None,
         "description": None,
-        "batch": None,
+        "stage": None,
         "iteration": None,
-        "stages": [],
+        "batch": None,
         "tokens": None,
         "tool_uses": None,
         "actor": board.TRACE_ACTOR_HUMAN,
@@ -326,7 +370,7 @@ def job_timeline(conn: sqlite3.Connection, job_id: str, now: Optional[str] = Non
 
     Lanes are the orchestrator (one per session of the job), every agent of the job and the
     waits for a person, each with start, end, derived duration, ``running`` flag, tokens and
-    the batch, iteration and stages attributed by time.
+    the stage and iteration attributed by time (``batch`` only for old grouped rounds).
 
     Args:
         conn: Open connection (read-only is enough).
