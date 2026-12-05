@@ -38,6 +38,8 @@ REFERENCE_SOURCES = ["AGENTS.md", "README.md", "agents/*.md", "skills/*/SKILL.md
 NEW_SKILLS = ["full-path", "direct-path", "paused-job"]
 REFERENCE_FILES = [SIGUIENTE_COMMAND, SELF_EVALUATION_SKILL]
 
+OMISSION_RULE = "un revisor que no responde o no entrega el bloque de veredicto cuenta como confianza < 0.7"
+
 MOVED_RULES = {
     "full-path": [
         "plan-path",
@@ -141,7 +143,7 @@ MOVED_RULES = {
     "agents/planner.md": [
         "sin contar pruebas",
         "8 archivos",
-        "la base de la etapa",
+        "el `HEAD` al aprobar la etapa anterior",
         "antes de la etapa que los toca",
         "se implementa la etapa 1",
         "Una línea por etapa",
@@ -157,19 +159,19 @@ MOVED_RULES = {
         "número de la etapa",
         "<ultimo>..HEAD",
         "Plan cambió: sí",
+        OMISSION_RULE,
     ],
     "agents/test-reviewer.md": [
         "SHA base de la etapa",
         "primera etapa con código",
         "<ultimo>..HEAD",
         "una sola corrida por ronda de revisión de la etapa",
-        "`KeyError`",
         "El rojo solo trae pruebas",
         "Las pruebas que ya existían deben pasar",
     ],
     "AGENTS.md": [
         "SHA base de la etapa",
-        "un revisor que no responde cuenta como confianza < 0.7",
+        OMISSION_RULE,
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -503,9 +505,10 @@ NO_BATCH_FILES = [
     "agents/test-reviewer.md",
 ]
 BATCH_VOCABULARY_PATTERN = re.compile(
-    r"\btandas?\b|--batch|--scope|approve_batch|overlap-check|batch-flow|--mode batch", re.IGNORECASE
+    r"\btandas?\b|\bbatch(?:es)?\b|--batch|--scope|approve_batch|overlap-check|batch-flow|--mode batch",
+    re.IGNORECASE,
 )
-HISTORICAL_MARKERS = ("histórica", "histórico")
+OUT_OF_SCOPE_RED_RULE_TOKEN = "SystemExit"
 AGENT_CATALOG_ROWS = ["`planner`", "`implementer`", "`reviewer`", "`test-reviewer`"]
 VERDICT_SECTION_TITLE = "## Contrato de veredicto"
 FENCE_MARKER = "```"
@@ -513,12 +516,8 @@ OBSOLETE_VERDICT_PHRASES = ["### Etapa <N>", "lista de etapas a revisar", "SHA b
 
 
 def batch_vocabulary_lines(text: str) -> List[str]:
-    """Return the lines that use the retired batch vocabulary, except the ones marked as historical."""
-    return [
-        line
-        for line in text.splitlines()
-        if BATCH_VOCABULARY_PATTERN.search(line) and not any(marker in line for marker in HISTORICAL_MARKERS)
-    ]
+    """Return the lines that use the retired batch vocabulary."""
+    return [line for line in text.splitlines() if BATCH_VOCABULARY_PATTERN.search(line)]
 
 
 def verdict_contract_section() -> str:
@@ -555,3 +554,7 @@ def test_verdict_contract_has_a_single_block_without_batch_vocabulary():
     assert section
     assert [phrase for phrase in OBSOLETE_VERDICT_PHRASES if phrase in section] == []
     assert batch_vocabulary_lines(section) == []
+
+
+def test_test_reviewer_does_not_define_extra_valid_red_reasons():
+    assert OUT_OF_SCOPE_RED_RULE_TOKEN not in read_destination("agents/test-reviewer.md")
