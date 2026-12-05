@@ -537,7 +537,11 @@ NO_BATCH_FILES = [
     "skills/testing-standards/SKILL.md",
 ]
 HISTORICAL_LINE_PATTERN = re.compile(r"hist[óo]ric[ao]", re.IGNORECASE)
-EXAMPLE_LINE_PREFIX = '{"fecha"'
+EXAMPLE_LINE_PREFIX = "{"
+HISTORICAL_EXEMPT_FILES = [SELF_EVALUATION_SKILL]
+HISTORICAL_PROMPT_SAMPLE = "Las tandas ya no existen (nota histórica).\nUna línea limpia."
+RESULT_PLACEHOLDER = "<APROBADA | RECHAZADA | REVISIÓN MANUAL | sin veredicto>"
+IMPLEMENTER_AGENT = "implementer"
 OPTIONAL_EXAMPLE_KEYS = {"reanudado"}
 RETIRED_EXAMPLE_KEYS = {"tanda", "etapas"}
 BATCH_VOCABULARY_PATTERN = re.compile(
@@ -551,12 +555,21 @@ FENCE_MARKER = "```"
 OBSOLETE_VERDICT_PHRASES = ["### Etapa <N>", "lista de etapas a revisar", "SHA base** de la tanda"]
 
 
-def batch_vocabulary_lines(text: str) -> List[str]:
-    """Return the lines that use the retired batch vocabulary, except the ones marked as historical."""
+def batch_vocabulary_lines(text: str, allow_historical: bool = False) -> List[str]:
+    """Return the lines that use the retired batch vocabulary.
+
+    Args:
+        text: Text to scan.
+        allow_historical: When true, lines marked as historical are not reported.
+
+    Returns:
+        The offending lines.
+    """
     return [
         line
         for line in text.splitlines()
-        if BATCH_VOCABULARY_PATTERN.search(line) and not HISTORICAL_LINE_PATTERN.search(line)
+        if BATCH_VOCABULARY_PATTERN.search(line)
+        and not (allow_historical and HISTORICAL_LINE_PATTERN.search(line))
     ]
 
 
@@ -587,7 +600,15 @@ def verdict_contract_section() -> str:
 
 @pytest.mark.parametrize("relative", NO_BATCH_FILES)
 def test_file_does_not_mention_batches(relative):
-    assert batch_vocabulary_lines(read_destination(relative)) == []
+    allow_historical = relative in HISTORICAL_EXEMPT_FILES
+
+    assert batch_vocabulary_lines(read_destination(relative), allow_historical) == []
+
+
+def test_historical_exemption_is_only_for_the_listed_files():
+    assert HISTORICAL_EXEMPT_FILES == [SELF_EVALUATION_SKILL]
+    assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE) == [HISTORICAL_PROMPT_SAMPLE.splitlines()[0]]
+    assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE, allow_historical=True) == []
 
 
 @pytest.mark.parametrize("name", AGENT_CATALOG_ROWS)
@@ -607,7 +628,8 @@ def test_verdict_contract_has_a_single_block_without_batch_vocabulary():
 
 
 def test_full_path_pause_step_states_the_returned_stage_set_once():
-    lines = [line for line in read_destination("skills/full-path/SKILL.md").splitlines() if "three_rejections" in line and "stage-set" in line]
+    text = read_destination("skills/full-path/SKILL.md")
+    lines = [line for line in text.splitlines() if "three_rejections" in line and "stage-set" in line]
 
     assert len(lines) == 1
     assert lines[0].count("stage-set … returned") == 1
@@ -615,13 +637,22 @@ def test_full_path_pause_step_states_the_returned_stage_set_once():
 
 def test_self_evaluation_examples_match_the_lines_the_exporter_writes():
     text = read_destination(SELF_EVALUATION_SKILL)
-    examples = [json.loads(line) for line in text.splitlines() if line.startswith(EXAMPLE_LINE_PREFIX)]
+    example_lines = [line for line in text.splitlines() if line.startswith(EXAMPLE_LINE_PREFIX)]
+    examples = [json.loads(line) for line in example_lines]
     expected = exporter_line_keys()
 
     assert examples
     for example in examples:
         assert not RETIRED_EXAMPLE_KEYS & set(example)
         assert set(example) - OPTIONAL_EXAMPLE_KEYS == expected - OPTIONAL_EXAMPLE_KEYS
+        if example["agente"] == IMPLEMENTER_AGENT:
+            assert example["reanudado"] is False
+
+
+def test_self_evaluation_result_bullet_matches_the_exporter_bullet():
+    lines = read_destination(SELF_EVALUATION_SKILL).splitlines()
+
+    assert telemetry_export.RESULT_BULLET.format(RESULT_PLACEHOLDER) in lines
 
 
 def test_test_reviewer_does_not_define_extra_valid_red_reasons():
