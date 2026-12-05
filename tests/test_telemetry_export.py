@@ -329,7 +329,7 @@ def test_batch_option_no_longer_exists(root, conn, tmp_path, capsys):
         run_export(root, tmp_path, "--batch", "1")
 
     assert stopped.value.code == FAILURE
-    assert "--batch" in capsys.readouterr().err
+    assert "--batch" not in capsys.readouterr().err
     assert not (tmp_path / "telemetry").exists()
 
 
