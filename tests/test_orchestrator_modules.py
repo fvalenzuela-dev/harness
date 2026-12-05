@@ -367,13 +367,14 @@ def test_retomar_command_tells_to_load_the_paused_job_skill():
 DOC_FILES = ["AGENTS.md", "README.md"]
 SMOKE_SECTION_TITLE = "### Probar cambios locales"
 SMOKE_SCENARIO_MARKERS = {
-    "rejection and resume": ["SendMessage", "harness:batch-flow"],
-    "pause by low confidence": ["low_confidence", "waiting_human"],
-    "escalation": ["harness:direct-path", "Esto creció"],
-    "resume": ["/harness:retomar", "harness:paused-job", "aprobar", "devolver"],
-    "queue": ["/harness:siguiente", "backlog.md"],
-    "where to check": ["/harness:tablero", "board.json"],
+    "1": ["SendMessage", "harness:batch-flow", "stage_set", "revisión 1:"],
+    "2": ["low_confidence", "waiting_human", "harness:batch-flow", "pide un plan"],
+    "3": ["harness:direct-path", "harness:batch-flow", "prefiero el flujo completo", "Esto creció"],
+    "4": ["/harness:retomar", "harness:paused-job", "después de `board.py resume`", "aprobar", "devolver"],
+    "5": ["/harness:siguiente", "backlog.md"],
 }
+SMOKE_GENERAL_MARKERS = ["/harness:tablero", "board.json", "excepto"]
+SMOKE_BLOCK_PATTERN = re.compile(r"^\*\*(\d)\. ", re.MULTILINE)
 
 
 def direct_threshold_phrases() -> List[str]:
@@ -419,11 +420,28 @@ def test_docs_point_to_the_core_or_the_direct_path_skill(relative):
     assert "agents/orchestrator.md" in text or "skills/direct-path/SKILL.md" in text
 
 
+def smoke_blocks() -> dict:
+    """Return the text of each numbered smoke scenario, keyed by its number."""
+    section = smoke_section()
+    starts = list(SMOKE_BLOCK_PATTERN.finditer(section))
+    blocks = {}
+    for index, match in enumerate(starts):
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(section)
+        blocks[match.group(1)] = section[match.start() : end]
+    return blocks
+
+
 @pytest.mark.parametrize("scenario", sorted(SMOKE_SCENARIO_MARKERS))
-def test_readme_smoke_section_covers_each_scenario(scenario):
+def test_readme_smoke_section_covers_each_scenario_in_its_own_block(scenario):
+    block = smoke_blocks().get(scenario, "")
+
+    missing = [marker for marker in SMOKE_SCENARIO_MARKERS[scenario] if marker not in block]
+
+    assert block
+    assert missing == []
+
+
+def test_readme_smoke_section_states_where_to_check_and_the_load_order_exception():
     section = smoke_section()
 
-    missing = [marker for marker in SMOKE_SCENARIO_MARKERS[scenario] if marker not in section]
-
-    assert section
-    assert missing == []
+    assert [marker for marker in SMOKE_GENERAL_MARKERS if marker not in section] == []
