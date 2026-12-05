@@ -4,6 +4,25 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Agregado
+- Subcomandos de solo lectura de `board.py` que sacan del prompt del orquestador las reglas mecánicas (no escriben `board.json`, no crean `.harness/`, no dejan eventos; imprimen una línea JSON y ante un error de uso salen con `2`). Todo git pasa por el ayudante `run_git` (sin shell, `--fixed-strings`, `--no-ext-diff --no-textconv`, SHA validados con un patrón hexadecimal):
+  - `next-k --id ID [--stage N]`: número `revisión <k>:` de la próxima corrección (el ámbito directo sin `--stage`; en la etapa 1 también cuenta `(<id>)` por el escalamiento).
+  - `overlap-check --id ID --base SHA --last SHA --stage N…`: archivos de la última corrección y etapas aprobadas que los cruzan, que deben reabrirse.
+  - `diff-check --base SHA --mode direct|batch`: mide `<base>..HEAD` (sin renombrados; un binario cuenta como archivo con 0 líneas) y lo compara con los umbrales del camino directo (separando archivos de cambio, pruebas y documentación `R-09`) o de una tanda; `exceeded` lista lo superado. Los umbrales son constantes de `board.py`.
+  - `combine --id ID` y la función pura `combine_round`: aplican la tabla "Contrato de veredicto" a la ronda actual, por etapa y solo con los revisores que debían opinar. Una omisión cuenta como confianza baja, 0.7 aprueba, el tercer rechazo desde `rejection_base` pausa y la pausa lleva el motivo por precedencia (`manual_review` > `low_confidence` > `three_rejections`). Una etapa con algún `RECHAZADA` siempre se devuelve y nunca entra en la pausa (las dudas de otro revisor quedan como contexto en sus `reasons`). En el camino directo no hay contador de rechazos: el orquestador sigue contando el tope de 3. Imprime `action` (`pause`, `return` o `approve_batch`).
+- `board.py review-start --scope REVISOR=N[,M…]` (opcional y repetible): guarda `review.scopes` con las etapas sobre las que opina cada revisor (por ejemplo, el `test-reviewer` solo en las etapas con código) y `verdict` rechaza una etapa fuera de su alcance. Sin `--scope` nada cambia y `schema_version` sigue en 1.
+- Skills del orquestador que se cargan solo cuando hacen falta, con su prueba estructural `tests/test_orchestrator_modules.py` (frontmatter, marcadores de las reglas movidas, referencias válidas, tope de palabras del núcleo, umbrales frente a `board.py`, ausencia de umbrales repetidos en `AGENTS.md` y `README.md`):
+  - `batch-flow` (`skills/batch-flow/SKILL.md`): camino completo (solución nueva, rama y `plan-path`, PR abiertos, ciclo de tanda con `diff-check`, `review-start --scope`, `combine`, `next-k` y `overlap-check`, rechazo y reanudación con `SendMessage`, cierre de tanda y de plan).
+  - `direct-path` (`skills/direct-path/SKILL.md`): camino directo con `diff-check --mode direct`, `combine` y `next-k` sin `--stage`; tras un `devolver` de una persona la cuenta de rechazos vuelve a empezar.
+  - `paused-job` (`skills/paused-job/SKILL.md`): retomar un trabajo pausado, solo por decisión de una persona.
+- `README.md` → "Probar cambios locales": cinco escenarios de humo del orquestador (rechazo y reanudación con `SendMessage`, pausa por baja confianza, escalamiento de directo a completo, retomar con `aprobar` y con `devolver`, `/harness:siguiente`) que una persona corre en una sesión real y comprueba con las llamadas `Skill` del tablero y el estado final de `board.json`.
+
+### Cambiado
+- `agents/orchestrator.md` pasa de ~6 500 a menos de 2 000 palabras: queda el núcleo (rol, idioma y tono, brevedad, cómo explicar, entender y planificar, elegir el camino con sus umbrales, delegar, verificar, cerrar y límites), una lista de invariantes (nunca `resume` sin decisión humana, rama de trabajo, `board.py` único escritor, revisión y `combine` antes de aprobar, `T-12`, `R-09`, `S-01` a `S-03`), una tabla de disparadores (`harness:batch-flow`, `harness:direct-path`, `harness:paused-job`, `harness:self-evaluation`, con el momento de carga y la regla "si dudas, cárgala") y un "Estado del trabajo" condensado con la ubicación única del script y la tabla subcomando → cuándo. Los procedimientos viven solo en sus skills.
+- La cola de trabajo pasa a `commands/siguiente.md` (un ítem por invocación, cierre con `backlog.py mark --status done`, nunca retoma un trabajo pausado). `skills/self-evaluation/SKILL.md` suma los planes B de telemetría que el orquestador repetía (arquitecto sin `.harness/`, reejecución del exportador ante tokens `null`). `commands/retomar.md` carga `harness:paused-job`.
+- Una etapa con algún `RECHAZADA` siempre se devuelve y nunca entra en la pausa, aunque otro revisor dude en ella; el tercer rechazo se identifica por las etapas que `pause.detail` marca como `etapa N: three_rejections`.
+- `AGENTS.md` y `README.md` dejan de repetir los umbrales del camino directo y el tope de tamaño de una tanda: remiten a "Elegir el camino" del núcleo, a `direct-path`, a `agents/planner.md` y a `batch-flow`.
+
 ## [0.13.0] - 2026-12-04
 
 ### Agregado

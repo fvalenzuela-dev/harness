@@ -13,6 +13,7 @@ The first write adds ``.harness/`` to the git ``info/exclude`` file (never to
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import math
 import os
@@ -22,8 +23,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from pathlib import PurePosixPath
 from datetime import datetime, timezone
-from typing import Any, Dict, List, NoReturn, Optional
+from typing import Any, Dict, List, NoReturn, Optional, Tuple
 
 import traces_store
 
@@ -144,7 +146,10 @@ TRACE_KIND_RESUME = "resume"
 TRACE_KIND_CLOSE = "close"
 TRACE_KIND_PLAN_PATH = "plan_path"
 
-PAUSE_REASONS = ("manual_review", "low_confidence", "three_rejections", "decision")
+PAUSE_MANUAL_REVIEW = "manual_review"
+PAUSE_LOW_CONFIDENCE = "low_confidence"
+PAUSE_THREE_REJECTIONS = "three_rejections"
+PAUSE_REASONS = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIONS, "decision")
 
 INVALID_PATH_MESSAGE = "El camino '{value}' no es válido; use uno de: {allowed}."
 INVALID_STATUS_MESSAGE = "El estado '{value}' no es válido; use uno de: {allowed}."
@@ -182,6 +187,12 @@ UNEXPECTED_REVIEWER_MESSAGE = (
     "El revisor '{reviewer}' no está entre los revisores esperados de la ronda: {allowed}."
 )
 STAGE_NOT_IN_REVIEW_MESSAGE = "La etapa {stage} no forma parte de la ronda de revisión."
+INVALID_SCOPE_MESSAGE = "El alcance '{value}' no es válido; use REVISOR=N[,M…] con números de etapa."
+SCOPE_REVIEWER_MISSING_MESSAGE = "El alcance de '{reviewer}' no es válido: no está en --reviewer."
+SCOPE_STAGE_MISSING_MESSAGE = "El alcance de '{reviewer}' no es válido: la etapa {stage} no forma parte de --stage."
+SCOPE_DIRECT_MESSAGE = "--scope no se usa en el camino directo: no tiene etapas."
+SCOPE_REPEATED_MESSAGE = "El revisor '{reviewer}' aparece más de una vez en --scope."
+STAGE_OUT_OF_SCOPE_MESSAGE = "La etapa {stage} queda fuera de su alcance ({allowed}) para el revisor '{reviewer}'."
 MISSING_VERDICT_FILE_MESSAGE = (
     "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
 )
@@ -194,6 +205,65 @@ DASHBOARD_SERVER_ERROR_MESSAGE = "No se encontró el servidor del tablero {scrip
 DASHBOARD_FOLDER_ERROR_MESSAGE = "No se pudo crear la carpeta {folder}: {detail}."
 USAGE_ERROR_MESSAGE = "Uso incorrecto: {detail}"
 WRITE_ERROR_MESSAGE = "No se pudo escribir {path}: {detail}. No se modificó nada."
+INVALID_SHA_MESSAGE = "El SHA '{value}' no es válido; use de 4 a 40 caracteres hexadecimales."
+UNKNOWN_SHA_MESSAGE = "El SHA '{value}' no corresponde a ningún commit del repositorio."
+GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
+
+COMMAND_NEXT_K = "next-k"
+COMMAND_OVERLAP_CHECK = "overlap-check"
+COMMAND_DIFF_CHECK = "diff-check"
+COMMAND_COMBINE = "combine"
+MIN_APPROVAL_CONFIDENCE = 0.7
+MAX_REJECTIONS = 3
+ACTION_PAUSE = "pause"
+ACTION_RETURN = "return"
+ACTION_APPROVE_BATCH = "approve_batch"
+PAUSE_PRECEDENCE = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIONS)
+STAGE_PAUSE = "pause"
+STAGE_RETURN = "return"
+STAGE_APPROVE = "approve"
+REASON_MANUAL_MESSAGE = "{reviewer} pidió revisión manual."
+REASON_LOW_CONFIDENCE_MESSAGE = "{reviewer} dio confianza {confidence}, menor que {minimum}."
+REASON_OMITTED_MESSAGE = "{reviewer} omitió la etapa."
+REASON_NO_REVIEWERS_MESSAGE = "Ningún revisor debía opinar sobre la etapa."
+REASON_REJECTED_MESSAGE = "{reviewer} rechazó la etapa."
+REASON_THIRD_REJECTION_MESSAGE = "Sería el rechazo número {count} desde la última decisión de una persona."
+PAUSE_DETAIL_STAGE_TEMPLATE = "etapa {stage}: {reason}"
+PAUSE_DETAIL_DIRECT_TEMPLATE = "ronda directa: {reason}"
+PAUSE_DETAIL_SEPARATOR = "; "
+PAUSE_REASON_SEPARATOR = ", "
+SCOPE_SEPARATOR = "="
+SCOPE_STAGE_SEPARATOR = ","
+SCOPE_STAGE_PATTERN = re.compile(r"[0-9]+")
+SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
+GIT_TIMEOUT_SECONDS = 30
+GIT_FIELD_SEPARATOR = "\x1f"
+GIT_NUL = "\x00"
+FIRST_STAGE_NUMBER = 1
+DIRECT_SCOPE_TEMPLATE = "({job_id})"
+STAGE_SCOPE_TEMPLATE = "({job_id}-E{stage})"
+REVISION_PATTERN = re.compile(r"revisión (\d+):")
+DIFF_SAFE_ARGUMENTS = ["--no-renames", "--no-ext-diff", "--no-textconv"]
+MODE_DIRECT = "direct"
+MODE_BATCH = "batch"
+DIFF_MODES = (MODE_DIRECT, MODE_BATCH)
+INVALID_MODE_MESSAGE = "El modo '{value}' no es válido; use uno de: {allowed}."
+NUMSTAT_FIELD_SEPARATOR = "\t"
+NUMSTAT_FIELD_COUNT = 3
+NUMSTAT_BINARY_COUNT = "-"
+MAX_DIRECT_CHANGE_FILES = 3
+MAX_DIRECT_CHANGE_LINES = 100
+MAX_DIRECT_TOTAL_LINES = 250
+MAX_BATCH_LINES = 600
+MAX_BATCH_FILES = 8
+TEST_DIR_NAMES = frozenset(("tests", "test", "__tests__"))
+TEST_FILE_PATTERNS = (
+    "test_*.py", "*_test.*", "*.test.*", "*.spec.*", "conftest.py", "pytest.ini", ".coveragerc", "jest.config.*",
+)
+DOC_FILE_NAMES = frozenset(("README.md", "AGENTS.md", "CHANGELOG.md"))
+KIND_TEST = "test"
+KIND_DOC = "doc"
+KIND_CHANGE = "change"
 
 Job = Dict[str, Any]
 Board = Dict[str, Any]
@@ -690,6 +760,41 @@ def verdicts_dir(root: str, job_id: str) -> str:
     return os.path.join(root, HARNESS_DIR_NAME, JOBS_DIR_NAME, job_id, VERDICTS_DIR_NAME)
 
 
+def parse_scopes(specs: List[str], reviewers: List[str], stages: Optional[List[int]]) -> Dict[str, List[int]]:
+    """Turn the ``--scope REVIEWER=N[,M…]`` options into ``{reviewer: [stages]}``.
+
+    Args:
+        specs: Raw ``--scope`` values.
+        reviewers: Reviewers of the round (``--reviewer``).
+        stages: Stages of the round, or ``None`` on the direct path.
+
+    Returns:
+        The stages each reviewer must give a verdict on, sorted and without repeats.
+
+    Raises:
+        BoardError: On a malformed scope, a repeated or unknown reviewer, a stage outside
+            the round, or any scope on the direct path.
+    """
+    if specs and stages is None:
+        raise BoardError(SCOPE_DIRECT_MESSAGE)
+    scopes: Dict[str, List[int]] = {}
+    for spec in specs:
+        reviewer, separator, numbers = spec.partition(SCOPE_SEPARATOR)
+        numbered = numbers.split(SCOPE_STAGE_SEPARATOR)
+        if not (separator and reviewer and all(SCOPE_STAGE_PATTERN.fullmatch(number) for number in numbered)):
+            raise BoardError(INVALID_SCOPE_MESSAGE.format(value=spec))
+        if reviewer not in reviewers:
+            raise BoardError(SCOPE_REVIEWER_MISSING_MESSAGE.format(reviewer=reviewer))
+        if reviewer in scopes:
+            raise BoardError(SCOPE_REPEATED_MESSAGE.format(reviewer=reviewer))
+        scope = sorted({int(number) for number in numbered})
+        for stage in scope:
+            if stage not in stages:
+                raise BoardError(SCOPE_STAGE_MISSING_MESSAGE.format(reviewer=reviewer, stage=stage))
+        scopes[reviewer] = scope
+    return scopes
+
+
 def review_start(root: str, args: argparse.Namespace) -> None:
     """Start a review round, replacing the previous one.
 
@@ -698,9 +803,11 @@ def review_start(root: str, args: argparse.Namespace) -> None:
         args: Parsed options of ``review-start``.
 
     Raises:
-        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
+        BoardError: On an unknown job, an invalid reviewer name or scope, or an unreadable board.
     """
     reviewers = [check_reviewer_name(name) for name in args.reviewer]
+    round_stages = args.stage if args.batch is not None else None
+    scopes = parse_scopes(args.scope, reviewers, round_stages)
     board = load_board(root)
     job = find_job(board, args.id, root)
     job["base_sha"] = args.base_sha
@@ -708,10 +815,12 @@ def review_start(root: str, args: argparse.Namespace) -> None:
     job["review"] = {
         "batch": args.batch,
         "iteration": args.iteration,
-        "stages": args.stage if args.batch is not None else None,
+        "stages": round_stages,
         "expected_reviewers": reviewers,
         "verdicts": [],
     }
+    if scopes:
+        job["review"]["scopes"] = scopes
     touch_job(job)
     save_board(root, board)
     record_trace_event(
@@ -818,6 +927,377 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
     )
 
 
+def stage_reviewers(review: Dict[str, Any], stage: Optional[int]) -> List[str]:
+    """Return the reviewers that must give a verdict on ``stage`` (all, unless a scope limits them)."""
+    scopes = review.get("scopes", {})
+    return [
+        reviewer
+        for reviewer in review["expected_reviewers"]
+        if reviewer not in scopes or stage in scopes[reviewer]
+    ]
+
+
+def evaluate_stage(
+    review: Dict[str, Any], stage: Optional[int], job_stage: Optional[Dict[str, Any]]
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Decide one stage from the verdicts of the reviewers that had to answer it.
+
+    A rejection wins (decision of a person): a stage with any rejection returns and
+    never pauses for the doubts of another reviewer, which stay in ``reasons`` as context
+    for the correction; the only exception is a rejection that would be the third since
+    ``rejection_base``, which pauses. Without rejections, a manual review, a confidence
+    below the minimum or an omission pauses; otherwise the stage is approved.
+
+    Args:
+        review: The current round of the job.
+        stage: Stage number, or ``None`` on the direct path.
+        job_stage: The stage entry of the job, or ``None`` when there is none.
+
+    Returns:
+        The stage entry of the output and its pause reasons in precedence order (empty unless it pauses).
+    """
+    answers = {
+        verdict["reviewer"]: verdict for verdict in review["verdicts"] if verdict["stage"] == stage
+    }
+    reviewers = stage_reviewers(review, stage)
+    reasons: List[str] = []
+    manual = low = rejected = False
+    for reviewer in reviewers:
+        answer = answers.get(reviewer)
+        if answer is None:
+            low = True
+            reasons.append(REASON_OMITTED_MESSAGE.format(reviewer=reviewer))
+            continue
+        if answer["result"] == VERDICT_MANUAL_REVIEW:
+            manual = True
+            reasons.append(REASON_MANUAL_MESSAGE.format(reviewer=reviewer))
+        if answer["confidence"] < MIN_APPROVAL_CONFIDENCE:
+            low = True
+            reasons.append(REASON_LOW_CONFIDENCE_MESSAGE.format(
+                reviewer=reviewer, confidence=answer["confidence"], minimum=MIN_APPROVAL_CONFIDENCE,
+            ))
+        if answer["result"] == VERDICT_REJECTED:
+            rejected = True
+            reasons.append(REASON_REJECTED_MESSAGE.format(reviewer=reviewer))
+    if not reviewers:
+        low = True
+        reasons.append(REASON_NO_REVIEWERS_MESSAGE)
+    rejections_so_far = 0
+    if job_stage is not None:
+        rejections_so_far = job_stage["rejections"] - job_stage.get("rejection_base", 0)
+    third = rejected and rejections_so_far + 1 >= MAX_REJECTIONS
+    if third:
+        reasons.append(REASON_THIRD_REJECTION_MESSAGE.format(count=rejections_so_far + 1))
+    if rejected:
+        pause_reasons = [PAUSE_THREE_REJECTIONS] if third else []
+    else:
+        doubts = ((PAUSE_MANUAL_REVIEW, manual), (PAUSE_LOW_CONFIDENCE, low))
+        pause_reasons = [reason for reason, found in doubts if found]
+    if pause_reasons:
+        decision = STAGE_PAUSE
+    elif rejected:
+        decision = STAGE_RETURN
+    else:
+        decision = STAGE_APPROVE
+    entry = {"stage": stage, "decision": decision, "reasons": reasons, "rejections_so_far": rejections_so_far}
+    return entry, pause_reasons
+
+
+def combine_round(job: Job) -> Dict[str, Any]:
+    """Combine the verdicts of the current round into the action the orchestrator must take.
+
+    Pure function: it reads ``job`` and returns a new dictionary. The batch pauses if any
+    stage pauses, else returns if any stage returns, else is approved. The pause reason
+    follows ``PAUSE_PRECEDENCE`` and its stages are the union of the paused stages; every
+    reason found is listed in ``detail``. On the direct path the single evaluated stage
+    has ``stage: None`` and the stage lists stay empty.
+
+    Args:
+        job: A job with an open review round.
+
+    Returns:
+        ``id``, ``path``, ``batch``, ``iteration``, ``action``, ``stages``, ``pause``
+        (or ``None``), ``return`` and ``approved``.
+    """
+    review = job["review"]
+    stage_numbers = review["stages"] if review["stages"] is not None else [None]
+    job_stages = {stage["number"]: stage for stage in job["stages"]}
+    entries = []
+    pauses = []
+    for number in stage_numbers:
+        entry, pause_reasons = evaluate_stage(review, number, job_stages.get(number))
+        entries.append(entry)
+        if pause_reasons:
+            pauses.append((number, pause_reasons))
+    numbered = [entry for entry in entries if entry["stage"] is not None]
+    returned = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_RETURN]
+    approved = [entry["stage"] for entry in numbered if entry["decision"] == STAGE_APPROVE]
+    pause = None
+    if pauses:
+        found = {reason for _, reasons in pauses for reason in reasons}
+        details = [
+            (PAUSE_DETAIL_DIRECT_TEMPLATE if number is None else PAUSE_DETAIL_STAGE_TEMPLATE).format(
+                stage=number, reason=PAUSE_REASON_SEPARATOR.join(reasons)
+            )
+            for number, reasons in pauses
+        ]
+        pause = {
+            "reason": next(reason for reason in PAUSE_PRECEDENCE if reason in found),
+            "stages": [number for number, _ in pauses if number is not None],
+            "detail": PAUSE_DETAIL_SEPARATOR.join(details),
+        }
+    if pause is not None:
+        action = ACTION_PAUSE
+    elif any(entry["decision"] == STAGE_RETURN for entry in entries):
+        action = ACTION_RETURN
+    else:
+        action = ACTION_APPROVE_BATCH
+    return {
+        "id": job["id"],
+        "path": job["path"],
+        "batch": review["batch"],
+        "iteration": review["iteration"],
+        "action": action,
+        "stages": entries,
+        "pause": pause,
+        "return": returned,
+        "approved": approved,
+    }
+
+
+def combine_verdicts(root: str, args: argparse.Namespace) -> None:
+    """Print the combined outcome of the current review round of a job.
+
+    Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``combine``.
+
+    Raises:
+        BoardError: On an unknown job, a job without a review round or an unreadable board.
+    """
+    job = find_job(load_board(root), args.id, root)
+    if not job.get("review"):
+        raise BoardError(NO_REVIEW_MESSAGE.format(job_id=args.id))
+    print(json.dumps(combine_round(job), ensure_ascii=False))
+
+
+def run_git(root: str, args: List[str]) -> str:
+    """Run ``git -C root <args>`` without a shell and return its standard output.
+
+    This is the only place that starts git for the read-only queries, so every call
+    gets the same safety: argument list, timeout, and no external diff programs.
+
+    Args:
+        root: Project root used as the git working directory.
+        args: Arguments after ``git -C <root> -c core.quotepath=off``.
+
+    Returns:
+        The standard output of git.
+
+    Raises:
+        BoardError: If git is missing, times out or fails (for example, not a repository).
+    """
+    command = ["git", "-C", root, "-c", "core.quotepath=off", *args]
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except subprocess.CalledProcessError as error:
+        raise BoardError(GIT_ERROR_MESSAGE.format(root=root, detail=error.stderr.strip()))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BoardError(GIT_ERROR_MESSAGE.format(root=root, detail=error))
+    return completed.stdout
+
+
+def resolve_commit(root: str, value: str) -> str:
+    """Validate ``value`` as a hexadecimal SHA and return the full SHA of that commit.
+
+    The pattern is checked before git sees the value, so it can never be read as an option.
+
+    Raises:
+        BoardError: If the format is invalid or no such commit exists.
+    """
+    if not SHA_PATTERN.fullmatch(value):
+        raise BoardError(INVALID_SHA_MESSAGE.format(value=value))
+    try:
+        return run_git(root, ["rev-parse", "--verify", "--quiet", f"{value}^{{commit}}"]).strip()
+    except BoardError:
+        raise BoardError(UNKNOWN_SHA_MESSAGE.format(value=value))
+
+
+def scope_markers(job_id: str, stage: Optional[int]) -> List[str]:
+    """Return the commit scopes of a stage; stage 1 also owns the direct scope (escalation, ``T-12``)."""
+    if stage is None:
+        return [DIRECT_SCOPE_TEMPLATE.format(job_id=job_id)]
+    markers = [STAGE_SCOPE_TEMPLATE.format(job_id=job_id, stage=stage)]
+    if stage == FIRST_STAGE_NUMBER:
+        markers.append(DIRECT_SCOPE_TEMPLATE.format(job_id=job_id))
+    return markers
+
+
+def stage_scope_commits(root: str, job_id: str, stage: Optional[int], revision_range: str) -> List[Dict[str, str]]:
+    """List the commits of a stage (or of the direct path) inside ``revision_range``.
+
+    The scope is searched as a fixed string and then checked against the subject, so a
+    scope quoted in a message body or an id with regex characters never matches by accident.
+
+    Args:
+        root: Project root.
+        job_id: Job id (the commit scope without ``-E<N>``).
+        stage: Stage number, or ``None`` for the direct path.
+        revision_range: Git revision range, or ``HEAD`` for the whole history.
+
+    Returns:
+        Dictionaries with ``sha`` and ``subject``, newest first.
+    """
+    markers = scope_markers(job_id, stage)
+    arguments = ["log", "--fixed-strings", f"--format=%H{GIT_FIELD_SEPARATOR}%s"]
+    arguments += [f"--grep={marker}" for marker in markers] + [revision_range]
+    commits = []
+    for line in run_git(root, arguments).splitlines():
+        sha, _, subject = line.partition(GIT_FIELD_SEPARATOR)
+        if any(marker in subject for marker in markers):
+            commits.append({"sha": sha, "subject": subject})
+    return commits
+
+
+def split_nul(output: str) -> List[str]:
+    """Split NUL-separated git output into its non-empty entries."""
+    return [entry for entry in output.split(GIT_NUL) if entry]
+
+
+def commit_files(root: str, sha: str) -> List[str]:
+    """Return the files touched by one commit, without rename detection."""
+    output = run_git(root, ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", sha])
+    return split_nul(output)
+
+
+def next_k(root: str, args: argparse.Namespace) -> None:
+    """Print the number of the next correction round (``revisión <k>:``) of a stage.
+
+    Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``next-k``.
+
+    Raises:
+        BoardError: If git cannot be queried.
+    """
+    commits = stage_scope_commits(root, args.id, args.stage, "HEAD")
+    previous = sorted(
+        {int(match.group(1)) for commit in commits for match in [REVISION_PATTERN.search(commit["subject"])] if match}
+    )
+    result = {"id": args.id, "stage": args.stage, "k": max(previous, default=0) + 1, "previous": previous}
+    print(json.dumps(result, ensure_ascii=False))
+
+
+def overlap_check(root: str, args: argparse.Namespace) -> None:
+    """Print which approved stages touch the files changed after ``--last``.
+
+    Read-only. The files of each stage come from its commits in ``<base>..<last>``.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``overlap-check``.
+
+    Raises:
+        BoardError: If a SHA is invalid or git cannot be queried.
+    """
+    base = resolve_commit(root, args.base)
+    last = resolve_commit(root, args.last)
+    diff_arguments = ["diff", "--name-only", "-z", *DIFF_SAFE_ARGUMENTS, last, "HEAD"]
+    changed = sorted(split_nul(run_git(root, diff_arguments)))
+    reopen = []
+    for stage in args.stage:
+        commits = stage_scope_commits(root, args.id, stage, f"{base}..{last}")
+        stage_files = {name for commit in commits for name in commit_files(root, commit["sha"])}
+        shared = sorted(stage_files.intersection(changed))
+        if shared:
+            reopen.append({"stage": stage, "files": shared})
+    print(json.dumps({"changed": changed, "reopen": reopen}, ensure_ascii=False))
+
+
+def classify_path(path: str) -> str:
+    """Classify a changed file as ``test``, ``doc`` (``R-09`` files) or ``change``.
+
+    Tests are the "only tests" list of ``T-12``; documentation is ``README.md``,
+    ``AGENTS.md`` or ``CHANGELOG.md`` in any folder; everything else is a change file.
+    """
+    parts = PurePosixPath(path).parts
+    name = parts[-1]
+    in_test_dir = any(folder in TEST_DIR_NAMES for folder in parts[:-1])
+    if in_test_dir or any(fnmatch.fnmatchcase(name, pattern) for pattern in TEST_FILE_PATTERNS):
+        return KIND_TEST
+    if name in DOC_FILE_NAMES:
+        return KIND_DOC
+    return KIND_CHANGE
+
+
+def changed_line_counts(root: str, base: str) -> List[Dict[str, Any]]:
+    """Return ``path`` and ``lines`` (added plus deleted) of every file changed in ``<base>..HEAD``.
+
+    Renames count as a deletion and an addition; a binary file counts as zero lines.
+    """
+    output = run_git(root, ["diff", "--numstat", "-z", *DIFF_SAFE_ARGUMENTS, base, "HEAD"])
+    changes = []
+    for entry in split_nul(output):
+        added, deleted, path = entry.split(NUMSTAT_FIELD_SEPARATOR, NUMSTAT_FIELD_COUNT - 1)
+        counted = NUMSTAT_BINARY_COUNT not in (added, deleted)
+        changes.append({"path": path, "lines": int(added) + int(deleted) if counted else 0})
+    return changes
+
+
+def exceeded_limits(measured: Dict[str, int], limits: Dict[str, int]) -> List[str]:
+    """Return the names of the ``limits`` that ``measured`` goes over, in the order of ``limits``."""
+    return [name for name, limit in limits.items() if measured[name] > limit]
+
+
+def diff_check(root: str, args: argparse.Namespace) -> None:
+    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of a batch.
+
+    Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
+
+    Args:
+        root: Project root.
+        args: Parsed options of ``diff-check``.
+
+    Raises:
+        BoardError: On an invalid mode or SHA, or if git cannot be queried.
+    """
+    mode = choice(args.mode, DIFF_MODES, INVALID_MODE_MESSAGE)
+    changes = changed_line_counts(root, resolve_commit(root, args.base))
+    total_lines = sum(change["lines"] for change in changes)
+    if mode == MODE_BATCH:
+        limits = {"files": MAX_BATCH_FILES, "lines": MAX_BATCH_LINES}
+        measured = {"files": len(changes), "lines": total_lines}
+        result = {"mode": mode, **measured, "limits": limits, "exceeded": exceeded_limits(measured, limits)}
+    else:
+        limits = {
+            "change_files": MAX_DIRECT_CHANGE_FILES,
+            "change_lines": MAX_DIRECT_CHANGE_LINES,
+            "total_lines": MAX_DIRECT_TOTAL_LINES,
+        }
+        files_of = {KIND_CHANGE: 0, KIND_TEST: 0, KIND_DOC: 0}
+        lines_of = dict(files_of)
+        for change in changes:
+            kind = classify_path(change["path"])
+            files_of[kind] += 1
+            lines_of[kind] += change["lines"]
+        measured = {
+            "change_files": files_of[KIND_CHANGE], "change_lines": lines_of[KIND_CHANGE],
+            "total_lines": total_lines,
+        }
+        result = {
+            "mode": mode, "change_files": measured["change_files"], "change_lines": measured["change_lines"],
+            "test_lines": lines_of[KIND_TEST], "doc_lines": lines_of[KIND_DOC], "total_lines": total_lines,
+            "limits": limits, "exceeded": exceeded_limits(measured, limits),
+        }
+    print(json.dumps(result, ensure_ascii=False))
+
+
 def parse_confidence(text: str) -> float:
     """Return ``text`` as a number between 0 and 1.
 
@@ -922,6 +1402,13 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
     allowed_stages = review["stages"] if review["stages"] is not None else [None]
     if args.stage not in allowed_stages:
         raise BoardError(STAGE_NOT_IN_REVIEW_MESSAGE.format(stage=args.stage))
+    scope = review.get("scopes", {}).get(args.reviewer)
+    if scope is not None and args.stage not in scope:
+        raise BoardError(
+            STAGE_OUT_OF_SCOPE_MESSAGE.format(
+                stage=args.stage, allowed=", ".join(str(number) for number in scope), reviewer=args.reviewer
+            )
+        )
     verdict = {
         "reviewer": args.reviewer,
         "stage": args.stage,
@@ -1148,6 +1635,7 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--reviewer", required=True, action="append")
     review.add_argument("--batch", type=int, default=None)
     review.add_argument("--stage", type=int, action="append", default=[])
+    review.add_argument("--scope", action="append", default=[], help='"revisor=N[,M…]"')
 
     path = subparsers.add_parser(COMMAND_VERDICT_PATH, help="Imprime la ruta del archivo de un veredicto.")
     path.add_argument("--id", required=True)
@@ -1182,6 +1670,27 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--branch", required=True)
     plan.add_argument("--date", required=True)
 
+    next_k_parser = subparsers.add_parser(
+        COMMAND_NEXT_K, help="Imprime el número de la próxima ronda de corrección."
+    )
+    next_k_parser.add_argument("--id", required=True)
+    next_k_parser.add_argument("--stage", type=int, default=None)
+
+    overlap = subparsers.add_parser(
+        COMMAND_OVERLAP_CHECK, help="Detecta etapas aprobadas que cruzan archivos con la última corrección."
+    )
+    overlap.add_argument("--id", required=True)
+    overlap.add_argument("--base", required=True)
+    overlap.add_argument("--last", required=True)
+    overlap.add_argument("--stage", type=int, action="append", required=True)
+
+    diff = subparsers.add_parser(COMMAND_DIFF_CHECK, help="Mide <base>..HEAD contra los umbrales de tamaño.")
+    diff.add_argument("--base", required=True)
+    diff.add_argument("--mode", required=True)
+
+    combine = subparsers.add_parser(COMMAND_COMBINE, help="Combina los veredictos de la ronda actual.")
+    combine.add_argument("--id", required=True)
+
     dashboard = subparsers.add_parser(COMMAND_DASHBOARD, help="Publica el tablero en la carpeta .harness.")
     dashboard.add_argument("--port", type=int, default=DEFAULT_DASHBOARD_PORT)
     return parser
@@ -1198,6 +1707,10 @@ HANDLERS = {
     COMMAND_NOTE_PATH: note_path,
     COMMAND_RESUME: resume_job,
     COMMAND_PLAN_PATH: plan_path,
+    COMMAND_NEXT_K: next_k,
+    COMMAND_OVERLAP_CHECK: overlap_check,
+    COMMAND_DIFF_CHECK: diff_check,
+    COMMAND_COMBINE: combine_verdicts,
     COMMAND_DASHBOARD: publish_dashboard,
 }
 
