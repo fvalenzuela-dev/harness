@@ -167,6 +167,7 @@ Todo código nuevo o modificado se desarrolla en ciclo **🔴 rojo → 🟢 verd
 | Un fallo de aserción (`assert total == 30` y el resultado es otro) | Un error de sintaxis (`SyntaxError`) en la prueba o en el código |
 | Un `ImportError` (incluye `ModuleNotFoundError`), `AttributeError` o `NameError` que nombre **exactamente** el módulo, función o símbolo que la etapa va a crear (por ejemplo `AttributeError: module 'pricing' has no attribute 'calculate_total'`) | Un error de fixture, de dependencias o de entorno (fixture rota, paquete no instalado, base de datos inaccesible) |
 | Un `TypeError` o error de firma que nombre **exactamente** el parámetro o la firma que la etapa cambia (por ejemplo `unexpected keyword argument 'tax'`) | Que fallen pruebas que ya existían y **no se tocaron** |
+| Un error de clave o de campo ausente (por ejemplo `KeyError: 'etapa'`) que nombre **exactamente** la clave nueva del contrato de datos que la etapa agrega, o el rechazo de la opción de línea de comandos nueva que nombra **exactamente** esa opción | Cualquier otro error de clave, de campo o de argumentos |
 | En lenguajes compilados o tipados, el error de compilación o de tipos que nombra **exactamente** el símbolo nuevo: TS `TS2305` / `Cannot find name`, Java `cannot find symbol`, Go `undefined: X`, C# `CS0103` / `CS0117` | Cualquier otro error de compilación |
 
 - **Todas** las pruebas nuevas deben fallar en el rojo, salvo las de caracterización (ver Casos especiales). Una prueba existente que se **modifica** en el commit rojo porque cambia el comportamiento cuenta como nueva y debe fallar por una razón válida de la tabla.
@@ -200,7 +201,7 @@ El orden rojo → verde queda demostrado en el historial, con un ámbito por eta
   - Forma (nombres, docstrings, `R-XX`): basta un commit `refactor(<TICKET>-E<N>): 🔵 revisión <k>: <descripción>` con la suite verde.
   - Etapas sin código: otro commit `docs(<TICKET>-E<N>): revisión <k>: <descripción>`.
 - **Prueba de caracterización:** prueba sobre comportamiento que ya existe; pasa desde el inicio y no lleva 🔴. Se justifica en el reporte del `implementer`.
-- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la tanda, o de la etapa si va sola, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
+- **Refactor puro** (sin cambio de comportamiento): no lleva rojo; la suite pasa antes y después (el "antes" es la base de la etapa, ya aprobada). Usa `refactor(<TICKET>-E<N>): 🔵 …`. Si antes hacen falta pruebas de caracterización, van en un commit `test(...)` previo, sin 🔴.
 - **Escalamiento del camino directo:** si un cambio directo crece y pasa al flujo completo, los commits ya hechos se **conservan** (nunca `reset`, `rebase` ni `--amend`). Los commits con ámbito `(<id>)` sin `-E<N>` cuentan como commits de la etapa 1 del plan, cuyo SHA base es el del camino directo; el orquestador lo dice en el encargo a los revisores, que los buscan por `(<id>)` además de `(<id>-E1)`. Lo que el plan descarte se deshace con commits nuevos encima.
 - **Excepciones:** etapas solo de documentación o de configuración sin código (un commit `docs` o `chore` por iteración). En proyectos sin git, el `implementer` pega la salida de la ejecución roja en su reporte y el revisor baja la confianza.
 
@@ -210,7 +211,7 @@ El `test-reviewer` comprueba por su cuenta el orden de los commits, que el rojo 
 
 En el **camino directo** no participa el `test-reviewer`: verifica el `reviewer` con el alcance básico (hay un 🔴 antes de su 🟢, el 🔴 solo tiene pruebas con aserciones reales y la suite pasa en `HEAD`), sin reejecutar el rojo ni medir cobertura sobre el diff. El `implementer` sigue obligado a todo lo anterior.
 
-Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez por ronda de revisión de la tanda (o de la etapa, si va sola), en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
+Para que la revisión sea ágil, el rojo se verifica con solo las pruebas nuevas, el verde de cada 🟢 con las pruebas de su 🔴, y la suite completa se corre una sola vez por ronda de revisión de la etapa, en el estado final (`HEAD`). Esto no cambia la obligación del `implementer` de dejar toda la suite verde en el 🟢 y en el 🔵.
 
 ---
 
