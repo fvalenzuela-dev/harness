@@ -9,7 +9,7 @@ Estas reglas son **obligatorias** en proyectos Python y complementan a `coding-s
 
 - Los revisores citan el identificador (por ejemplo `PY-02`) en cada observación.
 - Si el proyecto tiene configuración propia (linter, formateador, umbral de cobertura, runner de pruebas), **manda la del proyecto**, sin bajar el 80 % de `T-01`.
-- Aplican al código nuevo o modificado de la etapa, igual que las reglas generales.
+- Aplican al código nuevo o modificado del trabajo, igual que las reglas generales.
 
 ## Reglas generales que también aplican
 
@@ -128,7 +128,7 @@ Es lo Python de `T-11` (el umbral del 70 % y el principio general están allí):
 ## PY-08 · Linter, formato y tipos
 
 - Se usan los que configure el proyecto (por ejemplo `ruff check`, `ruff format --check`, `mypy`), en modo verificación al revisar.
-- Si el proyecto no tiene ninguno configurado, no se agrega uno en la etapa.
+- Si el proyecto no tiene ninguno configurado, no se agrega uno en el trabajo.
 
 ---
 
