@@ -204,15 +204,17 @@ MOVED_RULES = {
         "cambia `fuente` a `\"hooks+manual\"`",
         "`date +%s` (guardado primero en una variable y comprobado)",
         "arquitecto sin `.harness/`",
-        "no frenes la etapa: reejecuta el exportador",
-        "--stage <N>",
-        "## Etapa <N>",
-        "Total de la etapa",
+        "no frenes el cierre del trabajo: reejecuta el exportador",
+        "--planner | --complete | --direct",
+        "## Trabajo",
+        "Total del trabajo",
         "- **Resultado:** ",
-        "`etapa_total`",
+        "`trabajo_total`",
         "una línea con `tanda` es de un plan anterior",
+        "una línea con `etapa` numérica es de un plan anterior",
         "se usan las nuevas",
-        "Por etapa: `--stage <N>`",
+        "Al aprobar el trabajo: `--complete`",
+        "`--stage` ya no existe",
         "`revision_pared` lleva solo `segundos`",
     ],
     "testing-standards": [
@@ -559,7 +561,7 @@ HISTORICAL_PROMPT_SAMPLE = "Las tandas ya no existen (nota histórica).\nUna lí
 RESULT_PLACEHOLDER = "<APROBADA | RECHAZADA | REVISIÓN MANUAL | sin veredicto>"
 IMPLEMENTER_AGENT = "implementer"
 OPTIONAL_EXAMPLE_KEYS = {"reanudado"}
-RETIRED_EXAMPLE_KEYS = {"tanda", "etapas"}
+RETIRED_EXAMPLE_KEYS = {"tanda", "etapas", "etapa"}
 BATCH_VOCABULARY_PATTERN = re.compile(
     r"\btandas?\b|\bbatch(?:es)?\b|--batch|--scope|approve_batch|overlap-check|batch-flow|--mode batch",
     re.IGNORECASE,
@@ -594,7 +596,7 @@ def exporter_line_keys() -> set:
     meta = telemetry_export.Meta("project", "plan", None, "completo", "2026-01-01T00:00:00Z")
     empty_tokens = {field: None for field, _ in telemetry_export.TOKEN_FIELDS}
     line = telemetry_export.make_line(
-        meta, "reviewer", 1, stage=1, path_kind="completo", seconds=None, tokens=empty_tokens
+        meta, "reviewer", 1, path_kind="completo", seconds=None, tokens=empty_tokens
     )
     return {key for key in line if not key.startswith(telemetry_export.EXTRA_PREFIX)}
 
