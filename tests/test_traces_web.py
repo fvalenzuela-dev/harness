@@ -343,3 +343,10 @@ def test_batch_wording_only_appears_in_the_historic_templates():
     lines = [line for line in read_traces().splitlines() if "Tanda" in line]
 
     assert lines == ['const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";']
+
+
+def test_characterization_state_change_kinds_keep_their_labels():
+    text = read_traces()
+
+    assert '"status_set": "Cambio de estado del trabajo"' in text
+    assert '"stage_set": "Cambio de estado de una etapa (histórico)"' in text

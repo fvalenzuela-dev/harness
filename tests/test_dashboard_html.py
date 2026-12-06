@@ -235,7 +235,7 @@ def test_card_source_guards_the_version_3_fields_so_a_version_2_file_shows_only_
     body = function_body(read_dashboard(), "buildCard")
 
     assert re.search(r"if \(job\.status\) \{[^}]*TEXT_JOB_STATUS", body) is not None
-    assert re.search(r"if \(typeof job\.rejections === \"number\"\) \{[^}]*TEXT_REJECTIONS", body) is not None
+    assert re.search(r"if \(typeof job\.rejections === TYPE_NUMBER\) \{[^}]*TEXT_REJECTIONS", body) is not None
 
 
 def test_dashboard_source_never_reads_the_removed_stage_fields():
@@ -270,3 +270,10 @@ def test_job_status_label_is_declared_for_every_status_with_the_job_gender():
     assert '"returned": "Devuelto"' in text
     assert '"approved": "Aprobado"' in text
     assert '"pending": "Pendiente"' in text
+
+
+def test_type_number_is_a_module_constant_next_to_type_string():
+    text = read_dashboard()
+
+    assert 'const TYPE_NUMBER = "number";' in text
+    assert '"number"' not in function_body(text, "buildCard")
