@@ -4,6 +4,8 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.15.0] - 2026-12-06
+
 ### Agregado
 - `board.py status-set --id ID --status <estado>`: cambia el estado del trabajo (`pending`, `implementing`, `reviewing`, `returned`, `waiting_human`, `approved`); `reviewing` → `returned` suma un rechazo del trabajo, en ambos caminos. Deja el evento `status_set`.
 - `board.py combine` cuenta los rechazos del trabajo (`rejections - rejection_base`) también en el camino directo: `three_rejections` se dispara al tercer rechazo en los dos caminos y el orquestador deja de contarlo a mano; `direct-path` pasa a marcar `status-set` en los mismos momentos que `full-path`.
