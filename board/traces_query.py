@@ -195,8 +195,9 @@ def job_agent_rows(conn: sqlite3.Connection, job_id: str) -> List[Row]:
 def round_stage(event: Row) -> Optional[int]:
     """Return the stage a ``review_start`` round belongs to, or ``None`` when it has none.
 
-    This is the only place that resolves the stage of a round: the ``stage`` column of new
-    events, or the single element of ``detail.stages`` of an old event of one stage.
+    This is the only place that resolves the stage of a round of old data: the ``stage`` column
+    of an old event, or the single element of ``detail.stages`` of an older one. Events of a job
+    without stages carry neither, so they resolve to ``None``.
     """
     if event["stage"] is not None:
         return event["stage"]

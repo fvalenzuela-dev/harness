@@ -106,8 +106,9 @@ def _agent_type_stats(timeline: Sequence[Row]) -> List[Row]:
 def _verdict_counts(events: Sequence[Row]) -> Tuple[int, int]:
     """Return the rejections of the job and the number of approved verdicts.
 
-    A verdict re-registered by the same reviewer for the same stage and iteration replaces
-    the previous one (the last wins); the (old) batch is part of the key, so a stage reviewed
+    A verdict re-registered by the same reviewer for the same iteration (and, in old data, the
+    same stage) replaces the previous one (the last wins); in new data the key is reviewer and
+    iteration; the (old) batch is part of the key, so a stage reviewed
     again in another batch keeps both; new events have no stage or batch. A rejection is counted
     per round, like ``board.json``: once per (batch, stage, iteration) with at least one
     rejecting reviewer. Old rejections of every stage add up into the job total.
