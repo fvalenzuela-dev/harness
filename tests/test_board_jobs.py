@@ -628,13 +628,25 @@ def test_version_two_job_with_a_round_without_verdicts_is_unreadable_and_is_not_
     assert board_path(tmp_path).read_bytes() == before
 
 
-@pytest.mark.parametrize("command", ["job-start", "review-start", "verdict-path", "verdict", "pause"])
+RETIRED_STAGE_COMMAND_ARGUMENTS = {
+    "job-start": ["--id", JOB_ID, "--title", "Demo", "--path", "completo", "--branch", BRANCH],
+    "review-start": ["--id", JOB_ID, "--iteration", "1", "--base-sha", "abcd", "--reviewer", "reviewer"],
+    "verdict-path": ["--id", JOB_ID, "--iteration", "1", "--reviewer", "reviewer"],
+    "verdict": [
+        "--id", JOB_ID, "--reviewer", "reviewer", "--result", "APROBADA", "--confidence", "0.9",
+        "--file", "x.md", "--reviewed-sha", "abcd",
+    ],
+    "pause": ["--id", JOB_ID, "--reason", "decision", "--detail", "d"],
+}
+
+
+@pytest.mark.parametrize("command", list(RETIRED_STAGE_COMMAND_ARGUMENTS))
 def test_retired_stage_option_without_a_value_gets_the_retired_message(tmp_path, capsys, command):
     start_planned_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
     capsys.readouterr()
 
-    exit_code = run(tmp_path, command, "--stage")
+    exit_code = run(tmp_path, command, *RETIRED_STAGE_COMMAND_ARGUMENTS[command], "--stage")
 
     error = capsys.readouterr().err
     assert exit_code == INVALID_USAGE_EXIT_CODE
