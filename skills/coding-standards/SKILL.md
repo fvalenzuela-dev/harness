@@ -14,9 +14,9 @@ Cada regla tiene un identificador fijo. Para agregar reglas nuevas, ver la secci
 
 ## Alcance
 
-- `R-01` a `R-08` y `R-10` aplican al **código nuevo o modificado** en la etapa en curso.
-- `R-09` aplica al **cambio completo** de la etapa (código, configuración y documentación).
-- No se corrige código existente fuera del alcance de la etapa, aunque no cumpla las reglas. Si se detecta, se informa como observación `[menor]`.
+- `R-01` a `R-08` y `R-10` aplican al **código nuevo o modificado** en el trabajo en curso.
+- `R-09` aplica al **cambio completo** del trabajo (código, configuración y documentación).
+- No se corrige código existente fuera del alcance del trabajo, aunque no cumpla las reglas. Si se detecta, se informa como observación `[menor]`.
 
 ---
 
@@ -36,7 +36,7 @@ Cada lenguaje con skill propia (`lang-<lenguaje>`) agrega reglas específicas co
 
 **Procedimiento de detección:**
 
-1. Busca los manifiestos en la raíz y en las carpetas que toca la etapa (monorepos).
+1. Busca los manifiestos en la raíz y en las carpetas que toca el trabajo (monorepos).
 2. Carga con la herramienta `Skill` **solo** las skills de los lenguajes encontrados: varias si el proyecto mezcla lenguajes, ninguna si el lenguaje no tiene skill.
 3. Si aún no hay manifiestos (solución nueva), usa el lenguaje del documento de arquitectura aprobado en `docs/architecture/`.
 
@@ -165,7 +165,7 @@ Se sigue la skill del lenguaje detectado (sección "Lenguaje del proyecto"). Si 
 
 ## R-09 · Documentación viva
 
-Todo cambio documentable deja `README.md` y `AGENTS.md` al día **en la misma etapa** que lo introduce.
+Todo cambio documentable deja `README.md` y `AGENTS.md` al día **en el mismo trabajo** que lo introduce.
 
 ```markdown
 <!-- Mal: se agrega el comando `npm run seed` y ningún archivo lo menciona -->
@@ -176,7 +176,7 @@ AGENTS.md  → en "Comandos": "- `npm run seed`: carga datos de ejemplo."
 ```
 
 - **Es documentable:** comportamiento visible para quien usa el proyecto, comandos o scripts, configuración y variables de entorno, instalación y dependencias, estructura de carpetas, convenciones de código o de trabajo, comandos de build/test/lint y, en el harness, agentes, skills, hooks y comandos.
-- **No lo es:** refactor interno sin efecto visible, cambios solo en pruebas, correcciones que no alteran lo documentado y formato. La etapa lo declara con una línea: "sin cambios de documentación — <motivo>".
+- **No lo es:** refactor interno sin efecto visible, cambios solo en pruebas, correcciones que no alteran lo documentado y formato. El plan lo declara con una línea: "sin cambios de documentación — <motivo>".
 - **`README.md`** (para personas): qué es el proyecto, cómo instalarlo, configurarlo y usarlo, y cómo correr lo básico.
 - **`AGENTS.md`** (para agentes de IA): convenciones, estructura y dónde está cada cosa, comandos de build/test/lint, reglas y restricciones.
 - **`AGENTS.md` es la fuente única para agentes de IA** (estándar abierto que leen Codex, Gemini CLI, Claude y otros). `CLAUDE.md`, `GEMINI.md` y similares solo lo referencian (en `CLAUDE.md`, la línea `@AGENTS.md`) y, como mucho, agregan lo exclusivo de su herramienta. Si el proyecto tiene instrucciones generales en `CLAUDE.md`, se mueven a `AGENTS.md`. No se crea un `CLAUDE.md` o `GEMINI.md` que el proyecto no tenga.
@@ -223,7 +223,7 @@ def update_user(email):
 - **Código generado** (migraciones, clientes generados).
 - **Coincidencias triviales:** una o dos líneas, llamadas o firmas parecidas, sin lógica.
 - **Independencia por diseño:** duplicación entre módulos o servicios que deben mantenerse independientes, justificada en el plan.
-- **Código existente fuera del alcance** de la etapa: se informa como observación `[menor]` (ver "Alcance").
+- **Código existente fuera del alcance** del trabajo: se informa como observación `[menor]` (ver "Alcance").
 
 ---
 

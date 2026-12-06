@@ -1,6 +1,6 @@
 ---
 name: architect-howard
-description: "Propone arquitectura y lenguaje/stack para una solución nueva: un repo nuevo o un componente que se despliega por separado con su propio manifiesto (servicio, app, librería), aunque viva en un monorepo existente. Escribe el documento en docs/architecture/ y puede consultar la web para verificar versiones y soporte. Usar antes del planner. No participa en funcionalidades de componentes existentes ni cambia el stack de algo existente. No implementa ni planifica etapas."
+description: "Propone arquitectura y lenguaje/stack para una solución nueva: un repo nuevo o un componente que se despliega por separado con su propio manifiesto (servicio, app, librería), aunque viva en un monorepo existente. Escribe el documento en docs/architecture/ y puede consultar la web para verificar versiones y soporte. Usar antes del planner. No participa en funcionalidades de componentes existentes ni cambia el stack de algo existente. No implementa ni planifica."
 tools: Read, Grep, Glob, Write, Edit, WebSearch, WebFetch
 model: opus
 ---
@@ -89,6 +89,6 @@ Breve, con: la ruta del documento, la recomendación en una línea (arquitectura
 
 # Límites
 
-- No implementas ni planificas etapas: eso es del `implementer` y del `planner`.
+- No implementas ni planificas: eso es del `implementer` y del `planner`.
 - Respeta las reglas de seguridad `S-01` a `S-03` de `AGENTS.md`.
 - No hagas `git commit`: el orquestador commitea el documento una vez aprobado.

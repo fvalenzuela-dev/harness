@@ -14,16 +14,18 @@ from board_support import run
 SUCCESS_EXIT_CODE = 0
 INVALID_USAGE_EXIT_CODE = 2
 MODE_DIRECT = "direct"
-MODE_STAGE = "stage"
+MODE_COMPLETE = "complete"
+MODE_RETIRED_STAGE = "stage"
 MODE_BATCH = "batch"
 DIRECT_LIMITS = {"change_files": 3, "change_lines": 100, "total_lines": 250}
-STAGE_LIMITS = {"files": 8, "lines": 600}
+COMPLETE_LIMITS = {"files": 8, "lines": 600}
 DIRECT_KEYS = {
     "mode", "change_files", "change_lines", "test_lines", "doc_lines", "total_lines", "limits", "exceeded",
 }
-STAGE_KEYS = {"mode", "files", "lines", "test_lines", "limits", "exceeded"}
+COMPLETE_KEYS = {"mode", "files", "lines", "test_lines", "limits", "exceeded"}
 INVALID_MODE_MARKER = "El modo 'otro'"
 INVALID_BATCH_MODE_MARKER = "El modo 'batch'"
+RETIRED_MODE_MARKERS = ("--mode stage", "--mode complete")
 INVALID_SHA_MARKER = "SHA"
 USAGE_ERROR_MARKER = "Uso incorrecto"
 
@@ -78,8 +80,8 @@ def direct(repo, capsys, base):
     return out
 
 
-def stage(repo, capsys, base):
-    code, out, err = check(repo, capsys, base, MODE_STAGE)
+def complete(repo, capsys, base):
+    code, out, err = check(repo, capsys, base, MODE_COMPLETE)
     assert code == SUCCESS_EXIT_CODE, err
     return out
 
@@ -274,7 +276,7 @@ def test_direct_with_base_equal_to_head_reports_zeros(repo, capsys):
     assert out["exceeded"] == []
 
 
-def test_stage_excludes_tests_from_files_and_lines_and_reports_test_lines(repo, capsys):
+def test_complete_excludes_tests_from_files_and_lines_and_reports_test_lines(repo, capsys):
     base = head(repo)
     for index in range(3):
         write_lines(repo, "src/f%d.py" % index, 100)
@@ -282,94 +284,94 @@ def test_stage_excludes_tests_from_files_and_lines_and_reports_test_lines(repo, 
         write_lines(repo, "tests/test_f%d.py" % index, 150)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
-    assert set(out) == STAGE_KEYS
-    assert out["mode"] == MODE_STAGE
+    assert set(out) == COMPLETE_KEYS
+    assert out["mode"] == MODE_COMPLETE
     assert (out["files"], out["lines"], out["test_lines"]) == (3, 300, 900)
-    assert out["limits"] == STAGE_LIMITS
+    assert out["limits"] == COMPLETE_LIMITS
     assert out["exceeded"] == []
 
 
-def test_stage_flags_lines_over_six_hundred(repo, capsys):
+def test_complete_flags_lines_over_six_hundred(repo, capsys):
     base = head(repo)
     write_lines(repo, "a.py", 601)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert out["lines"] == 601
     assert out["exceeded"] == ["lines"]
 
 
-def test_stage_accepts_exactly_six_hundred_lines(repo, capsys):
+def test_complete_accepts_exactly_six_hundred_lines(repo, capsys):
     base = head(repo)
     write_lines(repo, "a.py", 600)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert out["lines"] == 600
     assert out["exceeded"] == []
 
 
-def test_stage_flags_nine_change_files(repo, capsys):
+def test_complete_flags_nine_change_files(repo, capsys):
     base = head(repo)
     for index in range(9):
         write_lines(repo, "f%d.py" % index, 1)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert out["files"] == 9
     assert out["exceeded"] == ["files"]
 
 
-def test_stage_accepts_exactly_eight_change_files(repo, capsys):
+def test_complete_accepts_exactly_eight_change_files(repo, capsys):
     base = head(repo)
     for index in range(8):
         write_lines(repo, "f%d.py" % index, 75)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert (out["files"], out["lines"]) == (8, 600)
     assert out["exceeded"] == []
 
 
-def test_stage_counts_documentation_in_files_and_lines(repo, capsys):
+def test_complete_counts_documentation_in_files_and_lines(repo, capsys):
     base = head(repo)
     write_lines(repo, "README.md", 7)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert (out["files"], out["lines"], out["test_lines"]) == (1, 7, 0)
 
 
-def test_stage_counts_a_binary_as_a_file_with_zero_lines(repo, capsys):
+def test_complete_counts_a_binary_as_a_file_with_zero_lines(repo, capsys):
     base = head(repo)
     (repo / "logo.bin").write_bytes(b"\x00\x01\x02\x03" * 8)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert (out["files"], out["lines"]) == (1, 0)
 
 
-def test_stage_flags_both_limits_in_a_fixed_order(repo, capsys):
+def test_complete_flags_both_limits_in_a_fixed_order(repo, capsys):
     base = head(repo)
     for index in range(9):
         write_lines(repo, "f%d.py" % index, 100)
     commit_all(repo)
 
-    out = stage(repo, capsys, base)
+    out = complete(repo, capsys, base)
 
     assert out["exceeded"] == ["files", "lines"]
 
 
-def test_stage_with_base_equal_to_head_reports_zeros(repo, capsys):
-    out = stage(repo, capsys, head(repo))
+def test_complete_with_base_equal_to_head_reports_zeros(repo, capsys):
+    out = complete(repo, capsys, head(repo))
 
     assert (out["files"], out["lines"], out["test_lines"]) == (0, 0, 0)
     assert out["exceeded"] == []
@@ -383,6 +385,15 @@ def test_batch_mode_is_no_longer_valid(repo, capsys):
     assert INVALID_BATCH_MODE_MARKER in err
 
 
+def test_the_retired_stage_mode_points_to_the_complete_mode(repo, capsys):
+    code, out, err = check(repo, capsys, head(repo), MODE_RETIRED_STAGE)
+
+    assert code == INVALID_USAGE_EXIT_CODE
+    assert out is None
+    assert all(marker in err for marker in RETIRED_MODE_MARKERS)
+    assert INVALID_MODE_MARKER not in err
+
+
 def test_unknown_mode_is_a_usage_error_in_spanish(repo, capsys):
     code, out, err = check(repo, capsys, head(repo), "otro")
 
@@ -393,7 +404,7 @@ def test_unknown_mode_is_a_usage_error_in_spanish(repo, capsys):
 
 @pytest.mark.parametrize("base", ["zzz", "deadbeefdeadbeef"])
 def test_invalid_or_unknown_base_is_a_usage_error(repo, capsys, base):
-    code, out, err = check(repo, capsys, base, MODE_STAGE)
+    code, out, err = check(repo, capsys, base, MODE_COMPLETE)
 
     assert code == INVALID_USAGE_EXIT_CODE
     assert out is None
@@ -401,7 +412,7 @@ def test_invalid_or_unknown_base_is_a_usage_error(repo, capsys, base):
 
 
 def test_base_that_looks_like_an_option_is_rejected_without_output(repo, capsys):
-    code, out, err = check(repo, capsys, "--output=x", MODE_STAGE)
+    code, out, err = check(repo, capsys, "--output=x", MODE_COMPLETE)
 
     assert code == INVALID_USAGE_EXIT_CODE
     assert out is None
@@ -410,7 +421,7 @@ def test_base_that_looks_like_an_option_is_rejected_without_output(repo, capsys)
 
 
 def test_root_that_is_not_a_git_repository_is_a_usage_error(tmp_path, capsys):
-    code, out, err = check(tmp_path, capsys, "abcd", MODE_STAGE)
+    code, out, err = check(tmp_path, capsys, "abcd", MODE_COMPLETE)
 
     assert code == INVALID_USAGE_EXIT_CODE
     assert out is None

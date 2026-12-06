@@ -27,37 +27,38 @@ def get_job(root):
     return next(job for job in load(root)["jobs"] if job["id"] == JOB_ID)
 
 
-def start_staged_job(root, path="completo"):
+def start_job(root, path="completo"):
     exit_code = run(
         root, "job-start", "--id", JOB_ID, "--title", "Demo", "--path", path,
-        "--branch", "feature/demo", "--stage", "1|First", "--stage", "2|Second",
+        "--branch", "feature/demo",
     )
     assert exit_code == SUCCESS_EXIT_CODE
     return exit_code
 
 
-def start_round(root, iteration=1, reviewers=(REVIEWER, TEST_REVIEWER), stage=1):
+def start_round(root, iteration=1, reviewers=(REVIEWER, TEST_REVIEWER)):
     reviewer_options = [option for name in reviewers for option in ("--reviewer", name)]
-    return run(
+    exit_code = run(
         root, "review-start", "--id", JOB_ID, "--iteration", str(iteration),
-        "--base-sha", BASE_SHA, *reviewer_options, "--stage", str(stage),
+        "--base-sha", BASE_SHA, *reviewer_options,
     )
+    assert exit_code == SUCCESS_EXIT_CODE
+    return exit_code
 
 
-def verdict_file(root, name="e1-i1-reviewer.md"):
+def verdict_file(root, name="completo-i1-reviewer.md"):
     path = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("full reviewer answer", encoding="utf-8")
     return path
 
 
-def record_verdict(root, *extra, reviewer=REVIEWER, result="APROBADA", confidence="0.9", stage="1"):
-    file_path = verdict_file(root, "e1-i1-%s.md" % reviewer)
-    options = ["--stage", stage] if stage is not None else []
+def record_verdict(root, *extra, reviewer=REVIEWER, result="APROBADA", confidence="0.9"):
+    file_path = verdict_file(root, "completo-i1-%s.md" % reviewer)
     return run(
         root, "verdict", "--id", JOB_ID, "--reviewer", reviewer, "--result", result,
         "--confidence", confidence, "--file", str(file_path), "--reviewed-sha", REVIEWED_SHA,
-        *options, *extra,
+        *extra,
     )
 
 
@@ -70,22 +71,21 @@ def assert_rejected(root, capsys, before, fragment, exit_code):
 
 
 def test_review_start_records_round_with_reviewers_and_empty_verdicts(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
 
     exit_code = start_round(tmp_path)
 
     job = get_job(tmp_path)
     assert exit_code == SUCCESS_EXIT_CODE
     assert job["review"] == {
-        "stage": 1, "iteration": 1,
-        "expected_reviewers": [REVIEWER, TEST_REVIEWER], "verdicts": [],
+        "iteration": 1, "expected_reviewers": [REVIEWER, TEST_REVIEWER], "verdicts": [],
     }
     assert job["base_sha"] == BASE_SHA
     assert "current_batch" not in job
 
 
 def test_review_start_replaces_previous_round(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     record_verdict(tmp_path)
 
@@ -97,39 +97,46 @@ def test_review_start_replaces_previous_round(tmp_path):
     assert review["verdicts"] == []
 
 
-def test_review_start_for_direct_job_leaves_stage_null(tmp_path):
-    start_staged_job(tmp_path, path="directo")
+def test_review_start_for_direct_job_records_a_round_without_stage(tmp_path):
+    start_job(tmp_path, path="directo")
 
-    exit_code = run(
-        tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
-        "--reviewer", REVIEWER,
-    )
+    exit_code = start_round(tmp_path, reviewers=(REVIEWER,))
 
     review = get_job(tmp_path)["review"]
     assert exit_code == SUCCESS_EXIT_CODE
-    assert review["stage"] is None
-    assert set(review) == {"stage", "iteration", "expected_reviewers", "verdicts"}
-    assert "current_batch" not in get_job(tmp_path)
+    assert set(review) == {"iteration", "expected_reviewers", "verdicts"}
 
 
-def test_verdict_path_prints_stage_file_and_creates_folder(tmp_path, capsys):
-    start_staged_job(tmp_path)
+@pytest.mark.parametrize("path", ["completo", "directo"])
+def test_review_start_rejects_the_retired_stage_option(tmp_path, capsys, path):
+    start_job(tmp_path, path=path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = run(
+        tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
+        "--reviewer", REVIEWER, "--stage", "1",
+    )
+
+    assert_rejected(tmp_path, capsys, before, "una sola vez", exit_code)
+
+
+def test_verdict_path_prints_the_complete_file_and_creates_folder(tmp_path, capsys):
+    start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
     exit_code = run(
         tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER,
-        "--stage", "2",
     )
 
     folder = tmp_path / ".harness" / "trabajos" / JOB_ID / "veredictos"
     assert exit_code == SUCCESS_EXIT_CODE
-    assert capsys.readouterr().out.strip() == str(folder / "e2-i1-reviewer.md")
+    assert capsys.readouterr().out.strip() == str(folder / "completo-i1-reviewer.md")
     assert folder.is_dir()
     assert board_path(tmp_path).read_bytes() == before
 
 
-def test_verdict_path_without_stage_uses_direct_name(tmp_path, capsys):
-    start_staged_job(tmp_path, path="directo")
+def test_verdict_path_of_a_direct_job_uses_the_direct_name(tmp_path, capsys):
+    start_job(tmp_path, path="directo")
 
     run(tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "3", "--reviewer", TEST_REVIEWER)
 
@@ -137,8 +144,21 @@ def test_verdict_path_without_stage_uses_direct_name(tmp_path, capsys):
     assert printed.endswith("veredictos/directo-i3-test-reviewer.md")
 
 
+@pytest.mark.parametrize("path", ["completo", "directo"])
+def test_verdict_path_rejects_the_retired_stage_option_and_creates_nothing(tmp_path, capsys, path):
+    start_job(tmp_path, path=path)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = run(
+        tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER, "--stage", "2"
+    )
+
+    assert_rejected(tmp_path, capsys, before, "una sola vez", exit_code)
+    assert not (tmp_path / ".harness" / "trabajos" / JOB_ID / "veredictos").exists()
+
+
 def test_verdict_path_with_unknown_job_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
     exit_code = run(tmp_path, "verdict-path", "--id", "other", "--iteration", "1", "--reviewer", REVIEWER)
@@ -147,7 +167,7 @@ def test_verdict_path_with_unknown_job_fails(tmp_path, capsys):
 
 
 def test_verdict_path_with_reviewer_name_that_escapes_the_folder_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
     exit_code = run(tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", "../evil")
@@ -156,20 +176,20 @@ def test_verdict_path_with_reviewer_name_that_escapes_the_folder_fails(tmp_path,
 
 
 def test_verdict_records_entry_with_relative_file_and_reviewed_sha(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
 
     exit_code = record_verdict(tmp_path)
 
     assert exit_code == SUCCESS_EXIT_CODE
     assert get_job(tmp_path)["review"]["verdicts"] == [
-        {"reviewer": REVIEWER, "stage": 1, "result": "APROBADA", "confidence": 0.9,
-         "file": "trabajos/demo/veredictos/e1-i1-reviewer.md", "reviewed_sha": REVIEWED_SHA},
+        {"reviewer": REVIEWER, "result": "APROBADA", "confidence": 0.9,
+         "file": "trabajos/demo/veredictos/completo-i1-reviewer.md", "reviewed_sha": REVIEWED_SHA},
     ]
 
 
 def test_verdict_accepts_manual_review_result_as_is(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
 
     exit_code = record_verdict(tmp_path, result="REVISIÓN MANUAL")
@@ -178,17 +198,14 @@ def test_verdict_accepts_manual_review_result_as_is(tmp_path):
     assert get_job(tmp_path)["review"]["verdicts"][0]["result"] == "REVISIÓN MANUAL"
 
 
-def test_verdict_for_direct_job_stores_null_stage(tmp_path):
-    start_staged_job(tmp_path, path="directo")
-    run(
-        tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
-        "--reviewer", REVIEWER,
-    )
+def test_verdict_rejects_the_retired_stage_option(tmp_path, capsys):
+    start_job(tmp_path)
+    start_round(tmp_path)
+    before = board_path(tmp_path).read_bytes()
 
-    exit_code = record_verdict(tmp_path, stage=None)
+    exit_code = record_verdict(tmp_path, "--stage", "1")
 
-    assert exit_code == SUCCESS_EXIT_CODE
-    assert get_job(tmp_path)["review"]["verdicts"][0]["stage"] is None
+    assert_rejected(tmp_path, capsys, before, "una sola vez", exit_code)
 
 
 @pytest.mark.parametrize(
@@ -205,7 +222,7 @@ def test_verdict_for_direct_job_stores_null_stage(tmp_path):
 def test_verdict_with_invalid_result_or_confidence_fails_and_keeps_board(
     tmp_path, capsys, result, confidence, fragment
 ):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
@@ -215,17 +232,17 @@ def test_verdict_with_invalid_result_or_confidence_fails_and_keeps_board(
 
 
 def test_verdict_accepts_confidence_limits(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
 
-    low = record_verdict(tmp_path, confidence="0", stage="1")
-    high = record_verdict(tmp_path, confidence="1", stage="1")
+    low = record_verdict(tmp_path, confidence="0")
+    high = record_verdict(tmp_path, confidence="1")
 
     assert (low, high) == (SUCCESS_EXIT_CODE, SUCCESS_EXIT_CODE)
 
 
 def test_verdict_from_reviewer_not_expected_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path, reviewers=(REVIEWER,))
     before = board_path(tmp_path).read_bytes()
 
@@ -235,7 +252,7 @@ def test_verdict_from_reviewer_not_expected_fails(tmp_path, capsys):
 
 
 def test_verdict_without_review_start_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
     exit_code = record_verdict(tmp_path)
@@ -243,18 +260,8 @@ def test_verdict_without_review_start_fails(tmp_path, capsys):
     assert_rejected(tmp_path, capsys, before, "ronda de revisión", exit_code)
 
 
-def test_verdict_for_stage_outside_the_round_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    start_round(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = record_verdict(tmp_path, stage="9")
-
-    assert_rejected(tmp_path, capsys, before, "no forma parte de la ronda", exit_code)
-
-
-def test_repeated_verdict_for_same_reviewer_and_stage_replaces_previous(tmp_path):
-    start_staged_job(tmp_path)
+def test_repeated_verdict_for_same_reviewer_replaces_previous(tmp_path):
+    start_job(tmp_path)
     start_round(tmp_path)
     record_verdict(tmp_path, result="RECHAZADA", confidence="0.8")
 
@@ -266,31 +273,31 @@ def test_repeated_verdict_for_same_reviewer_and_stage_replaces_previous(tmp_path
 
 
 def test_verdicts_for_other_reviewer_are_kept(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
 
-    record_verdict(tmp_path, stage="1")
-    record_verdict(tmp_path, reviewer=TEST_REVIEWER, stage="1")
+    record_verdict(tmp_path)
+    record_verdict(tmp_path, reviewer=TEST_REVIEWER)
 
     assert len(get_job(tmp_path)["review"]["verdicts"]) == 2
 
 
 def test_verdict_with_missing_file_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
     exit_code = run(
         tmp_path, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER, "--result", "APROBADA",
         "--confidence", "0.9", "--file", "trabajos/demo/veredictos/missing.md",
-        "--reviewed-sha", REVIEWED_SHA, "--stage", "1",
+        "--reviewed-sha", REVIEWED_SHA,
     )
 
     assert_rejected(tmp_path, capsys, before, "No existe el archivo de veredicto", exit_code)
 
 
 def test_verdict_with_file_outside_harness_folder_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     outside = tmp_path / "outside.md"
     outside.write_text("x", encoding="utf-8")
@@ -298,7 +305,7 @@ def test_verdict_with_file_outside_harness_folder_fails(tmp_path, capsys):
 
     exit_code = run(
         tmp_path, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER, "--result", "APROBADA",
-        "--confidence", "0.9", "--file", str(outside), "--reviewed-sha", REVIEWED_SHA, "--stage", "1",
+        "--confidence", "0.9", "--file", str(outside), "--reviewed-sha", REVIEWED_SHA,
     )
 
     assert_rejected(tmp_path, capsys, before, "No existe el archivo de veredicto", exit_code)
@@ -306,7 +313,7 @@ def test_verdict_with_file_outside_harness_folder_fails(tmp_path, capsys):
 
 def test_verdict_with_a_symlink_to_a_file_outside_the_verdicts_folder_fails(tmp_path, capsys):
     root = tmp_path.resolve()
-    start_staged_job(root)
+    start_job(root)
     start_round(root)
     outside = root / "outside.md"
     outside.write_text("x", encoding="utf-8")
@@ -317,7 +324,7 @@ def test_verdict_with_a_symlink_to_a_file_outside_the_verdicts_folder_fails(tmp_
 
     exit_code = run(
         root, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER, "--result", "APROBADA",
-        "--confidence", "0.9", "--file", str(link), "--reviewed-sha", REVIEWED_SHA, "--stage", "1",
+        "--confidence", "0.9", "--file", str(link), "--reviewed-sha", REVIEWED_SHA,
     )
 
     assert_rejected(root, capsys, before, "No existe el archivo de veredicto", exit_code)
@@ -329,7 +336,7 @@ OTHER_JOB_ID = "other"
 def verdict_with_file(root, file_option):
     return run(
         root, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER, "--result", "APROBADA",
-        "--confidence", "0.9", "--file", file_option, "--reviewed-sha", REVIEWED_SHA, "--stage", "1",
+        "--confidence", "0.9", "--file", file_option, "--reviewed-sha", REVIEWED_SHA,
     )
 
 
@@ -343,12 +350,12 @@ def harness_file(root, relative):
 
 @pytest.mark.parametrize(
     "relative",
-    ["board.json", "trabajos/demo/notas/nota.md", "trabajos/other/veredictos/e1-i1-reviewer.md", "index.html"],
+    ["board.json", "trabajos/demo/notas/nota.md", "trabajos/other/veredictos/completo-i1-reviewer.md", "index.html"],
 )
 def test_verdict_rejects_a_file_inside_harness_but_outside_the_verdicts_folder_of_the_job(
     tmp_path, capsys, relative
 ):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     harness_file(tmp_path, relative)
     before = board_path(tmp_path).read_bytes()
@@ -359,7 +366,7 @@ def test_verdict_rejects_a_file_inside_harness_but_outside_the_verdicts_folder_o
 
 
 def test_verdict_rejects_an_absolute_path_to_the_board_file(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
@@ -372,7 +379,7 @@ def test_verdict_rejects_a_link_in_the_verdicts_folder_that_points_inside_harnes
     tmp_path, capsys
 ):
     root = tmp_path.resolve()
-    start_staged_job(root)
+    start_job(root)
     start_round(root)
     link = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "link.md"
     link.parent.mkdir(parents=True)
@@ -385,7 +392,7 @@ def test_verdict_rejects_a_link_in_the_verdicts_folder_that_points_inside_harnes
 
 
 def test_verdict_names_the_verdicts_folder_of_the_job_in_the_error(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
 
     verdict_with_file(tmp_path, "board.json")
@@ -395,7 +402,7 @@ def test_verdict_names_the_verdicts_folder_of_the_job_in_the_error(tmp_path, cap
 
 
 def test_verdict_stores_the_path_relative_to_harness_for_a_file_in_a_subfolder_of_the_verdicts_folder(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     nested = harness_file(tmp_path, "trabajos/demo/veredictos/round1/answer.md")
 
@@ -407,7 +414,7 @@ def test_verdict_stores_the_path_relative_to_harness_for_a_file_in_a_subfolder_o
 
 
 def test_verdict_accepts_a_path_relative_to_the_harness_folder_and_stores_it_unchanged(tmp_path):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     start_round(tmp_path)
     harness_file(tmp_path, "trabajos/demo/veredictos/answer.md")
 
@@ -417,53 +424,41 @@ def test_verdict_accepts_a_path_relative_to_the_harness_folder_and_stores_it_unc
     assert get_job(tmp_path)["review"]["verdicts"][0]["file"] == "trabajos/demo/veredictos/answer.md"
 
 
-def test_pause_records_reason_stages_and_waiting_human_phase(tmp_path):
-    start_staged_job(tmp_path)
+def test_pause_records_reason_and_waiting_human_status_and_phase(tmp_path):
+    start_job(tmp_path)
 
     exit_code = run(
         tmp_path, "pause", "--id", JOB_ID, "--reason", "low_confidence", "--detail", "Confianza baja",
-        "--stage", "2",
     )
 
     job = get_job(tmp_path)
     assert exit_code == SUCCESS_EXIT_CODE
+    assert set(job["pause"]) == {"reason", "since", "detail"}
     assert job["pause"]["reason"] == "low_confidence"
-    assert job["pause"]["stages"] == [2]
     assert job["pause"]["detail"] == "Confianza baja"
     assert ISO_UTC_PATTERN.match(job["pause"]["since"])
-    assert [stage["status"] for stage in job["stages"]] == ["pending", "waiting_human"]
-    assert job["phase"] == "waiting_human"
-
-
-def test_pause_without_stages_still_sets_waiting_human_phase(tmp_path):
-    start_staged_job(tmp_path)
-
-    run(tmp_path, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Elegir diseño")
-
-    job = get_job(tmp_path)
-    assert job["pause"]["stages"] == []
+    assert job["status"] == "waiting_human"
     assert job["phase"] == "waiting_human"
 
 
 def test_pause_with_invalid_reason_fails_and_keeps_board(tmp_path, capsys):
-    start_staged_job(tmp_path)
+    start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
-    exit_code = run(tmp_path, "pause", "--id", JOB_ID, "--reason", "boredom", "--detail", "x", "--stage", "1")
+    exit_code = run(tmp_path, "pause", "--id", JOB_ID, "--reason", "boredom", "--detail", "x")
 
     assert_rejected(tmp_path, capsys, before, "motivo", exit_code)
 
 
-def test_pause_with_unknown_stage_fails_and_keeps_board(tmp_path, capsys):
-    start_staged_job(tmp_path)
+def test_pause_rejects_the_retired_stage_option_and_keeps_board(tmp_path, capsys):
+    start_job(tmp_path)
     before = board_path(tmp_path).read_bytes()
 
     exit_code = run(
-        tmp_path, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "x",
-        "--stage", "9",
+        tmp_path, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "x", "--stage", "1",
     )
 
-    assert_rejected(tmp_path, capsys, before, "no tiene la etapa 9", exit_code)
+    assert_rejected(tmp_path, capsys, before, "una sola vez", exit_code)
 
 
 def start_direct_job(root):
@@ -498,7 +493,7 @@ def test_direct_job_stays_reviewing_while_an_expected_reviewer_has_no_verdict(tm
     start_direct_job(tmp_path)
     start_direct_round(tmp_path, reviewers=(REVIEWER, TEST_REVIEWER))
 
-    record_verdict(tmp_path, stage=None)
+    record_verdict(tmp_path)
 
     job = get_job(tmp_path)
     assert len(job["review"]["verdicts"]) == 1
@@ -509,8 +504,8 @@ def test_direct_job_leaves_reviewing_when_every_expected_reviewer_has_a_verdict(
     start_direct_job(tmp_path)
     start_direct_round(tmp_path, reviewers=(REVIEWER, TEST_REVIEWER))
 
-    record_verdict(tmp_path, stage=None)
-    record_verdict(tmp_path, reviewer=TEST_REVIEWER, stage=None)
+    record_verdict(tmp_path)
+    record_verdict(tmp_path, reviewer=TEST_REVIEWER)
 
     assert get_job(tmp_path)["phase"] == "implementing"
 
@@ -518,7 +513,7 @@ def test_direct_job_leaves_reviewing_when_every_expected_reviewer_has_a_verdict(
 def test_direct_job_is_reviewing_again_when_a_new_round_starts(tmp_path):
     start_direct_job(tmp_path)
     start_direct_round(tmp_path)
-    record_verdict(tmp_path, stage=None, result="RECHAZADA")
+    record_verdict(tmp_path, result="RECHAZADA")
 
     start_direct_round(tmp_path)
 
@@ -546,88 +541,12 @@ def test_direct_job_with_an_open_round_and_a_close_result_takes_the_closed_phase
     assert get_job(tmp_path)["phase"] == expected_phase
 
 
-def test_staged_job_phase_does_not_depend_on_the_open_round(tmp_path):
-    start_staged_job(tmp_path)
+def test_complete_job_with_a_round_but_no_status_change_is_reviewing_like_a_direct_one(tmp_path):
+    start_job(tmp_path)
 
     start_round(tmp_path)
 
-    assert get_job(tmp_path)["phase"] == "implementing"
-
-
-def test_review_start_without_stage_fails_on_a_complete_job(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = run(
-        tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
-        "--reviewer", REVIEWER,
-    )
-
-    assert_rejected(tmp_path, capsys, before, "requiere --stage", exit_code)
-
-
-def test_review_start_with_stage_fails_on_a_direct_job(tmp_path, capsys):
-    start_staged_job(tmp_path, path="directo")
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = start_round(tmp_path)
-
-    assert_rejected(tmp_path, capsys, before, "no usa --stage", exit_code)
-
-
-def test_review_start_with_two_stages_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = run(
-        tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
-        "--reviewer", REVIEWER, "--stage", "1", "--stage", "2",
-    )
-
-    assert_rejected(tmp_path, capsys, before, "una sola etapa", exit_code)
-
-
-@pytest.mark.parametrize("old_option", [("--batch", "1"), ("--scope", "reviewer=1")])
-def test_review_start_rejects_the_removed_options(tmp_path, capsys, old_option):
-    start_staged_job(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = run(
-        tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
-        "--reviewer", REVIEWER, "--stage", "1", *old_option,
-    )
-
-    assert exit_code == INVALID_USAGE_EXIT_CODE
-    assert board_path(tmp_path).read_bytes() == before
-
-
-def test_review_start_with_unknown_stage_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = start_round(tmp_path, stage=9)
-
-    assert_rejected(tmp_path, capsys, before, "no tiene la etapa 9", exit_code)
-
-
-def test_verdict_for_a_stage_other_than_the_round_stage_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    start_round(tmp_path, stage=2)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = record_verdict(tmp_path, stage="1")
-
-    assert_rejected(tmp_path, capsys, before, "no forma parte de la ronda", exit_code)
-
-
-def test_verdict_for_the_round_stage_is_recorded(tmp_path):
-    start_staged_job(tmp_path)
-    start_round(tmp_path, stage=2)
-
-    exit_code = record_verdict(tmp_path, stage="2")
-
-    assert exit_code == SUCCESS_EXIT_CODE
-    assert get_job(tmp_path)["review"]["verdicts"][0]["stage"] == 2
+    assert get_job(tmp_path)["phase"] == "reviewing"
 
 
 LEGACY_STAGES = [
@@ -654,10 +573,10 @@ def write_legacy_board(root, review, pause=None):
 
 def touch_board(root):
     """Run a subcommand that writes ``board.json`` without changing the round."""
-    return run(root, "stage-set", "--id", JOB_ID, "--stage", "1", "--status", "approved")
+    return run(root, "status-set", "--id", JOB_ID, "--status", "implementing")
 
 
-def test_version_one_round_of_one_stage_is_normalized_on_write(tmp_path):
+def test_version_one_round_of_one_stage_is_normalized_to_version_three_on_write(tmp_path):
     review = {"batch": 1, "iteration": 2, "stages": [2], "scopes": {REVIEWER: [2]},
               "expected_reviewers": [REVIEWER], "verdicts": []}
     write_legacy_board(tmp_path, review)
@@ -667,12 +586,21 @@ def test_version_one_round_of_one_stage_is_normalized_on_write(tmp_path):
     board = load(tmp_path)
     job = get_job(tmp_path)
     assert exit_code == SUCCESS_EXIT_CODE
-    assert board["schema_version"] == 2
-    assert job["review"] == {"stage": 2, "iteration": 2, "expected_reviewers": [REVIEWER], "verdicts": []}
+    assert board["schema_version"] == 3
+    assert job["review"] == {"iteration": 2, "expected_reviewers": [REVIEWER], "verdicts": []}
     assert "current_batch" not in job
-    assert all("batch" not in stage for stage in job["stages"])
+    assert "stages" not in job
     assert (job["id"], job["base_sha"], job["branch"], job["created_at"]) == (
         JOB_ID, BASE_SHA, "feature/demo", "2026-01-01T00:00:00Z")
+
+
+def test_version_one_job_takes_the_state_of_its_first_unapproved_stage(tmp_path):
+    write_legacy_board(tmp_path, None)
+
+    run(tmp_path, "close", "--id", JOB_ID, "--result", "stopped")
+
+    job = get_job(tmp_path)
+    assert (job["status"], job["rejections"], job["rejection_base"]) == ("reviewing", 1, 0)
 
 
 def test_version_one_round_of_several_stages_is_discarded(tmp_path, capsys):
@@ -681,14 +609,14 @@ def test_version_one_round_of_several_stages_is_discarded(tmp_path, capsys):
     write_legacy_board(tmp_path, review)
 
     touch_board(tmp_path)
-    exit_code = record_verdict(tmp_path, stage="1")
+    exit_code = record_verdict(tmp_path)
 
     assert get_job(tmp_path)["review"] is None
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert "ronda de revisión" in capsys.readouterr().err
 
 
-def test_version_one_direct_round_keeps_a_null_stage(tmp_path):
+def test_version_one_direct_round_is_normalized_without_stage(tmp_path):
     review = {"batch": None, "iteration": 1, "stages": None,
               "expected_reviewers": [REVIEWER], "verdicts": []}
     write_legacy_board(tmp_path, review)
@@ -696,65 +624,32 @@ def test_version_one_direct_round_keeps_a_null_stage(tmp_path):
     touch_board(tmp_path)
 
     review = get_job(tmp_path)["review"]
-    assert review["stage"] is None
-    assert set(review) == {"stage", "iteration", "expected_reviewers", "verdicts"}
+    assert set(review) == {"iteration", "expected_reviewers", "verdicts"}
 
 
-def test_version_one_pause_keeps_its_stage_list(tmp_path):
+def test_version_one_pause_loses_its_stage_list(tmp_path):
     pause = {"reason": "low_confidence", "stages": [2], "since": "2026-01-01T00:00:00Z", "detail": "x"}
     write_legacy_board(tmp_path, None, pause=pause)
 
     touch_board(tmp_path)
 
-    assert get_job(tmp_path)["pause"] == pause
+    assert get_job(tmp_path)["pause"] == {
+        "reason": "low_confidence", "since": "2026-01-01T00:00:00Z", "detail": "x"}
 
 
-def test_version_two_board_is_written_with_schema_version_two(tmp_path):
-    start_staged_job(tmp_path)
+def test_version_three_board_is_written_with_schema_version_three(tmp_path):
+    start_job(tmp_path)
 
-    assert load(tmp_path)["schema_version"] == 2
-
-
-def test_verdict_path_without_stage_fails_on_a_complete_job(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = run(tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER)
-
-    assert_rejected(tmp_path, capsys, before, "requiere --stage", exit_code)
-    assert not (tmp_path / ".harness" / "trabajos" / JOB_ID / "veredictos").exists()
+    assert load(tmp_path)["schema_version"] == 3
 
 
-def test_verdict_path_with_stage_fails_on_a_direct_job(tmp_path, capsys):
-    start_staged_job(tmp_path, path="directo")
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = run(
-        tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER, "--stage", "2"
-    )
-
-    assert_rejected(tmp_path, capsys, before, "no usa --stage", exit_code)
-
-
-def test_verdict_path_with_unknown_stage_fails(tmp_path, capsys):
-    start_staged_job(tmp_path)
-    before = board_path(tmp_path).read_bytes()
-
-    exit_code = run(
-        tmp_path, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER, "--stage", "9"
-    )
-
-    assert_rejected(tmp_path, capsys, before, "no tiene la etapa 9", exit_code)
-
-
-def test_verdict_without_stage_on_a_complete_round_asks_for_the_stage(tmp_path, capsys):
-    start_staged_job(tmp_path)
+def test_verdict_on_a_complete_round_needs_no_stage(tmp_path):
+    start_job(tmp_path)
     start_round(tmp_path)
-    before = board_path(tmp_path).read_bytes()
 
-    exit_code = record_verdict(tmp_path, stage=None)
+    exit_code = record_verdict(tmp_path)
 
-    assert_rejected(tmp_path, capsys, before, "requiere --stage", exit_code)
+    assert exit_code == SUCCESS_EXIT_CODE
 
 
 def test_version_one_round_with_an_invalid_stage_list_is_an_unreadable_board(tmp_path, capsys):
@@ -768,7 +663,7 @@ def test_version_one_round_with_an_invalid_stage_list_is_an_unreadable_board(tmp
     assert_rejected(tmp_path, capsys, before, "No se pudo leer", exit_code)
 
 
-def test_version_one_round_of_one_stage_keeps_its_verdicts(tmp_path):
+def test_version_one_round_of_one_stage_keeps_its_verdicts_without_the_stage(tmp_path):
     answer = {"reviewer": REVIEWER, "stage": 2, "result": "APROBADA", "confidence": 0.9,
               "file": "trabajos/demo/veredictos/t1-i1-reviewer.md", "reviewed_sha": REVIEWED_SHA}
     review = {"batch": 1, "iteration": 1, "stages": [2],
@@ -777,4 +672,5 @@ def test_version_one_round_of_one_stage_keeps_its_verdicts(tmp_path):
 
     touch_board(tmp_path)
 
-    assert get_job(tmp_path)["review"]["verdicts"] == [answer]
+    assert get_job(tmp_path)["review"]["verdicts"] == [
+        {key: value for key, value in answer.items() if key != "stage"}]

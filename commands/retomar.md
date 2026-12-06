@@ -1,5 +1,5 @@
 ---
-description: Retoma un trabajo pausado con la decisión de una persona (aprobar las etapas en pausa o devolverlas con una nota)
+description: Retoma un trabajo pausado con la decisión de una persona (aprobarlo o devolverlo con una nota)
 argument-hint: <id> aprobar | <id> devolver <nota>
 disable-model-invocation: true
 allowed-tools: Bash(python3:*), Write(.harness/trabajos/*/notas/**)
@@ -26,6 +26,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/board/board.py" resume --id "<id>" --decision app
 Según el código de salida de `resume`:
 
 - **2:** no se retomó nada (el trabajo no existe o no está pausado, falta la nota, etc.). Muestra el mensaje del script y no edites `board.json` por tu cuenta.
-- **0:** la pausa quedó quitada y `resume` imprimió en `stdout` una línea JSON con ella (`since`, `reason`, `detail`, `stages`, `decision`): de ahí salen la espera de usuario y las etapas retomadas, porque el tablero ya no las tiene. Para retomar, carga `harness:paused-job` (el procedimiento completo): reconstruye el contexto y continúa según la decisión. Este comando no implementa ni revisa nada por sí mismo.
+- **0:** la pausa quedó quitada y `resume` imprimió en `stdout` una línea JSON con ella (`since`, `reason`, `detail`, `decision`): de ahí salen la espera de usuario y el motivo de la pausa, porque el tablero ya no las tiene. Para retomar, carga `harness:paused-job` (el procedimiento completo): reconstruye el contexto y continúa según la decisión. Este comando no implementa ni revisa nada por sí mismo.
 
 `retomar` no se programa en un bucle (`/loop`) ni en tareas automáticas: cada uso responde a una pausa concreta que la persona vio.

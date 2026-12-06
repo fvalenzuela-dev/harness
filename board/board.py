@@ -29,7 +29,7 @@ from typing import Any, Dict, List, NoReturn, Optional, Tuple
 
 import traces_store
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 HARNESS_DIR_NAME = ".harness"
 BOARD_FILE_NAME = "board.json"
 BOARD_TEMP_PREFIX = "board-"
@@ -40,10 +40,6 @@ GIT_EXCLUDE_FILE_NAME = "exclude"
 GIT_EXCLUDE_GIT_PATH = GIT_INFO_DIR_NAME + "/" + GIT_EXCLUDE_FILE_NAME
 EXCLUDE_ENTRY = HARNESS_DIR_NAME + "/"
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-STAGE_SEPARATOR = "|"
-STAGE_FIELD_COUNT = 2
-FIRST_STAGE_FIELD = 0
-SECOND_STAGE_FIELD = 1
 SINGLE_STAGE_COUNT = 1
 FIRST_STAGE_INDEX = 0
 JOBS_DIR_NAME = "trabajos"
@@ -61,17 +57,17 @@ PLAN_DATE_PATTERN = re.compile(r"[0-9]{8}")
 PLAN_DATE_FORMAT = "%Y%m%d"
 BRANCH_PREFIXES = ("feature/", "fix/")
 PROTECTED_BRANCHES = ("main", "master", "develop", "qa")
-STAGE_VERDICT_NAME = "e{stage}-i{iteration}-{reviewer}.md"
+COMPLETE_VERDICT_NAME = "completo-i{iteration}-{reviewer}.md"
 DIRECT_VERDICT_NAME = "directo-i{iteration}-{reviewer}.md"
 REVIEWER_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 JOB_ID_PATTERN = re.compile(r"[^\s\x00-\x1f\x7f/\\]+")
 RESERVED_JOB_IDS = (".", "..")
 MIN_CONFIDENCE = 0.0
 MAX_CONFIDENCE = 1.0
-REQUIRED_JOB_KEYS = ("id", "stages", "result", "pause")
+REQUIRED_JOB_KEYS = ("id", "result", "pause")
+REQUIRED_STATE_KEYS = ("status", "rejections", "rejection_base")
 REQUIRED_STAGE_KEYS = ("number", "status", "rejections")
 LEGACY_JOB_KEYS = ("current_batch",)
-LEGACY_STAGE_KEYS = ("batch",)
 LEGACY_REVIEW_KEYS = ("batch", "stages", "scopes")
 
 TRACE_SERVER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_server.py")
@@ -95,7 +91,7 @@ STATUS_REVIEWING = "reviewing"
 STATUS_RETURNED = "returned"
 STATUS_WAITING_HUMAN = "waiting_human"
 STATUS_APPROVED = "approved"
-STAGE_STATUSES = (
+JOB_STATUSES = (
     STATUS_PENDING,
     STATUS_IMPLEMENTING,
     STATUS_REVIEWING,
@@ -118,6 +114,7 @@ CLOSE_RESULTS = (RESULT_APPROVED, RESULT_STOPPED, RESULT_ESCALATED)
 
 COMMAND_JOB_START = "job-start"
 COMMAND_STAGE_SET = "stage-set"
+COMMAND_STATUS_SET = "status-set"
 COMMAND_CLOSE = "close"
 COMMAND_REVIEW_START = "review-start"
 COMMAND_VERDICT_PATH = "verdict-path"
@@ -143,6 +140,7 @@ TRACE_ACTOR_HUMAN = "human"
 TRACE_ACTOR_REVIEWER_PREFIX = "reviewer:"
 TRACE_KIND_JOB_START = "job_start"
 TRACE_KIND_STAGE_SET = "stage_set"
+TRACE_KIND_STATUS_SET = "status_set"
 TRACE_KIND_REVIEW_START = "review_start"
 TRACE_KIND_VERDICT = "verdict"
 TRACE_KIND_PAUSE = "pause"
@@ -158,12 +156,7 @@ PAUSE_REASONS = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIO
 INVALID_PATH_MESSAGE = "El camino '{value}' no es válido; use uno de: {allowed}."
 INVALID_STATUS_MESSAGE = "El estado '{value}' no es válido; use uno de: {allowed}."
 INVALID_RESULT_MESSAGE = "El resultado '{value}' no es válido; use uno de: {allowed}."
-INVALID_STAGE_MESSAGE = (
-    "La etapa '{value}' no es válida; use el formato \"número|nombre\" con un número entero."
-)
-DUPLICATE_STAGE_MESSAGE = "Hay números de etapa repetidos en --stage; cada etapa debe tener un número distinto."
 UNKNOWN_JOB_MESSAGE = "No existe el trabajo '{job_id}' en {path}."
-UNKNOWN_STAGE_MESSAGE = "El trabajo '{job_id}' no tiene la etapa {number}."
 INVALID_REASON_MESSAGE = "El motivo '{value}' no es válido; use uno de: {allowed}."
 INVALID_REVIEWER_NAME_MESSAGE = (
     "El revisor '{value}' no es válido; use solo letras, números, guiones y guion bajo."
@@ -190,12 +183,16 @@ NO_REVIEW_MESSAGE = "El trabajo '{job_id}' no tiene una ronda de revisión; use 
 UNEXPECTED_REVIEWER_MESSAGE = (
     "El revisor '{reviewer}' no está entre los revisores esperados de la ronda: {allowed}."
 )
-STAGE_NOT_IN_REVIEW_MESSAGE = "La etapa {stage} no forma parte de la ronda de revisión."
-REVIEW_STAGE_REQUIRED_MESSAGE = "La ronda de un trabajo completo requiere --stage con el número de la etapa."
-REVIEW_STAGE_DIRECT_MESSAGE = "El camino directo no usa --stage: no tiene etapas."
 INVALID_LEGACY_STAGES_MESSAGE = "review.stages of a version 1 board must be null or a list."
-REVIEW_ONE_STAGE_MESSAGE = "Una ronda revisa una sola etapa; use --stage una vez."
-PAUSE_ONE_STAGE_MESSAGE = "Una pausa afecta a una sola etapa como máximo; use --stage una vez."
+RETIRED_STAGE_OPTION = "--stage"
+RETIRED_STAGE_OPTION_MESSAGE = (
+    "La opción --stage ya no se usa en {command}: el trabajo se revisa de una sola vez, sin etapas. "
+    "Quite --stage y vuelva a ejecutar el comando."
+)
+RETIRED_STAGE_SET_MESSAGE = (
+    "El subcomando stage-set ya no existe: el estado es del trabajo, no de una etapa. "
+    "Use status-set --id ID --status ESTADO."
+)
 MISSING_VERDICT_FILE_MESSAGE = (
     "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
 )
@@ -213,6 +210,9 @@ UNKNOWN_SHA_MESSAGE = "El SHA '{value}' no corresponde a ningún commit del repo
 GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
 
 COMMAND_NEXT_K = "next-k"
+RETIRED_STAGE_COMMANDS = (
+    COMMAND_JOB_START, COMMAND_REVIEW_START, COMMAND_VERDICT_PATH, COMMAND_VERDICT, COMMAND_PAUSE, COMMAND_NEXT_K,
+)
 COMMAND_DIFF_CHECK = "diff-check"
 COMMAND_COMBINE = "combine"
 MIN_APPROVAL_CONFIDENCE = 0.7
@@ -223,25 +223,27 @@ ACTION_APPROVE = "approve"
 PAUSE_PRECEDENCE = (PAUSE_MANUAL_REVIEW, PAUSE_LOW_CONFIDENCE, PAUSE_THREE_REJECTIONS)
 REASON_MANUAL_MESSAGE = "{reviewer} pidió revisión manual."
 REASON_LOW_CONFIDENCE_MESSAGE = "{reviewer} dio confianza {confidence}, menor que {minimum}."
-REASON_OMITTED_MESSAGE = "{reviewer} omitió la etapa."
-REASON_NO_REVIEWERS_MESSAGE = "Ningún revisor debía opinar sobre la etapa."
-REASON_REJECTED_MESSAGE = "{reviewer} rechazó la etapa."
+REASON_OMITTED_MESSAGE = "{reviewer} omitió la revisión."
+REASON_NO_REVIEWERS_MESSAGE = "Ningún revisor debía opinar sobre el trabajo."
+REASON_REJECTED_MESSAGE = "{reviewer} rechazó el trabajo."
 REASON_THIRD_REJECTION_MESSAGE = "Sería el rechazo número {count} desde la última decisión de una persona."
-PAUSE_DETAIL_STAGE_TEMPLATE = "etapa {stage}: {reason}"
-PAUSE_DETAIL_DIRECT_TEMPLATE = "ronda directa: {reason}"
+PAUSE_DETAIL_TEMPLATE = "ronda de revisión: {reason}"
 PAUSE_REASON_SEPARATOR = ", "
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
 GIT_TIMEOUT_SECONDS = 30
 GIT_FIELD_SEPARATOR = "\x1f"
 GIT_NUL = "\x00"
-FIRST_STAGE_NUMBER = 1
-DIRECT_SCOPE_TEMPLATE = "({job_id})"
-STAGE_SCOPE_TEMPLATE = "({job_id}-E{stage})"
+SCOPE_TEMPLATE = "({job_id})"
 REVISION_PATTERN = re.compile(r"revisión (\d+):")
 DIFF_SAFE_ARGUMENTS = ["--no-renames", "--no-ext-diff", "--no-textconv"]
 MODE_DIRECT = "direct"
-MODE_STAGE = "stage"
-DIFF_MODES = (MODE_DIRECT, MODE_STAGE)
+MODE_COMPLETE = "complete"
+RETIRED_MODE_STAGE = "stage"
+DIFF_MODES = (MODE_DIRECT, MODE_COMPLETE)
+RETIRED_MODE_STAGE_MESSAGE = (
+    "El modo --mode stage ya no existe: el trabajo se mide de una sola vez, sin etapas. "
+    "Use --mode complete."
+)
 INVALID_MODE_MESSAGE = "El modo '{value}' no es válido; use uno de: {allowed}."
 NUMSTAT_FIELD_SEPARATOR = "\t"
 NUMSTAT_FIELD_COUNT = 3
@@ -249,8 +251,8 @@ NUMSTAT_BINARY_COUNT = "-"
 MAX_DIRECT_CHANGE_FILES = 3
 MAX_DIRECT_CHANGE_LINES = 100
 MAX_DIRECT_TOTAL_LINES = 250
-MAX_STAGE_LINES = 600
-MAX_STAGE_FILES = 8
+MAX_COMPLETE_LINES = 600
+MAX_COMPLETE_FILES = 8
 TEST_DIR_NAMES = frozenset(("tests", "test", "__tests__"))
 TEST_FILE_PATTERNS = (
     "test_*.py", "*_test.*", "*.test.*", "*.spec.*", "conftest.py", "pytest.ini", ".coveragerc", "jest.config.*",
@@ -322,21 +324,30 @@ def board_file_path(root: str) -> str:
 
 
 def is_valid_job(job: Any) -> bool:
-    """Return whether ``job`` has the keys and list of stages the commands rely on."""
+    """Return whether ``job`` has the keys the commands rely on, in schema version 3 or 2.
+
+    A version 3 job carries its own state keys; a version 2 job (still read, then normalized)
+    carries a list of well-formed stages instead. An open round must be an object with a
+    ``verdicts`` list.
+    """
     if not isinstance(job, dict) or any(key not in job for key in REQUIRED_JOB_KEYS):
         return False
-    if not isinstance(job["stages"], list):
+    review = job.get("review")
+    if review is not None and not (isinstance(review, dict) and isinstance(review.get("verdicts"), list)):
         return False
-    return all(
-        isinstance(stage, dict) and all(key in stage for key in REQUIRED_STAGE_KEYS)
-        for stage in job["stages"]
+    if "stages" not in job:
+        return all(key in job for key in REQUIRED_STATE_KEYS)
+    stages = job["stages"]
+    return isinstance(stages, list) and all(
+        isinstance(stage, dict) and all(key in stage for key in REQUIRED_STAGE_KEYS) for stage in stages
     )
 
 
 def normalize_legacy_job(job: Job) -> None:
     """Rewrite a job of schema version 1 (batches) into version 2 (one stage per round), in memory.
 
-    Drops the batch keys and turns ``review.stages`` into ``review.stage``: a round of one
+    Drops the batch keys of the job and the round (those of each stage go away with the stages
+    in ``normalize_stage_job``) and turns ``review.stages`` into ``review.stage``: a round of one
     stage keeps it, a direct round keeps ``None`` and a round of several stages is discarded
     (``review`` becomes ``None``; the orchestrator reopens it). ``pause.stages`` is kept as is.
     Jobs already in version 2 are left untouched.
@@ -349,9 +360,6 @@ def normalize_legacy_job(job: Job) -> None:
     """
     for key in LEGACY_JOB_KEYS:
         job.pop(key, None)
-    for stage in job["stages"]:
-        for key in LEGACY_STAGE_KEYS:
-            stage.pop(key, None)
     review = job.get("review")
     if not isinstance(review, dict) or "stages" not in review:
         return
@@ -366,6 +374,52 @@ def normalize_legacy_job(job: Job) -> None:
         review["stage"] = legacy_stages[FIRST_STAGE_INDEX]
     else:
         job["review"] = None
+
+
+def job_state_of_stages(stages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return the job-level state that stands for a list of version 2 stages.
+
+    The state of the first stage that is not approved wins; when every stage is approved,
+    the last one does. A job without stages (direct path) starts pending with no rejections.
+
+    Args:
+        stages: Stages of a version 2 job.
+
+    Returns:
+        ``status``, ``rejections``, ``rejection_base`` and ``approved_by``.
+    """
+    if not stages:
+        return {"status": STATUS_PENDING, "rejections": 0, "rejection_base": 0, "approved_by": None}
+    source = next((stage for stage in stages if stage["status"] != STATUS_APPROVED), stages[-1])
+    return {
+        "status": source["status"],
+        "rejections": source["rejections"],
+        "rejection_base": source.get("rejection_base", 0),
+        "approved_by": source.get("approved_by"),
+    }
+
+
+def normalize_stage_job(job: Job) -> None:
+    """Rewrite a job of schema version 2 (stages) into version 3 (state in the job), in memory.
+
+    The stages are replaced by the state of one of them (``job_state_of_stages``) and the keys
+    that only existed for stages are dropped: ``review.stage``, ``verdicts[].stage`` and
+    ``pause.stages``. The history by stage stays in the plan, in the verdict files and in
+    ``traces.db``. Jobs already in version 3 are left untouched.
+
+    Args:
+        job: A valid job already normalized by ``normalize_legacy_job``; it is modified in place.
+    """
+    if "stages" in job:
+        job.update(job_state_of_stages(job.pop("stages")))
+    review = job.get("review")
+    if isinstance(review, dict):
+        review.pop("stage", None)
+        for verdict in review["verdicts"]:
+            verdict.pop("stage", None)
+    pause = job.get("pause")
+    if isinstance(pause, dict):
+        pause.pop("stages", None)
 
 
 def load_board(root: str) -> Board:
@@ -396,6 +450,7 @@ def load_board(root: str) -> Board:
     try:
         for job in board["jobs"]:
             normalize_legacy_job(job)
+            normalize_stage_job(job)
     except ValueError:
         raise BoardError(UNREADABLE_BOARD_MESSAGE.format(path=path))
     return board
@@ -510,8 +565,8 @@ def has_open_round(job: Job) -> bool:
     return any(name not in answered for name in review["expected_reviewers"])
 
 
-def derive_stageless_phase(job: Job) -> str:
-    """Return the phase of an open job without stages (direct path) from its review round."""
+def derive_pending_phase(job: Job) -> str:
+    """Return the phase of a job still ``pending`` (no ``status-set`` yet) from its review round."""
     if has_open_round(job):
         return PHASE_REVIEWING
     if job.get("review"):
@@ -520,7 +575,7 @@ def derive_stageless_phase(job: Job) -> str:
 
 
 def derive_phase(job: Job) -> str:
-    """Compute the phase of a job from its result, pause and stages.
+    """Compute the phase of a job from its result, pause and status.
 
     Args:
         job: Job dictionary.
@@ -534,11 +589,10 @@ def derive_phase(job: Job) -> str:
         return PHASE_STOPPED
     if job["pause"]:
         return PHASE_WAITING_HUMAN
-    stages = job["stages"]
-    if not stages:
-        return derive_stageless_phase(job)
-    statuses = [stage["status"] for stage in stages]
-    if STATUS_REVIEWING in statuses or all(status == STATUS_APPROVED for status in statuses):
+    status = job["status"]
+    if status == STATUS_PENDING:
+        return derive_pending_phase(job)
+    if status in (STATUS_REVIEWING, STATUS_APPROVED):
         return PHASE_REVIEWING
     return PHASE_IMPLEMENTING
 
@@ -565,35 +619,6 @@ def choice(value: str, allowed: tuple, message: str) -> str:
     return value
 
 
-def parse_stage(spec: str) -> Dict[str, Any]:
-    """Build a pending stage from a ``"number|name"`` option value.
-
-    Args:
-        spec: Text given with ``--stage``.
-
-    Returns:
-        The stage dictionary of the schema.
-
-    Raises:
-        BoardError: If the text does not have two fields or the number is not an integer.
-    """
-    fields = spec.split(STAGE_SEPARATOR)
-    if len(fields) != STAGE_FIELD_COUNT:
-        raise BoardError(INVALID_STAGE_MESSAGE.format(value=spec))
-    try:
-        number = int(fields[FIRST_STAGE_FIELD])
-    except ValueError:
-        raise BoardError(INVALID_STAGE_MESSAGE.format(value=spec))
-    return {
-        "number": number,
-        "name": fields[SECOND_STAGE_FIELD],
-        "status": STATUS_PENDING,
-        "rejections": 0,
-        "rejection_base": 0,
-        "approved_by": None,
-    }
-
-
 def check_job_id(job_id: str) -> str:
     """Return ``job_id`` when it is safe as a folder name and inside a backlog line.
 
@@ -607,22 +632,6 @@ def check_job_id(job_id: str) -> str:
     if job_id in RESERVED_JOB_IDS or not JOB_ID_PATTERN.fullmatch(job_id):
         raise BoardError(INVALID_JOB_ID_MESSAGE)
     return job_id
-
-
-def find_stage(job: Job, number: int) -> Dict[str, Any]:
-    """Return the stage ``number`` of ``job``.
-
-    Args:
-        job: Job dictionary.
-        number: Stage number.
-
-    Raises:
-        BoardError: If the job has no such stage.
-    """
-    for stage in job["stages"]:
-        if stage["number"] == number:
-            return stage
-    raise BoardError(UNKNOWN_STAGE_MESSAGE.format(job_id=job["id"], number=number))
 
 
 def find_job(board: Board, job_id: str, root: str) -> Job:
@@ -677,25 +686,27 @@ def record_trace_event(root: str, kind: str, create_store: bool = False, **field
 
 
 def job_start(root: str, args: argparse.Namespace) -> None:
-    """Create a job, or update ``path``, ``plan`` and ``stages`` of an existing one.
+    """Create a job, or update ``path`` and ``plan`` of an existing one.
+
+    A new job starts ``pending`` with no rejections. When an existing job changes its ``path``
+    (escalation from direct to complete) its status is kept and ``rejection_base`` becomes the
+    current ``rejections``, so the cap of 3 rejections counts again from the plan.
 
     Args:
         root: Project root.
         args: Parsed options of ``job-start``.
 
     Raises:
-        BoardError: On invalid options, repeated stage numbers or an unreadable board.
+        BoardError: On invalid options or an unreadable board.
     """
     job_id = args.id
     job_path = choice(args.path, JOB_PATHS, INVALID_PATH_MESSAGE)
-    stages = [parse_stage(spec) for spec in args.stage]
-    numbers = [stage["number"] for stage in stages]
-    if len(set(numbers)) != len(numbers):
-        raise BoardError(DUPLICATE_STAGE_MESSAGE)
     board = load_board(root)
     existing = [job for job in board["jobs"] if job.get("id") == job_id]
     if existing:
         job = existing[0]
+        if job.get("path") != job_path:
+            job["rejection_base"] = job["rejections"]
     else:
         job = {
             "id": job_id,
@@ -704,43 +715,43 @@ def job_start(root: str, args: argparse.Namespace) -> None:
             "base_sha": None,
             "created_at": now_iso(),
             "result": None,
+            "status": STATUS_PENDING,
+            "rejections": 0,
+            "rejection_base": 0,
+            "approved_by": None,
             "review": None,
             "pause": None,
             "notes": [],
         }
         board["jobs"].append(job)
-    job.update({"path": job_path, "plan": args.plan, "stages": stages})
+    job.update({"path": job_path, "plan": args.plan})
     touch_job(job)
     save_board(root, board)
     record_trace_event(
         root, TRACE_KIND_JOB_START, job_id=job_id,
-        detail={"path": job_path, "title": job["title"], "branch": job["branch"], "stages": numbers},
+        detail={"path": job_path, "title": job["title"], "branch": job["branch"]},
     )
 
 
-def stage_set(root: str, args: argparse.Namespace) -> None:
-    """Set the status of one stage, counting a rejection when it leaves review as returned.
+def status_set(root: str, args: argparse.Namespace) -> None:
+    """Set the status of a job, counting a rejection when it leaves review as returned.
 
     Args:
         root: Project root.
-        args: Parsed options of ``stage-set``.
+        args: Parsed options of ``status-set``.
 
     Raises:
-        BoardError: On an unknown job or stage, an invalid status or an unreadable board.
+        BoardError: On an unknown job, an invalid status or an unreadable board.
     """
-    status = choice(args.status, STAGE_STATUSES, INVALID_STATUS_MESSAGE)
+    status = choice(args.status, JOB_STATUSES, INVALID_STATUS_MESSAGE)
     board = load_board(root)
     job = find_job(board, args.id, root)
-    stage = find_stage(job, args.stage)
-    if stage["status"] == STATUS_REVIEWING and status == STATUS_RETURNED:
-        stage["rejections"] += 1
-    stage["status"] = status
+    if job["status"] == STATUS_REVIEWING and status == STATUS_RETURNED:
+        job["rejections"] += 1
+    job["status"] = status
     touch_job(job)
     save_board(root, board)
-    record_trace_event(
-        root, TRACE_KIND_STAGE_SET, job_id=job["id"], stage=stage["number"],
-        detail={"status": status},
-    )
+    record_trace_event(root, TRACE_KIND_STATUS_SET, job_id=job["id"], detail={"status": status})
 
 
 def close_job(root: str, args: argparse.Namespace) -> None:
@@ -793,79 +804,50 @@ def verdicts_dir(root: str, job_id: str) -> str:
     return os.path.join(root, HARNESS_DIR_NAME, JOBS_DIR_NAME, job_id, VERDICTS_DIR_NAME)
 
 
-def round_stage_number(job: Job, stages: List[int]) -> Optional[int]:
-    """Return the single stage a review round covers, or ``None`` on the direct path.
-
-    Args:
-        job: Job that opens the round.
-        stages: Values given with ``--stage``.
-
-    Returns:
-        The stage number, or ``None`` for a direct job.
-
-    Raises:
-        BoardError: If a complete job gets no stage, a direct job gets one, or more than one is given.
-    """
-    if len(stages) > SINGLE_STAGE_COUNT:
-        raise BoardError(REVIEW_ONE_STAGE_MESSAGE)
-    if job["path"] == PATH_DIRECT:
-        if stages:
-            raise BoardError(REVIEW_STAGE_DIRECT_MESSAGE)
-        return None
-    if not stages:
-        raise BoardError(REVIEW_STAGE_REQUIRED_MESSAGE)
-    return find_stage(job, stages[FIRST_STAGE_INDEX])["number"]
-
-
 def review_start(root: str, args: argparse.Namespace) -> None:
-    """Start a review round of one stage, replacing the previous one.
+    """Start a review round of the job, replacing the previous one.
 
     Args:
         root: Project root.
         args: Parsed options of ``review-start``.
 
     Raises:
-        BoardError: On an unknown job or stage, an invalid reviewer name, a wrong number of
-            stages for the job path, or an unreadable board.
+        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
     """
     reviewers = [check_reviewer_name(name) for name in args.reviewer]
     board = load_board(root)
     job = find_job(board, args.id, root)
-    stage = round_stage_number(job, args.stage)
     job["base_sha"] = args.base_sha
     job["review"] = {
-        "stage": stage,
         "iteration": args.iteration,
         "expected_reviewers": reviewers,
         "verdicts": [],
     }
     touch_job(job)
     save_board(root, board)
-    detail_stages = [] if stage is None else [stage]
     record_trace_event(
-        root, TRACE_KIND_REVIEW_START, job_id=job["id"], stage=stage, iteration=args.iteration,
-        detail={"reviewers": reviewers, "stages": detail_stages, "base_sha": args.base_sha},
+        root, TRACE_KIND_REVIEW_START, job_id=job["id"], iteration=args.iteration,
+        detail={"reviewers": reviewers, "base_sha": args.base_sha},
     )
 
 
 def verdict_path(root: str, args: argparse.Namespace) -> None:
     """Print the absolute path where a reviewer answer must be written, creating its folder.
 
-    This is the only place that builds the verdict file name.
+    This is the only place that builds the verdict file name: ``directo-i<k>-<reviewer>.md``
+    on the direct path and ``completo-i<k>-<reviewer>.md`` on the complete one.
 
     Args:
         root: Project root.
         args: Parsed options of ``verdict-path``.
 
     Raises:
-        BoardError: On an unknown job or stage, an invalid reviewer name, a stage that does not
-            fit the job path, or an unreadable board.
+        BoardError: On an unknown job, an invalid reviewer name or an unreadable board.
     """
     reviewer = check_reviewer_name(args.reviewer)
     job = find_job(load_board(root), args.id, root)
-    stage = round_stage_number(job, [] if args.stage is None else [args.stage])
-    template = DIRECT_VERDICT_NAME if stage is None else STAGE_VERDICT_NAME
-    name = template.format(stage=stage, iteration=args.iteration, reviewer=reviewer)
+    template = DIRECT_VERDICT_NAME if job["path"] == PATH_DIRECT else COMPLETE_VERDICT_NAME
+    name = template.format(iteration=args.iteration, reviewer=reviewer)
     folder = verdicts_dir(root, args.id)
     ensure_dir(folder)
     print(os.path.join(folder, name))
@@ -948,30 +930,25 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
     )
 
 
-def evaluate_stage(
-    review: Dict[str, Any], stage: Optional[int], job_stage: Optional[Dict[str, Any]]
-) -> Tuple[Dict[str, Any], List[str]]:
-    """Decide the stage of a round from the verdicts of the reviewers that had to answer it.
+def evaluate_round(job: Job) -> Tuple[Dict[str, Any], List[str]]:
+    """Decide the current round of a job from the verdicts of the reviewers that had to answer it.
 
-    A rejection wins (decision of a person): a stage with any rejection returns and
+    A rejection wins (decision of a person): a job with any rejection returns and
     never pauses for the doubts of another reviewer, which stay in ``reasons`` as context
     for the correction; the only exception is a rejection that would be the third since
     ``rejection_base``, which pauses. Without rejections, a manual review, a confidence
     below the minimum, an omission or a round without reviewers pauses; otherwise the
-    stage is approved.
+    job is approved. The rejections are the ones of the job, on both paths.
 
     Args:
-        review: The current round of the job.
-        stage: Stage number, or ``None`` on the direct path.
-        job_stage: The stage entry of the job, or ``None`` when there is none.
+        job: A job with an open review round.
 
     Returns:
         The decision (``action``, ``reasons`` and ``rejections_so_far``) and its pause
         reasons in precedence order (empty unless it pauses).
     """
-    answers = {
-        verdict["reviewer"]: verdict for verdict in review["verdicts"] if verdict["stage"] == stage
-    }
+    review = job["review"]
+    answers = {verdict["reviewer"]: verdict for verdict in review["verdicts"]}
     reviewers = review["expected_reviewers"]
     reasons: List[str] = []
     manual = low = rejected = False
@@ -995,9 +972,7 @@ def evaluate_stage(
     if not reviewers:
         low = True
         reasons.append(REASON_NO_REVIEWERS_MESSAGE)
-    rejections_so_far = 0
-    if job_stage is not None:
-        rejections_so_far = job_stage["rejections"] - job_stage.get("rejection_base", 0)
+    rejections_so_far = job["rejections"] - job["rejection_base"]
     third = rejected and rejections_so_far + 1 >= MAX_REJECTIONS
     if third:
         reasons.append(REASON_THIRD_REJECTION_MESSAGE.format(count=rejections_so_far + 1))
@@ -1019,35 +994,28 @@ def evaluate_stage(
 def combine_round(job: Job) -> Dict[str, Any]:
     """Combine the verdicts of the current round into the action the orchestrator must take.
 
-    Pure function: it reads ``job`` and returns a new dictionary. The round has one
-    stage (``review.stage``) or none on the direct path, where ``stage`` is ``None`` and
-    ``pause.stages`` stays empty. The pause reason follows ``PAUSE_PRECEDENCE`` and every
-    reason found is listed in ``pause.detail``.
+    Pure function: it reads ``job`` and returns a new dictionary, the same for both paths.
+    The pause reason follows ``PAUSE_PRECEDENCE`` and every reason found is listed in
+    ``pause.detail``.
 
     Args:
         job: A job with an open review round.
 
     Returns:
-        ``id``, ``path``, ``stage``, ``iteration``, ``action`` (``approve``, ``return`` or
-        ``pause``), ``reasons``, ``rejections_so_far`` and ``pause`` (or ``None``).
+        ``id``, ``path``, ``iteration``, ``action`` (``approve``, ``return`` or ``pause``),
+        ``reasons``, ``rejections_so_far`` and ``pause`` (``reason`` and ``detail``, or ``None``).
     """
-    review = job["review"]
-    stage = review["stage"]
-    job_stage = next((entry for entry in job["stages"] if entry["number"] == stage), None)
-    decision, pause_reasons = evaluate_stage(review, stage, job_stage)
+    decision, pause_reasons = evaluate_round(job)
     pause = None
     if pause_reasons:
-        template = PAUSE_DETAIL_DIRECT_TEMPLATE if stage is None else PAUSE_DETAIL_STAGE_TEMPLATE
         pause = {
             "reason": next(reason for reason in PAUSE_PRECEDENCE if reason in pause_reasons),
-            "stages": [] if stage is None else [stage],
-            "detail": template.format(stage=stage, reason=PAUSE_REASON_SEPARATOR.join(pause_reasons)),
+            "detail": PAUSE_DETAIL_TEMPLATE.format(reason=PAUSE_REASON_SEPARATOR.join(pause_reasons)),
         }
     return {
         "id": job["id"],
         "path": job["path"],
-        "stage": stage,
-        "iteration": review["iteration"],
+        "iteration": job["review"]["iteration"],
         "action": decision["action"],
         "reasons": decision["reasons"],
         "rejections_so_far": decision["rejections_so_far"],
@@ -1117,38 +1085,26 @@ def resolve_commit(root: str, value: str) -> str:
         raise BoardError(UNKNOWN_SHA_MESSAGE.format(value=value))
 
 
-def scope_markers(job_id: str, stage: Optional[int]) -> List[str]:
-    """Return the commit scopes of a stage; stage 1 also owns the direct scope (escalation, ``T-12``)."""
-    if stage is None:
-        return [DIRECT_SCOPE_TEMPLATE.format(job_id=job_id)]
-    markers = [STAGE_SCOPE_TEMPLATE.format(job_id=job_id, stage=stage)]
-    if stage == FIRST_STAGE_NUMBER:
-        markers.append(DIRECT_SCOPE_TEMPLATE.format(job_id=job_id))
-    return markers
-
-
-def stage_scope_commits(root: str, job_id: str, stage: Optional[int], revision_range: str) -> List[Dict[str, str]]:
-    """List the commits of a stage (or of the direct path) inside ``revision_range``.
+def scope_commits(root: str, job_id: str, revision_range: str) -> List[Dict[str, str]]:
+    """List the commits of a job (scope ``(<id>)``) inside ``revision_range``.
 
     The scope is searched as a fixed string and then checked against the subject, so a
     scope quoted in a message body or an id with regex characters never matches by accident.
 
     Args:
         root: Project root.
-        job_id: Job id (the commit scope without ``-E<N>``).
-        stage: Stage number, or ``None`` for the direct path.
+        job_id: Job id, the commit scope.
         revision_range: Git revision range, or ``HEAD`` for the whole history.
 
     Returns:
         Dictionaries with ``sha`` and ``subject``, newest first.
     """
-    markers = scope_markers(job_id, stage)
-    arguments = ["log", "--fixed-strings", f"--format=%H{GIT_FIELD_SEPARATOR}%s"]
-    arguments += [f"--grep={marker}" for marker in markers] + [revision_range]
+    marker = SCOPE_TEMPLATE.format(job_id=job_id)
+    arguments = ["log", "--fixed-strings", f"--format=%H{GIT_FIELD_SEPARATOR}%s", f"--grep={marker}", revision_range]
     commits = []
     for line in run_git(root, arguments).splitlines():
         sha, _, subject = line.partition(GIT_FIELD_SEPARATOR)
-        if any(marker in subject for marker in markers):
+        if marker in subject:
             commits.append({"sha": sha, "subject": subject})
     return commits
 
@@ -1165,7 +1121,7 @@ def commit_files(root: str, sha: str) -> List[str]:
 
 
 def next_k(root: str, args: argparse.Namespace) -> None:
-    """Print the number of the next correction round (``revisión <k>:``) of a stage.
+    """Print the number of the next correction round (``revisión <k>:``) of a job.
 
     Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
 
@@ -1176,11 +1132,11 @@ def next_k(root: str, args: argparse.Namespace) -> None:
     Raises:
         BoardError: If git cannot be queried.
     """
-    commits = stage_scope_commits(root, args.id, args.stage, "HEAD")
+    commits = scope_commits(root, args.id, "HEAD")
     previous = sorted(
         {int(match.group(1)) for commit in commits for match in [REVISION_PATTERN.search(commit["subject"])] if match}
     )
-    result = {"id": args.id, "stage": args.stage, "k": max(previous, default=0) + 1, "previous": previous}
+    result = {"id": args.id, "k": max(previous, default=0) + 1, "previous": previous}
     print(json.dumps(result, ensure_ascii=False))
 
 
@@ -1220,9 +1176,9 @@ def exceeded_limits(measured: Dict[str, int], limits: Dict[str, int]) -> List[st
 
 
 def diff_check(root: str, args: argparse.Namespace) -> None:
-    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of a stage.
+    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of the complete job.
 
-    The stage mode does not count test files (``classify_path``) in ``files`` or ``lines``;
+    The complete mode does not count test files (``classify_path``) in ``files`` or ``lines``;
     their lines are reported apart as ``test_lines``. Documentation does count.
 
     Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
@@ -1234,6 +1190,8 @@ def diff_check(root: str, args: argparse.Namespace) -> None:
     Raises:
         BoardError: On an invalid mode or SHA, or if git cannot be queried.
     """
+    if args.mode == RETIRED_MODE_STAGE:
+        raise BoardError(RETIRED_MODE_STAGE_MESSAGE)
     mode = choice(args.mode, DIFF_MODES, INVALID_MODE_MESSAGE)
     changes = changed_line_counts(root, resolve_commit(root, args.base))
     files_of = {KIND_CHANGE: 0, KIND_TEST: 0, KIND_DOC: 0}
@@ -1242,8 +1200,8 @@ def diff_check(root: str, args: argparse.Namespace) -> None:
         kind = classify_path(change["path"])
         files_of[kind] += 1
         lines_of[kind] += change["lines"]
-    if mode == MODE_STAGE:
-        limits = {"files": MAX_STAGE_FILES, "lines": MAX_STAGE_LINES}
+    if mode == MODE_COMPLETE:
+        limits = {"files": MAX_COMPLETE_FILES, "lines": MAX_COMPLETE_LINES}
         measured = {
             "files": files_of[KIND_CHANGE] + files_of[KIND_DOC],
             "lines": lines_of[KIND_CHANGE] + lines_of[KIND_DOC],
@@ -1347,15 +1305,15 @@ def relative_verdict_file(root: str, job_id: str, file_option: str) -> str:
 
 
 def record_verdict(root: str, args: argparse.Namespace) -> None:
-    """Register a reviewer verdict in the current round, replacing the same reviewer and stage.
+    """Register a reviewer verdict in the current round, replacing the previous one of the same reviewer.
 
     Args:
         root: Project root.
         args: Parsed options of ``verdict``.
 
     Raises:
-        BoardError: On an invalid result or confidence, a missing round, a reviewer or stage
-            outside the round, a missing file or an unreadable board.
+        BoardError: On an invalid result or confidence, a missing round, a reviewer outside
+            the round, a missing file or an unreadable board.
     """
     result = choice(args.result, VERDICT_RESULTS, INVALID_RESULT_MESSAGE)
     confidence = parse_confidence(args.confidence)
@@ -1370,56 +1328,44 @@ def record_verdict(root: str, args: argparse.Namespace) -> None:
                 reviewer=args.reviewer, allowed=", ".join(review["expected_reviewers"])
             )
         )
-    if args.stage is None and review["stage"] is not None:
-        raise BoardError(REVIEW_STAGE_REQUIRED_MESSAGE)
-    if args.stage != review["stage"]:
-        raise BoardError(STAGE_NOT_IN_REVIEW_MESSAGE.format(stage=args.stage))
     verdict = {
         "reviewer": args.reviewer,
-        "stage": args.stage,
         "result": result,
         "confidence": confidence,
         "file": relative_verdict_file(root, job["id"], args.file),
         "reviewed_sha": args.reviewed_sha,
     }
     review["verdicts"] = [
-        existing
-        for existing in review["verdicts"]
-        if (existing["reviewer"], existing["stage"]) != (args.reviewer, args.stage)
+        existing for existing in review["verdicts"] if existing["reviewer"] != args.reviewer
     ] + [verdict]
     touch_job(job)
     save_board(root, board)
     record_trace_event(
-        root, TRACE_KIND_VERDICT, job_id=job["id"], stage=args.stage,
+        root, TRACE_KIND_VERDICT, job_id=job["id"],
         iteration=review["iteration"], actor=TRACE_ACTOR_REVIEWER_PREFIX + args.reviewer,
         detail={"result": result, "confidence": confidence, "file": verdict["file"]},
     )
 
 
 def pause_job(root: str, args: argparse.Namespace) -> None:
-    """Pause a job until a person decides, marking the given stage (at most one) as waiting for a human.
+    """Pause a job until a person decides, leaving its status ``waiting_human``.
 
     Args:
         root: Project root.
         args: Parsed options of ``pause``.
 
     Raises:
-        BoardError: On an invalid reason, more than one stage, an unknown job or stage, or an unreadable board.
+        BoardError: On an invalid reason, an unknown job or an unreadable board.
     """
     reason = choice(args.reason, PAUSE_REASONS, INVALID_REASON_MESSAGE)
     board = load_board(root)
     job = find_job(board, args.id, root)
-    if len(args.stage) > 1:
-        raise BoardError(PAUSE_ONE_STAGE_MESSAGE)
-    stages = [find_stage(job, number) for number in args.stage]
-    for stage in stages:
-        stage["status"] = STATUS_WAITING_HUMAN
-    job["pause"] = {"reason": reason, "stages": list(args.stage), "since": now_iso(), "detail": args.detail}
+    job["status"] = STATUS_WAITING_HUMAN
+    job["pause"] = {"reason": reason, "since": now_iso(), "detail": args.detail}
     touch_job(job)
     save_board(root, board)
     record_trace_event(
-        root, TRACE_KIND_PAUSE, job_id=job["id"],
-        detail={"reason": reason, "stages": list(args.stage), "detail": args.detail},
+        root, TRACE_KIND_PAUSE, job_id=job["id"], detail={"reason": reason, "detail": args.detail},
     )
 
 
@@ -1485,11 +1431,10 @@ def relative_note_file(root: str, job_id: str, file_option: str) -> str:
 def resume_job(root: str, args: argparse.Namespace) -> None:
     """Clear the pause of a job with the decision of a person.
 
-    ``approve`` leaves the paused stages approved by a human. ``return`` leaves them
-    returned without counting a rejection, restarts the limit of rejections from their
-    current count and records the note. Only the stages listed in the pause change.
-    Once saved, the pause that was removed is printed as one JSON line with ``since``,
-    ``reason``, ``detail``, ``stages`` and ``decision``, because the board no longer has it.
+    ``approve`` leaves the job approved by a human. ``return`` leaves it returned without
+    counting a rejection, restarts the limit of rejections from the current count and records
+    the note. Once saved, the pause that was removed is printed as one JSON line with
+    ``since``, ``reason``, ``detail`` and ``decision``, because the board no longer has it.
 
     Args:
         root: Project root.
@@ -1498,7 +1443,7 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
     Raises:
         BoardError: On an invalid decision, an unknown or unpaused job, a missing note when
             returning or a note given when approving, a note file that is not in the notes
-            folder of the job, a stage of the pause that no longer exists or an unreadable board.
+            folder of the job or an unreadable board.
     """
     decision = choice(args.decision, DECISIONS, INVALID_DECISION_MESSAGE)
     board = load_board(root)
@@ -1513,14 +1458,12 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
     elif args.note_file is not None:
         raise BoardError(NOTE_NOT_ALLOWED_MESSAGE)
     pause = job["pause"]
-    stages = [find_stage(job, number) for number in pause["stages"]]
-    for stage in stages:
-        if decision == DECISION_APPROVE:
-            stage["status"] = STATUS_APPROVED
-            stage["approved_by"] = APPROVER_HUMAN
-        else:
-            stage["status"] = STATUS_RETURNED
-            stage["rejection_base"] = stage["rejections"]
+    if decision == DECISION_APPROVE:
+        job["status"] = STATUS_APPROVED
+        job["approved_by"] = APPROVER_HUMAN
+    else:
+        job["status"] = STATUS_RETURNED
+        job["rejection_base"] = job["rejections"]
     if note is not None:
         job["notes"].append(note)
     job["pause"] = None
@@ -1530,7 +1473,6 @@ def resume_job(root: str, args: argparse.Namespace) -> None:
         "since": pause["since"],
         "reason": pause["reason"],
         "detail": pause["detail"],
-        "stages": pause["stages"],
         "decision": decision,
     }
     record_trace_event(root, TRACE_KIND_RESUME, job_id=job["id"], actor=TRACE_ACTOR_HUMAN, detail=removed)
@@ -1572,8 +1514,33 @@ def publish_dashboard(root: str, args: argparse.Namespace) -> None:
     print(DASHBOARD_URL_TEMPLATE.format(host=DASHBOARD_HOST, port=args.port))
 
 
+def add_retired_stage_option(subparser: argparse.ArgumentParser) -> None:
+    """Accept ``--stage`` on ``subparser`` only so ``reject_retired_options`` can explain it is gone."""
+    subparser.add_argument(
+        RETIRED_STAGE_OPTION, action="append", nargs="?", default=None, help=argparse.SUPPRESS,
+    )
+
+
+def reject_retired_options(args: argparse.Namespace) -> None:
+    """Fail with a Spanish message when the command uses what the stage-less schema removed.
+
+    Ignoring ``--stage`` or ``stage-set`` silently would hide that an old prompt (another session,
+    an outdated plugin) still works by stages, so they fail before anything is read or written.
+
+    Args:
+        args: Parsed command line.
+
+    Raises:
+        BoardError: If the command is ``stage-set`` or gets ``--stage`` where it no longer exists.
+    """
+    if args.command == COMMAND_STAGE_SET:
+        raise BoardError(RETIRED_STAGE_SET_MESSAGE)
+    if args.command in RETIRED_STAGE_COMMANDS and args.stage is not None:
+        raise BoardError(RETIRED_STAGE_OPTION_MESSAGE.format(command=args.command))
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Build the command line parser with the subcommands of this stage."""
+    """Build the command line parser with the subcommands of the board."""
     parser = BoardArgumentParser(description="Estado de trabajos del harness (.harness/board.json).")
     parser.add_argument("--root", default=None, help="Raíz del proyecto.")
     subparsers = parser.add_subparsers(dest="command", required=True, parser_class=BoardArgumentParser)
@@ -1584,12 +1551,16 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--path", required=True)
     start.add_argument("--branch", required=True)
     start.add_argument("--plan", default=None)
-    start.add_argument("--stage", action="append", default=[], help='"número|nombre"')
+    add_retired_stage_option(start)
 
-    stage = subparsers.add_parser(COMMAND_STAGE_SET, help="Cambia el estado de una etapa.")
-    stage.add_argument("--id", required=True)
-    stage.add_argument("--stage", required=True, type=int)
-    stage.add_argument("--status", required=True)
+    retired = subparsers.add_parser(COMMAND_STAGE_SET, help="Retirado: use status-set.")
+    retired.add_argument("--id", default=None)
+    retired.add_argument(RETIRED_STAGE_OPTION, nargs="?", default=None)
+    retired.add_argument("--status", default=None)
+
+    status = subparsers.add_parser(COMMAND_STATUS_SET, help="Cambia el estado de un trabajo.")
+    status.add_argument("--id", required=True)
+    status.add_argument("--status", required=True)
 
     close = subparsers.add_parser(COMMAND_CLOSE, help="Cierra un trabajo.")
     close.add_argument("--id", required=True)
@@ -1600,13 +1571,13 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--iteration", required=True, type=int)
     review.add_argument("--base-sha", required=True)
     review.add_argument("--reviewer", required=True, action="append")
-    review.add_argument("--stage", type=int, action="append", default=[])
+    add_retired_stage_option(review)
 
     path = subparsers.add_parser(COMMAND_VERDICT_PATH, help="Imprime la ruta del archivo de un veredicto.")
     path.add_argument("--id", required=True)
     path.add_argument("--iteration", required=True, type=int)
     path.add_argument("--reviewer", required=True)
-    path.add_argument("--stage", type=int, default=None)
+    add_retired_stage_option(path)
 
     verdict = subparsers.add_parser(COMMAND_VERDICT, help="Registra el veredicto de un revisor.")
     verdict.add_argument("--id", required=True)
@@ -1615,13 +1586,13 @@ def build_parser() -> argparse.ArgumentParser:
     verdict.add_argument("--confidence", required=True)
     verdict.add_argument("--file", required=True)
     verdict.add_argument("--reviewed-sha", required=True)
-    verdict.add_argument("--stage", type=int, default=None)
+    add_retired_stage_option(verdict)
 
     pause = subparsers.add_parser(COMMAND_PAUSE, help="Pausa un trabajo a la espera de una persona.")
     pause.add_argument("--id", required=True)
     pause.add_argument("--reason", required=True)
     pause.add_argument("--detail", required=True)
-    pause.add_argument("--stage", type=int, action="append", default=[])
+    add_retired_stage_option(pause)
 
     note = subparsers.add_parser(COMMAND_NOTE_PATH, help="Imprime la ruta donde guardar la nota de una persona.")
     note.add_argument("--id", required=True)
@@ -1639,7 +1610,7 @@ def build_parser() -> argparse.ArgumentParser:
         COMMAND_NEXT_K, help="Imprime el número de la próxima ronda de corrección."
     )
     next_k_parser.add_argument("--id", required=True)
-    next_k_parser.add_argument("--stage", type=int, default=None)
+    add_retired_stage_option(next_k_parser)
 
     diff = subparsers.add_parser(COMMAND_DIFF_CHECK, help="Mide <base>..HEAD contra los umbrales de tamaño.")
     diff.add_argument("--base", required=True)
@@ -1655,7 +1626,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 HANDLERS = {
     COMMAND_JOB_START: job_start,
-    COMMAND_STAGE_SET: stage_set,
+    COMMAND_STATUS_SET: status_set,
     COMMAND_CLOSE: close_job,
     COMMAND_REVIEW_START: review_start,
     COMMAND_VERDICT_PATH: verdict_path,
@@ -1682,6 +1653,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     """
     try:
         args = build_parser().parse_args(argv)
+        reject_retired_options(args)
         if getattr(args, "id", None) is not None:
             check_job_id(args.id)
         HANDLERS[args.command](resolve_root(args.root), args)

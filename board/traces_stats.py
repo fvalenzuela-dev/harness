@@ -1,6 +1,6 @@
 """Read-only statistics over ``.harness/traces.db``: tool details, per-job and cross-job numbers.
 
-The stage, iteration and wait attribution is reused from ``traces_query`` (the cascade lanes
+The iteration and wait attribution (and the stage of old data) is reused from ``traces_query`` (the cascade lanes
 and the harness events), never copied. Percentages and rates are ``None`` when there is nothing
 to divide by, and ``None`` token totals count as 0 so unmeasured agents never break a sum.
 """
@@ -103,37 +103,28 @@ def _agent_type_stats(timeline: Sequence[Row]) -> List[Row]:
     return sorted(totals.values(), key=lambda entry: str(entry["agent_type"]))
 
 
-def _numeric_order(value: Optional[int]) -> Tuple[bool, int]:
-    """Sort key that orders numbers numerically and puts ``None`` last."""
-    return value is None, value or 0
+def _verdict_counts(events: Sequence[Row]) -> Tuple[int, int]:
+    """Return the rejections of the job and the number of approved verdicts.
 
-
-def _verdict_counts(events: Sequence[Row]) -> Tuple[Dict[Optional[int], int], int]:
-    """Return rejections per stage and the number of approved verdicts.
-
-    A verdict re-registered by the same reviewer for the same stage and iteration replaces
-    the previous one (the last wins); the (old) batch is part of the key, so a stage reviewed
-    again in another batch keeps both; new events have no batch. A rejection is counted per
-    round, like ``board.json``: once per (batch, stage, iteration) with at least one rejecting
-    reviewer. Every stage with a verdict appears, even with 0 rejections.
+    A verdict re-registered by the same reviewer for the same iteration (and, in old data, the
+    same stage) replaces the previous one (the last wins); in new data the key is reviewer and
+    iteration; the (old) batch is part of the key, so a stage reviewed
+    again in another batch keeps both; new events have no stage or batch. A rejection is counted
+    per round, like ``board.json``: once per (batch, stage, iteration) with at least one
+    rejecting reviewer. Old rejections of every stage add up into the job total.
     """
     latest: Dict[Tuple[Optional[int], Optional[str], Optional[int], Optional[int]], Optional[str]] = {}
     for event in events:
         if event["kind"] == KIND_VERDICT:
             key = (event["batch"], event["actor"], event["stage"], event["iteration"])
             latest[key] = event["detail"].get("result")
-    rejections: Dict[Optional[int], int] = defaultdict(int)
     rejected_rounds = {
         (batch, stage, iteration)
         for (batch, _, stage, iteration), result in latest.items()
         if result == board.VERDICT_REJECTED
     }
-    for _, _, stage, _ in latest:
-        rejections[stage] += 0
-    for _, stage, _ in rejected_rounds:
-        rejections[stage] += 1
     approved = sum(result == board.VERDICT_APPROVED for result in latest.values())
-    return rejections, approved
+    return len(rejected_rounds), approved
 
 
 def _job_data(conn: sqlite3.Connection, job_id: str, now: str) -> Tuple[List[Row], Row]:
@@ -147,10 +138,7 @@ def _job_data(conn: sqlite3.Connection, job_id: str, now: str) -> Tuple[List[Row
     )
     total = summary["duration_seconds"]
     rejections, approved = _verdict_counts(events)
-    rounds: Dict[Optional[int], int] = defaultdict(int)
-    for event in events:
-        if event["kind"] == KIND_REVIEW_START:
-            rounds[traces_query.round_stage(event)] += 1
+    rounds = sum(event["kind"] == KIND_REVIEW_START for event in events)
     human_approvals = sum(
         event["kind"] == KIND_RESUME and event["detail"].get("decision") == board.DECISION_APPROVE
         for event in events
@@ -163,13 +151,8 @@ def _job_data(conn: sqlite3.Connection, job_id: str, now: str) -> Tuple[List[Row
         "human_wait_seconds": waits,
         "tokens": summary["tokens"],
         "by_agent_type": _agent_type_stats(timeline),
-        "rounds_by_stage": [
-            {"stage": stage, "rounds": rounds[stage]} for stage in sorted(rounds, key=_numeric_order)
-        ],
-        "rejections_by_stage": [
-            {"stage": stage, "rejections": rejections[stage]}
-            for stage in sorted(rejections, key=_numeric_order)
-        ],
+        "rounds": rounds,
+        "rejections": rejections,
         "tools": tools,
         "tool_error_rate": error_rate,
         "approvals": {"reviewers": approved, "human": human_approvals},
@@ -188,8 +171,8 @@ def job_stats(conn: sqlite3.Connection, job_id: str, now: Optional[str] = None) 
     Returns:
         ``total_seconds``, ``harness_seconds`` (total minus waits for a person),
         ``human_wait_seconds``, consumed ``tokens``, ``by_agent_type`` (agents, seconds,
-        tokens), ``rounds_by_stage`` (``None`` for old rounds of several stages),
-        ``rejections_by_stage`` (``RECHAZADA`` verdicts),
+        tokens), ``rounds`` (``review_start`` events of the job, old rounds of every stage
+        included) and ``rejections`` (rounds with a ``RECHAZADA`` verdict, old stages added up),
         ``tools`` (calls, errors, error rate), ``tool_error_rate`` (errors / closed calls;
         running calls do not count) and ``approvals`` (approved verdicts vs ``resume approve``;
         ``reviewers`` counts the ``APROBADA`` verdicts of every round, and the old ones keep their
@@ -244,8 +227,7 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
     Returns:
         ``job_count``, ``agent_durations`` (count, median and p95 seconds per agent type),
         ``avg_tokens_per_job`` (tokens of every agent counted once, over the number of
-        jobs), ``avg_rejections_per_stage`` (rejections over the (job, stage) pairs that
-        got a verdict), ``human_wait_percent`` (share of the total
+        jobs), ``avg_rejections_per_job`` (rejections over the number of jobs), ``human_wait_percent`` (share of the total
         time spent waiting for a person) and ``approvals`` (reviewers vs person; reviewer
         approvals are counted per old batch, see ``job_stats``). Rates are
         ``None`` when there is nothing to divide by.
@@ -255,7 +237,6 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
     data = [_job_data(conn, job["job_id"], current) for job in jobs]
     lanes = _unique_agent_lanes([timeline for timeline, _ in data])
     all_stats = [stats for _, stats in data]
-    stage_entries = [entry for stats in all_stats for entry in stats["rejections_by_stage"]]
     total_seconds = sum(stats["total_seconds"] or 0 for stats in all_stats)
     return {
         "job_count": len(all_stats),
@@ -265,10 +246,8 @@ def overall_stats(conn: sqlite3.Connection, now: Optional[str] = None) -> Row:
             if all_stats
             else None
         ),
-        "avg_rejections_per_stage": (
-            sum(entry["rejections"] for entry in stage_entries) / len(stage_entries)
-            if stage_entries
-            else None
+        "avg_rejections_per_job": (
+            sum(stats["rejections"] for stats in all_stats) / len(all_stats) if all_stats else None
         ),
         "human_wait_percent": (
             PERCENT * sum(stats["human_wait_seconds"] for stats in all_stats) / total_seconds

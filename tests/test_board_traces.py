@@ -59,7 +59,7 @@ def events_of(root, kind):
 def start_job(root, job_id=JOB_ID):
     exit_code = run(
         root, "job-start", "--id", job_id, "--title", "Demo", "--path", "completo",
-        "--branch", "feature/demo", "--stage", "1|One", "--stage", "2|Two",
+        "--branch", "feature/demo",
     )
     assert exit_code == SUCCESS_EXIT_CODE
     return exit_code
@@ -69,12 +69,12 @@ def start_review(root, reviewers=(REVIEWER_NAME, "test-reviewer")):
     options = [option for name in reviewers for option in ("--reviewer", name)]
     return run(
         root, "review-start", "--id", JOB_ID, "--iteration", "2", "--base-sha", "abc123",
-        "--stage", "1", *options,
+        *options,
     )
 
 
 def write_verdict_file(root):
-    path = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "e1-i2-reviewer.md"
+    path = root / ".harness" / "trabajos" / JOB_ID / "veredictos" / "completo-i2-reviewer.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("verdict", encoding="utf-8")
     return path
@@ -98,22 +98,22 @@ def test_job_start_appends_job_start_event_with_orchestrator_actor(harness_root)
     assert ISO_PATTERN.match(events[0]["at"])
 
 
-def test_stage_set_appends_event_with_stage_and_status(harness_root):
+def test_status_set_appends_event_with_the_status_and_no_stage(harness_root):
     start_job(harness_root)
 
-    exit_code = run(harness_root, "stage-set", "--id", JOB_ID, "--stage", "2", "--status", "implementing")
+    exit_code = run(harness_root, "status-set", "--id", JOB_ID, "--status", "implementing")
 
-    events = events_of(harness_root, "stage_set")
+    events = events_of(harness_root, "status_set")
     assert exit_code == SUCCESS_EXIT_CODE
     assert len(events) == 1
     assert events[0]["job_id"] == JOB_ID
-    assert events[0]["stage"] == 2
+    assert events[0]["stage"] is None
     assert events[0]["batch"] is None
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
     assert events[0]["detail"]["status"] == "implementing"
 
 
-def test_review_start_appends_event_with_stage_iteration_reviewers_and_stages(harness_root):
+def test_review_start_appends_event_with_iteration_and_reviewers_and_no_stage(harness_root):
     start_job(harness_root)
 
     exit_code = start_review(harness_root)
@@ -122,12 +122,11 @@ def test_review_start_appends_event_with_stage_iteration_reviewers_and_stages(ha
     assert exit_code == SUCCESS_EXIT_CODE
     assert len(events) == 1
     assert events[0]["job_id"] == JOB_ID
-    assert events[0]["stage"] == 1
+    assert events[0]["stage"] is None
     assert events[0]["batch"] is None
     assert events[0]["iteration"] == 2
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
-    assert events[0]["detail"]["reviewers"] == [REVIEWER_NAME, "test-reviewer"]
-    assert events[0]["detail"]["stages"] == [1]
+    assert events[0]["detail"] == {"reviewers": [REVIEWER_NAME, "test-reviewer"], "base_sha": "abc123"}
 
 
 def test_verdict_appends_event_with_reviewer_actor_result_and_confidence(harness_root):
@@ -137,7 +136,7 @@ def test_verdict_appends_event_with_reviewer_actor_result_and_confidence(harness
 
     exit_code = run(
         harness_root, "verdict", "--id", JOB_ID, "--reviewer", REVIEWER_NAME, "--result", "RECHAZADA",
-        "--confidence", "0.7", "--file", str(verdict_file), "--reviewed-sha", "def456", "--stage", "1",
+        "--confidence", "0.7", "--file", str(verdict_file), "--reviewed-sha", "def456",
     )
 
     events = events_of(harness_root, "verdict")
@@ -145,7 +144,7 @@ def test_verdict_appends_event_with_reviewer_actor_result_and_confidence(harness
     assert len(events) == 1
     assert events[0]["actor"] == "reviewer:" + REVIEWER_NAME
     assert events[0]["job_id"] == JOB_ID
-    assert events[0]["stage"] == 1
+    assert events[0]["stage"] is None
     assert events[0]["batch"] is None
     assert events[0]["iteration"] == 2
     assert events[0]["detail"]["result"] == "RECHAZADA"
@@ -156,7 +155,7 @@ def test_pause_appends_event_with_reason(harness_root):
     start_job(harness_root)
 
     exit_code = run(
-        harness_root, "pause", "--id", JOB_ID, "--reason", "low_confidence", "--detail", "Dudas", "--stage", "2"
+        harness_root, "pause", "--id", JOB_ID, "--reason", "low_confidence", "--detail", "Dudas"
     )
 
     events = events_of(harness_root, "pause")
@@ -164,13 +163,13 @@ def test_pause_appends_event_with_reason(harness_root):
     assert len(events) == 1
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
     assert events[0]["detail"]["reason"] == "low_confidence"
-    assert events[0]["detail"]["stages"] == [2]
+    assert "stages" not in events[0]["detail"]
     assert events[0]["detail"]["detail"] == "Dudas"
 
 
 def test_resume_appends_event_with_human_actor_and_decision(harness_root):
     start_job(harness_root)
-    run(harness_root, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Dudas", "--stage", "2")
+    run(harness_root, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Dudas")
 
     exit_code = run(harness_root, "resume", "--id", JOB_ID, "--decision", "approve")
 
@@ -180,11 +179,12 @@ def test_resume_appends_event_with_human_actor_and_decision(harness_root):
     assert events[0]["actor"] == ACTOR_HUMAN
     assert events[0]["job_id"] == JOB_ID
     assert events[0]["detail"]["decision"] == "approve"
+    assert "stages" not in events[0]["detail"]
 
 
 def test_resume_return_records_decision_return(harness_root):
     start_job(harness_root)
-    run(harness_root, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Dudas", "--stage", "2")
+    run(harness_root, "pause", "--id", JOB_ID, "--reason", "decision", "--detail", "Dudas")
     note = harness_root / ".harness" / "trabajos" / JOB_ID / "notas" / "n.md"
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text(NOTE_TEXT, encoding="utf-8")
@@ -231,7 +231,7 @@ def test_plan_path_without_prior_harness_dir_creates_it_and_records_event(tmp_pa
 
 
 def test_failing_subcommand_appends_no_event(harness_root):
-    exit_code = run(harness_root, "stage-set", "--id", "missing", "--stage", "1", "--status", "implementing")
+    exit_code = run(harness_root, "status-set", "--id", "missing", "--status", "implementing")
 
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert read_events(harness_root) == []
@@ -242,7 +242,7 @@ def test_read_only_subcommands_append_no_event(harness_root):
     before = len(read_events(harness_root))
 
     run(harness_root, "note-path", "--id", JOB_ID)
-    run(harness_root, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER_NAME, "--stage", "1")
+    run(harness_root, "verdict-path", "--id", JOB_ID, "--iteration", "1", "--reviewer", REVIEWER_NAME)
 
     assert before == 1
     assert len(read_events(harness_root)) == before
@@ -301,3 +301,11 @@ def test_state_command_does_not_create_the_database_when_it_does_not_exist(tmp_p
     assert exit_code == SUCCESS_EXIT_CODE
     assert (tmp_path / ".harness" / "board.json").exists()
     assert not (tmp_path / ".harness" / "traces.db").exists()
+
+
+def test_job_start_event_detail_has_path_title_and_branch_without_stages(harness_root):
+    start_job(harness_root)
+
+    detail = events_of(harness_root, "job_start")[0]["detail"]
+
+    assert detail == {"path": "completo", "title": "Demo", "branch": "feature/demo"}

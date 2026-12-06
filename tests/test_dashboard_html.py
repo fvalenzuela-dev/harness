@@ -27,7 +27,7 @@ FOCUS_FOUND_CARD = r"(\w+)\s*=\s*\w+\.find\([^;]*dataset\.jobId\s*===\s*focusedJ
 PHASES = tuple(value for name, value in vars(board).items() if name.startswith("PHASE_"))
 LABEL_MAPS = {
     "PHASE_LABELS": PHASES,
-    "STATUS_LABELS": board.STAGE_STATUSES,
+    "STATUS_LABELS": board.JOB_STATUSES,
     "PATH_LABELS": board.JOB_PATHS,
     "PAUSE_REASON_LABELS": board.PAUSE_REASONS,
     "VERDICT_LABELS": board.VERDICT_RESULTS,
@@ -213,29 +213,67 @@ def test_phase_order_uses_the_phase_constants():
     assert '"' not in declaration.group(1)
 
 
-def test_card_shows_the_stage_of_the_round_and_marks_batches_as_historic():
+def test_card_template_texts_describe_the_status_and_the_rejections_of_the_job():
     text = read_dashboard()
-    body = function_body(text, "buildCard")
 
-    assert "review.stage" in body
-    assert 'const TEXT_REVIEW_STAGE = "Etapa {stage}";' in text
-    assert 'const TEXT_BATCH = "Tanda {batch} (histórica)";' in text
-    assert "review.batch" in body
+    assert 'const TEXT_JOB_STATUS = "Estado: {status}";' in text
+    assert 'const TEXT_REJECTIONS = "Rechazos: {rejections}";' in text
+    assert 'const TEXT_ITERATION = "Iteración {iteration}";' in text
 
 
-def test_card_checks_the_stage_before_falling_back_to_the_historic_batch():
+def test_card_source_reads_the_status_the_iteration_and_the_rejections_of_the_job():
     body = function_body(read_dashboard(), "buildCard")
-    stage_branch = (
-        r"if \(review && review\.stage !== null && review\.stage !== undefined\) \{\s*"
-        r"parts\.push\(fill\(TEXT_REVIEW_STAGE, \{ stage: review\.stage \}\)\);\s*\}\s*"
-        r"else if \(review && review\.batch !== null && review\.batch !== undefined\) \{\s*"
-        r"parts\.push\(fill\(TEXT_BATCH, \{ batch: review\.batch \}\)\);"
-    )
 
-    assert re.search(stage_branch, body) is not None
+    assert "job.status" in body
+    assert "review.iteration" in body
+    assert "job.rejections" in body
+    assert "TEXT_JOB_STATUS" in body
+    assert "TEXT_REJECTIONS" in body
 
 
-def test_batch_wording_only_appears_in_the_historic_template():
-    lines = [line for line in read_dashboard().splitlines() if "Tanda" in line]
+def test_card_source_guards_the_version_3_fields_so_a_version_2_file_shows_only_the_phase():
+    body = function_body(read_dashboard(), "buildCard")
 
-    assert lines == ['const TEXT_BATCH = "Tanda {batch} (histórica)";']
+    assert re.search(r"if \(job\.status\) \{[^}]*TEXT_JOB_STATUS", body) is not None
+    assert re.search(r"if \(typeof job\.rejections === TYPE_NUMBER\) \{[^}]*TEXT_REJECTIONS", body) is not None
+
+
+def test_dashboard_source_never_reads_the_removed_stage_fields():
+    text = read_dashboard()
+
+    for removed in ("review.stage", "review.batch", "verdict.stage", "job.stages", "stage.status"):
+        assert removed not in text
+
+
+def test_dashboard_source_has_no_stage_or_batch_wording():
+    lines = [line for line in read_dashboard().splitlines() if re.search(r"etapa|tanda", line, re.IGNORECASE)]
+
+    assert lines == []
+
+
+def test_verdict_chip_template_has_no_stage_part():
+    text = read_dashboard()
+
+    assert 'const TEXT_VERDICT_CHIP = "{reviewer}: {result} ({confidence} %)";' in text
+    assert "TEXT_STAGE_PART" not in text
+
+
+def test_three_rejections_label_names_the_job_not_a_stage():
+    text = read_dashboard()
+
+    assert '"three_rejections": "Tres rechazos"' in text
+
+
+def test_job_status_label_is_declared_for_every_status_with_the_job_gender():
+    text = read_dashboard()
+
+    assert '"returned": "Devuelto"' in text
+    assert '"approved": "Aprobado"' in text
+    assert '"pending": "Pendiente"' in text
+
+
+def test_type_number_is_a_module_constant_next_to_type_string():
+    text = read_dashboard()
+
+    assert 'const TYPE_NUMBER = "number";' in text
+    assert '"number"' not in function_body(text, "buildCard")

@@ -2,16 +2,18 @@
 
 Nothing here writes to the database. Durations are always derived (``ended_at - started_at``,
 or ``now`` for what is still running); the clock is injected through ``now`` so results are
-deterministic. Stage and iteration are attributed by time, never stored:
+deterministic. Iteration (and, for old data, stage) is attributed by time, never stored:
 
-* ``architect-howard`` and ``planner`` belong to stage 0.
-* An ``implementer`` belongs to the stage of the last ``stage_set`` (``implementing`` or
-  ``returned``) before its start; its iteration is 1 + the ``review_start`` events of that
-  stage before it.
-* A reviewer belongs to the last ``review_start`` before its start (stage and iteration of
-  that round).
+* ``architect-howard`` and ``planner`` belong to stage 0 (planning).
+* An ``implementer`` of the last ``status_set`` (``implementing`` or ``returned``) before its
+  start has no stage; its iteration is 1 + the ``review_start`` events of the job before it.
+  An old ``stage_set`` (historical kind) still gives the stage of its events, and the latest
+  of both kinds wins.
+* A reviewer belongs to the last ``review_start`` before its start (iteration of that round;
+  its stage only when the old event carries one).
 
-Events written before stages stopped being grouped carry a ``batch`` and no ``stage``:
+Events written before the job stopped being split into stages keep their ``stage``, and the
+ones written before stages stopped being grouped carry a ``batch`` and no ``stage``:
 ``round_stage`` still resolves the stage of a round of one stage from ``detail.stages``, and a
 round of several stages has no stage, so its lane keeps the ``batch`` (the dashboard shows it
 as historical). New events leave ``batch`` empty.
@@ -33,7 +35,10 @@ import traces_store
 EVENT_LIMIT = 500
 KIND_PROMPT = traces_store.KIND_PROMPT
 KIND_TURN_END = traces_store.KIND_TURN_END
+KIND_SUBAGENT_START = "subagent_start"
 KIND_STAGE_SET = board.TRACE_KIND_STAGE_SET
+KIND_STATUS_SET = board.TRACE_KIND_STATUS_SET
+STATE_SET_KINDS = (KIND_STAGE_SET, KIND_STATUS_SET)
 KIND_REVIEW_START = board.TRACE_KIND_REVIEW_START
 KIND_PAUSE = board.TRACE_KIND_PAUSE
 KIND_RESUME = board.TRACE_KIND_RESUME
@@ -191,8 +196,9 @@ def job_agent_rows(conn: sqlite3.Connection, job_id: str) -> List[Row]:
 def round_stage(event: Row) -> Optional[int]:
     """Return the stage a ``review_start`` round belongs to, or ``None`` when it has none.
 
-    This is the only place that resolves the stage of a round: the ``stage`` column of new
-    events, or the single element of ``detail.stages`` of an old event of one stage.
+    This is the only place that resolves the stage of a round of old data: the ``stage`` column
+    of an old event, or the single element of ``detail.stages`` of an older one. Events of a job
+    without stages carry neither, so they resolve to ``None``.
     """
     if event["stage"] is not None:
         return event["stage"]
@@ -219,7 +225,7 @@ def _implementer_round(
     """Return ``(stage, iteration, batch)`` of an implementer from the events before its start."""
     sets = [
         event for event in before
-        if event["kind"] == KIND_STAGE_SET and event["detail"].get("status") in IMPLEMENTING_STATUSES
+        if event["kind"] in STATE_SET_KINDS and event["detail"].get("status") in IMPLEMENTING_STATUSES
     ]
     last = sets[-1] if sets else None
     stage = last["stage"] if last else None
@@ -279,12 +285,27 @@ def consumed_tokens(tokens: Dict[str, Optional[int]]) -> int:
     return sum(tokens[key] or 0 for key in CONSUMED_TOKEN_KEYS)
 
 
+def _first_start(agent: Row, events: Sequence[Row]) -> Optional[str]:
+    """Return when the agent first started, for attribution.
+
+    The ``SubagentStart`` hook overwrites ``started_at`` every time an agent is resumed with
+    ``SendMessage``, so the row keeps the start of its last turn; the earliest ``subagent_start``
+    event of the agent is its real first start.
+    """
+    starts = [
+        event["at"] for event in events
+        if event["kind"] == KIND_SUBAGENT_START and event["agent_id"] == agent["agent_id"]
+    ]
+    return min(starts, default=agent["started_at"])
+
+
 def _agent_lane(agent: Row, events: Sequence[Row], now: str) -> Row:
     """Build the timeline lane of an agent row."""
     is_main = agent["agent_id"].startswith(traces_store.MAIN_AGENT_PREFIX)
     agent_type = ORCHESTRATOR_TYPE if is_main else bare_agent_type(agent["agent_type"])
     stage, iteration, batch = (
-        (None, None, None) if is_main else _attribution(agent_type, agent["started_at"], events)
+        (None, None, None) if is_main
+        else _attribution(agent_type, _first_start(agent, events), events)
     )
     ended_at = agent.get("session_ended_at") if is_main else agent["ended_at"]
     lane = {
