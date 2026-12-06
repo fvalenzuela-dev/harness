@@ -611,3 +611,19 @@ def test_resumed_implementer_is_attributed_from_its_first_start_not_the_last(con
     )
 
     assert lane["iteration"] == 1
+
+
+def test_agent_with_a_single_start_is_attributed_normally(conn):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    add_event(conn, "status_set", 5, detail={"status": "implementing"})
+    add_event(conn, "review_start", 50, iteration=1, detail={})
+    add_event(conn, "status_set", 60, detail={"status": "returned"})
+    add_event(conn, "subagent_start", 70, agent_id="a-impl")
+    add_agent(conn, "a-impl", "harness:implementer", 70, 90)
+
+    lane = next(
+        lane for lane in traces_query.job_timeline(conn, JOB, now=at(300))
+        if lane["agent_id"] == "a-impl"
+    )
+
+    assert lane["iteration"] == 2

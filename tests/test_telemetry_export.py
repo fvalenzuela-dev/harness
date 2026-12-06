@@ -361,6 +361,16 @@ def test_stage_option_is_retired_and_points_to_complete(root, conn, tmp_path, ca
     assert not (tmp_path / "telemetry").exists()
 
 
+def test_stage_option_without_a_value_also_points_to_complete(root, conn, tmp_path, capsys):
+    seed_single_job(conn)
+
+    code = run_export(root, tmp_path, "--stage")
+
+    assert code == FAILURE
+    assert "--complete" in capsys.readouterr().err
+    assert not (tmp_path / "telemetry").exists()
+
+
 def test_batch_option_no_longer_exists(root, conn, tmp_path, capsys):
     seed_single_job(conn)
 
