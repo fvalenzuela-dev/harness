@@ -1,10 +1,12 @@
 """Structural checks for the orchestrator skills: frontmatter, moved rules and valid references."""
 
+import argparse
 import json
 import re
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Set, Tuple
 
+import backlog
 import board
 import pytest
 import telemetry_export
@@ -40,6 +42,7 @@ REFERENCE_SOURCES = ["AGENTS.md", "README.md", "agents/*.md", "skills/*/SKILL.md
 NEW_SKILLS = ["full-path", "direct-path", "paused-job"]
 REFERENCE_FILES = [SIGUIENTE_COMMAND, SELF_EVALUATION_SKILL]
 
+TELEMETRY_COMPLETE_MARKER = "telemetry_export.py\" --root \"$(git rev-parse --show-toplevel)\" --id <id> --complete"
 OMISSION_RULE = "un revisor que no responde o no entrega el bloque de veredicto cuenta como confianza < 0.7"
 
 MOVED_RULES = {
@@ -51,32 +54,42 @@ MOVED_RULES = {
         "Plan cambió:",
         "board.py combine",
         "next-k",
-        "diff-check --base <base> --mode stage",
+        "board.py combine --id <id>",
+        "diff-check --base <base> --mode complete",
         "review-start",
-        "--stage <N>",
+        "--iteration <i>",
+        "espera su decisión",
+        "solo tiene `next` y `mark`",
+        "`- [ ] <pedido>`",
         "`approve`: ",
         "Declara en `review-start` solo a los revisores que participan",
         "Si `pause.reason` es `three_rejections`",
         "Antes de pedirla corre el exportador",
-        "base siguiente",
-        "Cierre de etapa",
-        "una línea por etapa",
-        "telemetry_export.py\" --root \"$(git rev-parse --show-toplevel)\" --id <id> --stage <N>",
+        "## 4. Cierre del trabajo",
+        "una línea por ronda de revisión",
+        TELEMETRY_COMPLETE_MARKER,
         "architect-howard",
-        "antes de cualquier `stage-set … returned`",
-        "(y `🔁 Devuelta` en el plan) y luego `pause --stage <N>`",
-        "--reason <pause.reason> --stage <N> --detail <pause.detail>",
+        "antes de cualquier `status-set … returned`",
+        "(y `🔁 Devuelto` en el plan) y luego `pause --id <id> --reason three_rejections",
+        "--reason <pause.reason> --detail <pause.detail>",
+        "`Plan cambió: sí` o `Plan cambió: no`",
+        "\"Cobertura global\" y \"Mutación (si aplica)\"",
+        "`next-k --id <id>`",
+        "avisa a los revisores en el encargo",
+        "la ruta del plan y el **SHA base del trabajo**",
         "`reasons` de `combine`",
         "ruta **absoluta**",
         "`rejection_base`",
         "nunca entra en la pausa",
         "Nunca se trabaja sobre una protegida",
-        "Cierra el trabajo con `close`",
+        "Cierra el trabajo con `close --id <id> --result approved`",
         "un `implementer` nuevo",
         "o sus respuestas cambian la propuesta",
-        "`✅ Aprobada` en el plan",
-        "`🔁 Devuelta` en el plan",
-        "`🔍 En revisión` en el plan",
+        "`✅ Completado` en el plan",
+        "`🔁 Devuelto` en el plan",
+        "`🔍 En revisión`",
+        "`🔨 En implementación`",
+        "`✋ Esperando usuario`",
     ],
     "direct-path": [
         "Lo hago directo",
@@ -86,27 +99,31 @@ MOVED_RULES = {
         "harness:full-path",
         "harness:self-evaluation",
         "harness:paused-job",
-        "ámbito `<id>` sin `-E<N>`",
+        "ámbito `<id>`: `(<id>)`",
         "revisión <k>:",
         "Ante la duda, rama nueva",
-        "`job-start --path directo`",
+        "`job-start --id <id> --title <título> --path directo --branch <rama>`",
         "que el `test-reviewer` no participa",
         "evidencia TDD básica",
-        "`combine` no cuenta rechazos en el camino directo",
-        "registras la pausa con `pause --reason three_rejections --detail <texto>` sin `--stage`",
+        "`combine` cuenta los rechazos del trabajo y decide `three_rejections`",
+        "primero `status-set … returned` y luego `pause --id <id> --reason three_rejections",
+        "antes de cualquier `status-set … returned`",
+        "`status-set --id <id> --status implementing`",
+        "`status-set --id <id> --status reviewing`",
+        "`status-set --id <id> --status approved`",
+        "la línea `Plan cambió: no`",
         "(el exportador calcula `reanudado`)",
         "una ruta relativa a la raíz del proyecto hace fallar",
-        "los 3 rechazos los cuentas tú",
         "se devuelve aunque otro revisor dude",
-        "`next-k --id <id>` sin `--stage`",
-        "`verdict --file` con la ruta **absoluta**",
+        "`next-k --id <id>`",
+        "`verdict-path --id <id> --iteration <i> --reviewer reviewer`",
         "`reanudado: true`",
         "Esto creció: paso al flujo completo porque",
         "registra el plan con `job-start --plan <ruta>`",
         "haz push de la rama",
-        "sin pedir `--stage`",
-        "`approve`: sigue con el cierre",
-        "SHA base de la etapa 1",
+        "`approve`: `status-set --id <id> --status approved` y sigue con el cierre",
+        "commits con ámbito `(<id>)` ya son los del plan",
+        "el SHA base del trabajo completo es el SHA base del camino directo",
     ],
     "paused-job": [
         "disable-model-invocation",
@@ -120,16 +137,16 @@ MOVED_RULES = {
         "ignóralo y dilo en una línea",
         "una línea JSON con la pausa que quitó",
         "Si el plan no está en esa ruta",
-        "`next-k --id <id> --stage <N>`",
+        "`next-k --id <id>`",
         "no relaja `T-12`",
-        "`✅ Aprobada` en el plan",
-        "`🔁 Devuelta` en el plan",
+        "`✅ Completado` en el plan",
+        "`🔁 Devuelto` en el plan",
         "aprobada por una persona",
         "un `implementer` nuevo",
         "ahora - since",
         "no salta ningún control posterior",
-        "Cierra la etapa como siempre",
-        "en la misma etapa",
+        "Cierra el trabajo como siempre",
+        "`{\"since\", \"reason\", \"detail\", \"decision\"}`",
     ],
     ORCHESTRATOR: [
         "Invariantes",
@@ -140,9 +157,10 @@ MOVED_RULES = {
         "`next-k`",
         "`diff-check`",
         "`review-start`",
-        "plan por etapas y revisores",
-        "apruebas una etapa",
-        "--stage \"N\\|nombre\"",
+        "plan de una sola vez y revisores",
+        "apruebas el trabajo",
+        "`status-set`",
+        "`--mode complete`",
         "si el archivo se pierde se vuelve a crear desde el plan",
         "cierre del plan",
         "arquitecto sin `.harness/`",
@@ -651,12 +669,13 @@ def test_verdict_contract_has_a_single_block_without_batch_vocabulary():
     assert batch_vocabulary_lines(section) == []
 
 
-def test_full_path_pause_step_states_the_returned_stage_set_once():
-    text = read_destination("skills/full-path/SKILL.md")
-    lines = [line for line in text.splitlines() if "three_rejections" in line and "stage-set" in line]
+@pytest.mark.parametrize("name", ["full-path", "direct-path"])
+def test_pause_step_states_the_returned_status_set_once(name):
+    text = read_skill(name)
+    lines = [line for line in text.splitlines() if "three_rejections" in line and "status-set" in line]
 
     assert len(lines) == 1
-    assert lines[0].count("stage-set … returned") == 1
+    assert lines[0].count("status-set … returned") == 1
 
 
 def test_self_evaluation_examples_match_the_lines_the_exporter_writes():
@@ -925,3 +944,153 @@ def test_agents_catalog_rows_of_the_work_agents_do_not_mention_stages(agent):
 
 def test_agents_implementer_row_names_the_id_commit_scope():
     assert IMPLEMENTER_CATALOG_SCOPE_MARKER in agents_row("| [`implementer`]")
+
+
+PROCEDURE_FILES = [
+    ORCHESTRATOR,
+    "skills/full-path/SKILL.md",
+    "skills/direct-path/SKILL.md",
+    "skills/paused-job/SKILL.md",
+    "commands/retomar.md",
+]
+RETIRED_PROCEDURE_TOKENS = ["--stage", "stage-set", "-E<N>", "e<N>-i", "stages"]
+RETIRED_DIRECT_COUNT_PHRASES = ["los 3 rechazos los cuentas tú", "el contador es tuyo", "no cuenta rechazos"]
+PLAN_STATE_LABELS = [
+    "⬜ Pendiente",
+    "🔨 En implementación",
+    "🔍 En revisión",
+    "🔁 Devuelto",
+    "✋ Esperando usuario",
+    "✅ Completado",
+]
+PLAN_STATE_PATTERN = re.compile(r"`([⬜🔨🔍🔁✋✅] [^`(]+)`")
+PLAN_STATE_PROCEDURES = ["skills/full-path/SKILL.md", "skills/paused-job/SKILL.md"]
+BOARD_COMMAND_PATTERN = re.compile(r"(?:board\.py\"? )?([a-z][a-z-]*) (--id[^`\n]*)")
+OPTION_PATTERN = re.compile(r"--[a-z][a-z-]*")
+STATUS_VALUE_PATTERN = re.compile(r"--status (\w+)")
+TELEMETRY_MODE_PATTERN = re.compile(r"telemetry_export\.py\"? .*?--id <id> (--[a-z]+)")
+REQUIRED_CITED_COMMANDS = {
+    "skills/full-path/SKILL.md": {
+        "job-start", "status-set", "review-start", "verdict-path", "verdict", "combine", "next-k", "pause", "close",
+    },
+    "skills/direct-path/SKILL.md": {
+        "job-start", "status-set", "review-start", "verdict-path", "verdict", "combine", "next-k", "pause", "close",
+    },
+    "skills/paused-job/SKILL.md": {"resume", "next-k"},
+    "commands/retomar.md": {"resume", "note-path"},
+}
+FULL_PATH_CYCLE_ORDER = [
+    "job-start --id",
+    "diff-check --base <base> --mode complete",
+    "review-start --id",
+    "verdict-path --id",
+    "board.py combine --id <id>",
+    "SendMessage",
+    "next-k --id <id>",
+    TELEMETRY_COMPLETE_MARKER,
+]
+BACKLOG_SUBCOMMANDS = {"next", "mark"}
+BACKLOG_CLAIM = "solo tiene `next` y `mark`"
+STATUS_SET_ROW_PREFIX = "| `status-set`"
+
+
+def subcommand_options(parser: argparse.ArgumentParser) -> Dict[str, Set[str]]:
+    """Return the option strings of every subcommand of ``parser``, keyed by subcommand name."""
+    action = next(item for item in parser._actions if isinstance(item, argparse._SubParsersAction))
+    return {
+        name: {option for item in sub._actions for option in item.option_strings}
+        for name, sub in action.choices.items()
+    }
+
+
+def cited_board_commands(text: str) -> List[Tuple[str, List[str]]]:
+    """Return ``(subcommand, options)`` for each ``<subcommand> --id ...`` command cited in ``text``."""
+    return [
+        (match.group(1), OPTION_PATTERN.findall(match.group(2)))
+        for match in BOARD_COMMAND_PATTERN.finditer(text)
+    ]
+
+
+@pytest.mark.parametrize("relative", PROCEDURE_FILES)
+def test_procedure_files_do_not_mention_stages(relative):
+    text = read_destination(relative)
+
+    assert [token for token in RETIRED_PROCEDURE_TOKENS if token in text] == []
+    assert STAGE_WORD_PATTERN.search(text) is None
+
+
+def test_full_path_cites_the_single_cycle_in_order():
+    text = read_skill("full-path")
+
+    positions = [text.find(marker) for marker in FULL_PATH_CYCLE_ORDER]
+
+    assert -1 not in positions
+    assert positions == sorted(positions)
+
+
+def test_direct_path_leaves_the_rejection_limit_to_combine():
+    text = read_skill("direct-path")
+
+    assert [phrase for phrase in RETIRED_DIRECT_COUNT_PHRASES if phrase in text] == []
+
+
+@pytest.mark.parametrize("relative", sorted(REQUIRED_CITED_COMMANDS))
+def test_board_commands_cited_by_the_procedure_exist_with_their_options(relative):
+    cli = subcommand_options(board.build_parser())
+    cited = cited_board_commands(read_destination(relative))
+
+    unknown = [name for name, _ in cited if name not in cli]
+    unknown += [
+        f"{name} {option}" for name, options in cited if name in cli for option in options if option not in cli[name]
+    ]
+
+    assert unknown == []
+    assert REQUIRED_CITED_COMMANDS[relative] <= {name for name, _ in cited}
+
+
+@pytest.mark.parametrize("relative", PROCEDURE_FILES)
+def test_status_values_cited_by_the_procedure_are_job_statuses(relative):
+    cited = STATUS_VALUE_PATTERN.findall(read_destination(relative))
+
+    assert [status for status in cited if status not in board.JOB_STATUSES] == []
+
+
+def test_telemetry_modes_cited_by_the_procedure_exist(capsys):
+    with pytest.raises(SystemExit):
+        telemetry_export.main(["--help"])
+    help_text = capsys.readouterr().out
+    cited = [
+        mode
+        for relative in PROCEDURE_FILES
+        for mode in TELEMETRY_MODE_PATTERN.findall(read_destination(relative))
+    ]
+
+    assert cited
+    assert [mode for mode in cited if mode not in help_text] == []
+
+
+def test_planner_lists_the_plan_states_the_procedure_uses():
+    text = read_destination(PLANNER)
+
+    assert [label for label in PLAN_STATE_LABELS if f"`{label}`" not in text] == []
+
+
+@pytest.mark.parametrize("relative", PLAN_STATE_PROCEDURES)
+def test_procedure_plan_states_are_the_planner_states(relative):
+    used = PLAN_STATE_PATTERN.findall(read_destination(relative))
+
+    assert used
+    assert [label for label in used if label not in PLAN_STATE_LABELS] == []
+
+
+def test_full_path_backlog_claim_matches_the_backlog_script():
+    action = next(item for item in backlog.build_parser()._actions if isinstance(item, argparse._SubParsersAction))
+
+    assert set(action.choices) == BACKLOG_SUBCOMMANDS
+    assert BACKLOG_CLAIM in read_skill("full-path")
+
+
+def test_core_subcommand_table_lists_status_set():
+    rows = [line for line in core_body().splitlines() if line.startswith(STATUS_SET_ROW_PREFIX)]
+
+    assert len(rows) == 1
