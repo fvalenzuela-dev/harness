@@ -462,7 +462,7 @@ def direct_threshold_phrases() -> List[str]:
 
 def stage_threshold_phrases() -> List[str]:
     """Return the numeric phrases of the stage size limits that live in planner, full-path and board.py."""
-    return ["400 líneas", f"{board.MAX_STAGE_LINES} líneas", f"{board.MAX_STAGE_FILES} archivos"]
+    return ["400 líneas", f"{board.MAX_COMPLETE_LINES} líneas", f"{board.MAX_COMPLETE_FILES} archivos"]
 
 
 def smoke_section() -> str:
