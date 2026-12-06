@@ -593,3 +593,21 @@ def test_a_status_set_that_is_not_implementing_does_not_attribute_the_implemente
     lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["impl-x"]
 
     assert lane["stage"] == 2
+
+
+def test_resumed_implementer_is_attributed_from_its_first_start_not_the_last(conn):
+    add_event(conn, "job_start", 0, detail={"title": "T", "branch": "b"})
+    add_event(conn, "status_set", 5, detail={"status": "implementing"})
+    add_event(conn, "subagent_start", 10, agent_id="a-impl")
+    add_event(conn, "subagent_stop", 100, agent_id="a-impl")
+    add_event(conn, "review_start", 100, iteration=1, detail={})
+    add_event(conn, "status_set", 160, detail={"status": "returned"})
+    add_event(conn, "subagent_start", 200, agent_id="a-impl")
+    add_agent(conn, "a-impl", "harness:implementer", 200, 250)
+
+    lane = next(
+        lane for lane in traces_query.job_timeline(conn, JOB, now=at(300))
+        if lane["agent_id"] == "a-impl"
+    )
+
+    assert lane["iteration"] == 1
