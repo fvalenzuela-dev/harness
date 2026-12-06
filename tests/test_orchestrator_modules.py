@@ -869,6 +869,8 @@ INCREMENTAL_DIFF_MARKER = "<ultimo>..HEAD"
 REVIEWERS_WITH_BASE = [REVIEWER_PROMPT, TEST_REVIEWER_PROMPT]
 COMPLETE_MEASURE_MARKER = "diff-check --mode complete"
 BASELINE_COVERAGE_MARKER = "cobertura global de referencia"
+BASELINE_ONCE_MARKERS = ["una sola vez", "en la base"]
+LOWER_CONFIDENCE_MARKER = "baja la confianza"
 WORK_CATALOG_AGENTS = ["implementer", "reviewer", "test-reviewer"]
 IMPLEMENTER_CATALOG_SCOPE_MARKER = "`<id>`"
 
@@ -896,13 +898,22 @@ def test_reviewers_receive_the_work_base_sha_and_review_the_incremental_diff(rel
     assert INCREMENTAL_DIFF_MARKER in text
 
 
+def lines_with(text: str, marker: str) -> List[str]:
+    """Return the lines of ``text`` that contain ``marker``."""
+    return [line for line in text.splitlines() if marker in line]
+
+
 @pytest.mark.parametrize("relative", REVIEWERS_WITH_BASE)
 def test_reviewers_lower_confidence_when_the_complete_size_measure_was_exceeded(relative):
-    assert COMPLETE_MEASURE_MARKER in read_destination(relative)
+    lines = lines_with(read_destination(relative), COMPLETE_MEASURE_MARKER)
+
+    assert any(LOWER_CONFIDENCE_MARKER in line for line in lines)
 
 
 def test_test_reviewer_measures_the_reference_coverage_once_on_the_base():
-    assert BASELINE_COVERAGE_MARKER in read_destination(TEST_REVIEWER_PROMPT)
+    lines = lines_with(read_destination(TEST_REVIEWER_PROMPT), BASELINE_COVERAGE_MARKER)
+
+    assert any(all(marker in line for marker in BASELINE_ONCE_MARKERS) for line in lines)
 
 
 @pytest.mark.parametrize("agent", WORK_CATALOG_AGENTS)
