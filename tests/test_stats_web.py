@@ -40,7 +40,7 @@ PARAM_MARK = "*"
 QUERY_MARK = "?"
 EXPECTED_FORMATS = (
     ("seconds", "FORMAT_SECONDS"), ("percent", "FORMAT_PERCENT"), ("error_rate", "FORMAT_FRACTION"),
-    ("avg_rejections_per_stage", "FORMAT_DECIMAL"), ("stage", "FORMAT_DECIMAL"),
+    ("avg_rejections_per_job", "FORMAT_DECIMAL"),
 )
 FORMAT_ENTRY = re.compile(r'"([a-z0-9_]+)": (FORMAT_[A-Z]+)')
 NO_DATA_CONSTANT = re.compile(r'const TEXT_NO_DATA = "Sin datos";')
@@ -75,7 +75,7 @@ def seeded_payloads(tmp_path):
     add_tool(conn, "t1", "impl", JOB, "Bash", 11, 12, "ok")
     add_tool(conn, "t2", "impl", JOB, "Bash", 13, 14, "error")
     add_event(conn, "review_start", 60, JOB, batch=1, iteration=1, detail={"stages": [1]})
-    add_verdict(conn, 70, JOB, 1, "RECHAZADA")
+    add_verdict(conn, 70, JOB, None, "RECHAZADA", batch=None)
     add_event(conn, "pause", 80, JOB, detail={"reason": "x"})
     add_event(conn, "resume", 90, JOB, actor="human", detail={"decision": "approve"})
     payloads = (traces_stats.job_stats(conn, JOB, now=at(200)), traces_stats.overall_stats(conn, now=at(200)))
@@ -253,7 +253,7 @@ def test_every_numeric_key_of_the_api_has_a_spanish_label_and_a_format(seeded_pa
     keys = set().union(*(numeric_keys(payload) for payload in seeded_payloads))
     labels = set(label_map_keys(text, "STAT_LABELS"))
 
-    assert "tokens" in keys and "median_seconds" in keys and "avg_rejections_per_stage" in keys
+    assert "tokens" in keys and "median_seconds" in keys and "avg_rejections_per_job" in keys
     assert sorted(keys - labels) == []
     assert set(label_map_keys(text, "STAT_FORMATS")) == labels
 
@@ -298,19 +298,30 @@ def test_server_whitelist_serves_the_real_stats_js(tmp_path):
     assert served == str(STATS_PATH.resolve())
 
 
-def test_stats_script_reads_the_rounds_by_stage_the_api_returns():
+def test_stats_script_reads_the_rounds_and_rejections_of_the_job():
     source = read_source(STATS_PATH)
 
-    assert "rounds_by_stage" in source
+    assert "stats.rounds" in source and "stats.rejections" in source
+    assert "rounds_by_stage" not in source
+    assert "rejections_by_stage" not in source
     assert "rounds_by_batch" not in source
 
 
-def test_stats_script_titles_rounds_by_stage_and_labels_historic_rows():
-    source = read_source(STATS_PATH)
+def test_stats_script_labels_the_job_totals_and_the_per_job_average():
+    source = read_stats()
 
-    assert 'const TEXT_ROUNDS_TITLE = "Rondas de revisión por etapa";' in source
-    assert 'const TEXT_NO_STAGE_HISTORIC = "Sin etapa (histórica)";' in source
-    assert 'const TEXT_STAGE_COLUMN = "Etapa";' in source
+    assert '"rounds": "Rondas de revisión"' in source
+    assert '"rejections": "Rechazos"' in source
+    assert '"avg_rejections_per_job": "Rechazos promedio por trabajo"' in source
+    assert "Etapa" not in source and "etapa" not in source
+
+
+def test_stats_script_shows_the_job_totals_in_the_summary_without_failing_on_old_data():
+    body = function_body(read_stats(), "paintJob")
+
+    assert '["rounds", stats.rounds]' in body
+    assert '["rejections", stats.rejections]' in body
+    assert "_by_stage" not in body
 
 
 def test_stats_script_no_longer_mentions_batches():

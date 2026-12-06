@@ -82,7 +82,7 @@ def test_agent_tool_call_without_close_has_no_duration(conn):
     assert call["duration_seconds"] is None
 
 
-def test_job_stats_counts_rejections_per_stage(conn):
+def test_job_stats_counts_the_rejections_of_the_job(conn):
     add_verdict(conn, 10, JOB, 1, REJECTED, iteration=1)
     add_verdict(conn, 20, JOB, 1, REJECTED, iteration=2)
     add_verdict(conn, 30, JOB, 1, APPROVED, iteration=3)
@@ -90,9 +90,31 @@ def test_job_stats_counts_rejections_per_stage(conn):
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    rejections = by_key(stats["rejections_by_stage"], "stage")
-    assert rejections[1]["rejections"] == 2
-    assert rejections[2]["rejections"] == 0
+    assert stats["rejections"] == 2
+
+
+def test_job_stats_of_a_job_without_stages_counts_two_rounds_and_one_rejection(conn):
+    add_event(conn, "review_start", 10, JOB, iteration=1, detail={})
+    add_verdict(conn, 11, JOB, None, REJECTED, iteration=1, batch=None)
+    add_event(conn, "review_start", 20, JOB, iteration=2, detail={})
+    add_verdict(conn, 21, JOB, None, APPROVED, iteration=2, batch=None)
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert stats["rounds"] == 2
+    assert stats["rejections"] == 1
+    assert "rounds_by_stage" not in stats
+    assert "rejections_by_stage" not in stats
+
+
+def test_job_stats_adds_the_old_rejections_of_every_stage_into_the_job_total(conn):
+    add_verdict(conn, 10, JOB, 1, REJECTED)
+    add_verdict(conn, 20, JOB, 3, REJECTED, iteration=1)
+    add_verdict(conn, 30, JOB, 3, REJECTED, iteration=2)
+
+    stats = traces_stats.job_stats(conn, JOB, now=at(100))
+
+    assert stats["rejections"] == 3
 
 
 def test_job_stats_harness_time_is_total_minus_human_waits(conn):
@@ -167,14 +189,14 @@ def test_job_stats_tool_error_rate_is_none_without_closed_calls(conn):
     assert by_key(stats["tools"], "tool_name")["Bash"]["error_rate"] is None
 
 
-def test_job_stats_counts_review_rounds_per_stage(conn):
+def test_job_stats_adds_the_old_rounds_of_every_stage_into_the_job_total(conn):
     for seconds, stage, iteration in ((10, 1, 1), (20, 1, 2), (30, 2, 1)):
         add_event(conn, "review_start", seconds, JOB, stage=stage, iteration=iteration,
                   detail={"stages": [stage]})
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert stats["rounds_by_stage"] == [{"stage": 1, "rounds": 2}, {"stage": 2, "rounds": 1}]
+    assert stats["rounds"] == 3
 
 
 def test_job_stats_has_no_rounds_by_batch(conn):
@@ -183,32 +205,32 @@ def test_job_stats_has_no_rounds_by_batch(conn):
     assert "rounds_by_batch" not in stats
 
 
-def test_job_stats_puts_old_rounds_of_several_stages_last_under_a_null_stage(conn):
+def test_job_stats_counts_old_rounds_of_several_stages_in_the_total(conn):
     add_event(conn, "review_start", 10, JOB, batch=1, iteration=1, detail={"stages": [1, 2]})
     add_event(conn, "review_start", 20, JOB, batch=1, iteration=2, detail={"stages": [1, 2]})
     add_event(conn, "review_start", 30, JOB, stage=3, iteration=1, detail={"stages": [3]})
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert stats["rounds_by_stage"] == [{"stage": 3, "rounds": 1}, {"stage": None, "rounds": 2}]
+    assert stats["rounds"] == 3
 
 
-def test_job_stats_reads_the_stage_of_an_old_round_of_one_stage(conn):
+def test_job_stats_counts_an_old_round_of_one_stage(conn):
     add_event(conn, "review_start", 10, JOB, batch=1, iteration=1, detail={"stages": [2]})
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert stats["rounds_by_stage"] == [{"stage": 2, "rounds": 1}]
+    assert stats["rounds"] == 1
 
 
-def test_rejections_of_new_data_count_per_stage_and_iteration(conn):
+def test_rejections_of_new_data_count_per_iteration(conn):
     add_verdict(conn, 10, JOB, 1, REJECTED, batch=None)
     add_verdict(conn, 11, JOB, 1, REJECTED, reviewer="test-reviewer", batch=None)
     add_verdict(conn, 20, JOB, 1, REJECTED, iteration=2, batch=None)
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 2
+    assert stats["rejections"] == 2
 
 
 def test_job_stats_approvals_split_reviewers_from_the_person(conn):
@@ -264,7 +286,8 @@ def test_overall_stats_without_jobs_has_zeros_and_none(conn):
     assert stats["job_count"] == 0
     assert stats["agent_durations"] == []
     assert stats["avg_tokens_per_job"] is None
-    assert stats["avg_rejections_per_stage"] is None
+    assert stats["avg_rejections_per_job"] is None
+    assert "avg_rejections_per_stage" not in stats
     assert stats["human_wait_percent"] is None
     assert stats["approvals"] == {"reviewers": 0, "human": 0}
 
@@ -278,15 +301,15 @@ def test_overall_stats_average_tokens_per_job(conn):
     assert stats["avg_tokens_per_job"] == 20
 
 
-def test_overall_stats_average_rejections_per_stage(conn):
-    add_verdict(conn, 10, OTHER_JOB, 1, REJECTED, iteration=1)
-    add_verdict(conn, 11, OTHER_JOB, 1, REJECTED, iteration=2)
-    add_verdict(conn, 12, OTHER_JOB, 1, APPROVED, iteration=3)
-    add_verdict(conn, 13, THIRD_JOB, 1, APPROVED)
+def test_overall_stats_average_rejections_per_job(conn):
+    add_verdict(conn, 10, OTHER_JOB, None, REJECTED, iteration=1, batch=None)
+    add_verdict(conn, 20, THIRD_JOB, None, REJECTED, iteration=1, batch=None)
+    add_verdict(conn, 21, THIRD_JOB, None, REJECTED, iteration=2, batch=None)
+    add_verdict(conn, 22, THIRD_JOB, None, REJECTED, iteration=3, batch=None)
 
     stats = traces_stats.overall_stats(conn, now=at(2000))
 
-    assert stats["avg_rejections_per_stage"] == 1
+    assert stats["avg_rejections_per_job"] == 2.0
 
 
 def test_overall_stats_human_wait_percent(conn):
@@ -324,7 +347,7 @@ def test_two_reviewers_rejecting_the_same_round_count_one_rejection(conn):
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 1
+    assert stats["rejections"] == 1
 
 
 def test_a_re_registered_verdict_counts_once_and_the_last_one_wins(conn):
@@ -335,9 +358,7 @@ def test_a_re_registered_verdict_counts_once_and_the_last_one_wins(conn):
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    rejections = by_key(stats["rejections_by_stage"], "stage")
-    assert rejections[1]["rejections"] == 0
-    assert rejections[2]["rejections"] == 1
+    assert stats["rejections"] == 1
     assert stats["approvals"]["reviewers"] == 1
 
 
@@ -352,7 +373,7 @@ def test_reviewer_approvals_are_counted_per_reviewer_stage_and_iteration(conn):
     assert stats["approvals"]["reviewers"] == 3
 
 
-def test_stages_and_batches_are_sorted_numerically_with_none_last(conn):
+def test_rejections_and_rounds_of_old_and_new_data_are_summed_in_one_total(conn):
     for stage in (10, 2, None):
         add_verdict(conn, 10, JOB, stage, REJECTED)
     for stage in (10, 2, None):
@@ -360,8 +381,8 @@ def test_stages_and_batches_are_sorted_numerically_with_none_last(conn):
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert [item["stage"] for item in stats["rejections_by_stage"]] == [2, 10, None]
-    assert [item["stage"] for item in stats["rounds_by_stage"]] == [2, 10, None]
+    assert stats["rejections"] == 3
+    assert stats["rounds"] == 3
 
 
 MAIN_AGENT = "main:" + SESSION
@@ -400,7 +421,7 @@ def test_the_same_stage_rejected_in_two_batches_counts_both_rejections(conn):
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 2
+    assert stats["rejections"] == 2
 
 
 def test_a_verdict_of_another_batch_does_not_replace_a_rejection(conn):
@@ -409,5 +430,5 @@ def test_a_verdict_of_another_batch_does_not_replace_a_rejection(conn):
 
     stats = traces_stats.job_stats(conn, JOB, now=at(100))
 
-    assert by_key(stats["rejections_by_stage"], "stage")[1]["rejections"] == 1
+    assert stats["rejections"] == 1
     assert stats["approvals"]["reviewers"] == 1

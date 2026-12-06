@@ -32,6 +32,11 @@ def stage_set(conn, seconds, stage, status="implementing", batch=None):
     add_event(conn, "stage_set", seconds, batch=batch, stage=stage, detail={"status": status})
 
 
+def status_set(conn, seconds, status="implementing"):
+    """A ``status_set`` of a job without stages (no ``stage`` column)."""
+    add_event(conn, "status_set", seconds, detail={"status": status})
+
+
 def review_start(conn, seconds, stage, iteration):
     add_event(
         conn, "review_start", seconds, stage=stage, iteration=iteration,
@@ -550,3 +555,41 @@ def test_implementer_of_an_old_batch_with_several_stages_since_the_last_review_h
     lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["old-impl"]
 
     assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, 1, 1)
+
+
+def test_implementers_and_reviewers_of_a_job_without_stages_are_attributed_by_iteration(conn):
+    status_set(conn, 5)
+    add_agent(conn, "impl-a", "implementer", 6, 30)
+    review_start(conn, 31, None, 1)
+    add_agent(conn, "rev-a", "reviewer", 32, 40)
+    status_set(conn, 50, status="returned")
+    add_agent(conn, "impl-b", "implementer", 51, 70)
+    review_start(conn, 71, None, 2)
+    add_agent(conn, "rev-b", "reviewer", 72, 80)
+
+    lanes = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(1000)))
+
+    assert [(lanes[name]["stage"], lanes[name]["iteration"], lanes[name]["batch"])
+            for name in ("impl-a", "impl-b", "rev-a", "rev-b")] == [
+        (None, 1, None), (None, 2, None), (None, 1, None), (None, 2, None),
+    ]
+
+
+def test_a_later_status_set_wins_over_an_older_stage_set(conn):
+    stage_set(conn, 5, 2)
+    status_set(conn, 20, status="returned")
+    add_agent(conn, "impl-new", "implementer", 21, 40)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["impl-new"]
+
+    assert (lane["stage"], lane["iteration"], lane["batch"]) == (None, 1, None)
+
+
+def test_a_status_set_that_is_not_implementing_does_not_attribute_the_implementer(conn):
+    stage_set(conn, 5, 2)
+    status_set(conn, 20, status="reviewing")
+    add_agent(conn, "impl-x", "implementer", 21, 40)
+
+    lane = lanes_by_id(traces_query.job_timeline(conn, JOB, now=at(100)))["impl-x"]
+
+    assert lane["stage"] == 2
