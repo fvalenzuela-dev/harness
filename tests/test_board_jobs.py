@@ -682,3 +682,44 @@ def test_every_command_with_an_id_rejects_one_that_could_leave_the_jobs_folder(t
     assert "El valor de --id no es válido" in capsys.readouterr().err
     assert board_path(tmp_path).read_bytes() == before
     assert not (tmp_path / ".harness" / "trabajos").exists()
+
+
+RETIRED_OPTION_COMMANDS = [
+    ("job-start", "--title", "Demo", "--path", "completo", "--branch", BRANCH),
+    ("review-start", "--iteration", "1", "--base-sha", "abc1234", "--reviewer", "reviewer"),
+    ("verdict-path", "--iteration", "1", "--reviewer", "reviewer"),
+    (
+        "verdict", "--reviewer", "reviewer", "--result", "APROBADA", "--confidence", "0.9",
+        "--file", "x.md", "--reviewed-sha", "abc1234",
+    ),
+    ("pause", "--reason", "decision", "--detail", "Detalle"),
+]
+
+
+@pytest.mark.parametrize(
+    "command", RETIRED_OPTION_COMMANDS, ids=[command[0] for command in RETIRED_OPTION_COMMANDS]
+)
+def test_the_retired_stage_option_message_names_the_command_and_what_to_do(tmp_path, capsys, command):
+    start_job(tmp_path)
+    capsys.readouterr()
+
+    exit_code = run(tmp_path, command[0], "--id", JOB_ID, *command[1:], "--stage", "1")
+
+    error = capsys.readouterr().err.strip()
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert error == (
+        "La opción --stage ya no se usa en %s: el trabajo se revisa de una sola vez, sin etapas. "
+        "Quite --stage y vuelva a ejecutar el comando." % command[0]
+    )
+
+
+def test_the_stage_set_message_points_to_status_set_with_its_options(tmp_path, capsys):
+    capsys.readouterr()
+
+    exit_code = run(tmp_path, "stage-set", "--id", JOB_ID)
+
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert capsys.readouterr().err.strip() == (
+        "El subcomando stage-set ya no existe: el estado es del trabajo, no de una etapa. "
+        "Use status-set --id ID --status ESTADO."
+    )

@@ -140,7 +140,7 @@ def test_round_without_expected_reviewers_pauses():
 
     assert outcome["action"] == "pause"
     assert outcome["pause"]["reason"] == "low_confidence"
-    assert len(outcome["reasons"]) == 1
+    assert outcome["reasons"] == ["Ningún revisor debía opinar sobre el trabajo."]
 
 
 def test_rejection_returns_and_keeps_the_doubts_of_the_other_reviewer_as_context():
@@ -459,3 +459,32 @@ def test_combine_unknown_job_fails_with_message(tmp_path, capsys):
     captured = capsys.readouterr()
     assert exit_code == INVALID_USAGE_EXIT_CODE
     assert UNKNOWN_JOB_FRAGMENT in captured.err
+
+
+
+def test_reasons_are_the_exact_spanish_sentences_of_each_finding():
+    """Characterization: the orchestrator copies these sentences into the plan log."""
+    job = make_job(
+        reviewers=(REVIEWER, TEST_REVIEWER, "other"),
+        verdicts=[verdict(result=REJECTED), verdict(result=MANUAL, reviewer=TEST_REVIEWER)],
+    )
+
+    outcome = combine(job)
+
+    assert outcome["reasons"] == [
+        "reviewer rechazó el trabajo.",
+        "test-reviewer pidió revisión manual.",
+        "other omitió la revisión.",
+    ]
+
+
+def test_low_confidence_and_third_rejection_sentences_are_exact():
+    job = make_job(verdicts=[verdict(result=REJECTED, confidence=0.5)], rejections=2)
+
+    outcome = combine(job)
+
+    assert outcome["reasons"] == [
+        "reviewer dio confianza 0.5, menor que 0.7.",
+        "reviewer rechazó el trabajo.",
+        "Sería el rechazo número 3 desde la última decisión de una persona.",
+    ]

@@ -126,8 +126,7 @@ def test_review_start_appends_event_with_iteration_and_reviewers_and_no_stage(ha
     assert events[0]["batch"] is None
     assert events[0]["iteration"] == 2
     assert events[0]["actor"] == ACTOR_ORCHESTRATOR
-    assert events[0]["detail"]["reviewers"] == [REVIEWER_NAME, "test-reviewer"]
-    assert "stages" not in events[0]["detail"]
+    assert events[0]["detail"] == {"reviewers": [REVIEWER_NAME, "test-reviewer"], "base_sha": "abc123"}
 
 
 def test_verdict_appends_event_with_reviewer_actor_result_and_confidence(harness_root):
@@ -304,10 +303,9 @@ def test_state_command_does_not_create_the_database_when_it_does_not_exist(tmp_p
     assert not (tmp_path / ".harness" / "traces.db").exists()
 
 
-def test_job_start_event_detail_has_no_stage_list(harness_root):
+def test_job_start_event_detail_has_path_title_and_branch_without_stages(harness_root):
     start_job(harness_root)
 
     detail = events_of(harness_root, "job_start")[0]["detail"]
 
-    assert "stages" not in detail
-    assert detail["path"] == "completo"
+    assert detail == {"path": "completo", "title": "Demo", "branch": "feature/demo"}
