@@ -612,6 +612,36 @@ def test_job_with_incomplete_structure_fails_and_keeps_board_unchanged(tmp_path,
     assert board_path(tmp_path).read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    "review", [{"iteration": 1, "expected_reviewers": []}, "oops"], ids=["no-verdicts", "not-an-object"],
+)
+def test_version_two_job_with_a_round_without_verdicts_is_unreadable_and_is_not_overwritten(tmp_path, capsys, review):
+    write_v2_board(tmp_path, [v2_stage(1, "reviewing")], review=review)
+    before = board_path(tmp_path).read_bytes()
+
+    exit_code = set_status(tmp_path, "returned")
+
+    error = capsys.readouterr().err
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "No se pudo leer" in error
+    assert "Traceback" not in error
+    assert board_path(tmp_path).read_bytes() == before
+
+
+@pytest.mark.parametrize("command", ["job-start", "review-start", "verdict-path", "verdict", "pause"])
+def test_retired_stage_option_without_a_value_gets_the_retired_message(tmp_path, capsys, command):
+    start_planned_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+    capsys.readouterr()
+
+    exit_code = run(tmp_path, command, "--stage")
+
+    error = capsys.readouterr().err
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "una sola vez" in error
+    assert board_path(tmp_path).read_bytes() == before
+
+
 def test_job_that_is_not_an_object_fails_and_keeps_board_unchanged(tmp_path):
     start_planned_job(tmp_path)
     data = load(tmp_path)
