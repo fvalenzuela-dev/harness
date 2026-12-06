@@ -205,13 +205,15 @@ MOVED_RULES = {
         "Las pruebas que ya existían deben pasar",
     ],
     "AGENTS.md": [
-        "SHA base de la etapa",
+        "SHA base del trabajo",
         OMISSION_RULE,
-        "## Ejecución por etapas",
-        "cada etapa es su propia ronda",
+        "## Ejecución de un trabajo",
+        "Cada pedido se resuelve **de una sola vez**",
+        "una sola ronda",
         "sin contar las pruebas",
         "`board.py diff-check --mode complete`",
         "un exceso es solo una fricción",
+        "partir el pedido en pedidos independientes",
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -464,16 +466,39 @@ STANDARDS_FILES = [
 ]
 SMOKE_SECTION_TITLE = "### Probar cambios locales"
 SMOKE_SCENARIO_MARKERS = {
-    "1": ["SendMessage", "harness:full-path", "stage_set", "revisión 1:", "una etapa", "e<N>-i1-"],
-    "2": ["low_confidence", "waiting_human", "harness:full-path", "pide un plan"],
-    "3": ["harness:direct-path", "harness:full-path", "prefiero el flujo completo", "Esto creció"],
+    "1": [
+        "SendMessage",
+        "harness:full-path",
+        "status_set",
+        "revisión 1:",
+        "completo-i1-",
+        "completo-i2-",
+        "`status` igual a `approved`",
+    ],
+    "2": [
+        "low_confidence",
+        "waiting_human",
+        "harness:full-path",
+        "pide un plan",
+        "antes de `status-set … returned`",
+        "`phase` y `status` en `waiting_human`",
+    ],
+    "3": [
+        "harness:direct-path",
+        "harness:full-path",
+        "prefiero el flujo completo",
+        "Esto creció",
+        "`rejection_base` igual a `rejections`",
+        "ya son los del plan",
+    ],
     "4": [
         "/harness:retomar",
         "harness:paused-job",
         "después de `board.py resume`",
         "aprobar",
         "devolver",
-        "el orquestador sigue con la etapa siguiente",
+        "el orquestador sigue con el cierre del trabajo",
+        "el trabajo en `status` `returned`",
     ],
     "5": ["/harness:siguiente", "backlog.md"],
 }
@@ -657,6 +682,86 @@ def test_historical_exemption_is_only_for_the_listed_files():
     assert batch_vocabulary_lines(HISTORICAL_PROMPT_SAMPLE, allow_historical=True) == []
 
 
+STAGE_VOCABULARY_PATTERN = re.compile(
+    r"--stage|stage-set|-E<N>|e<N>-i|--mode stage|## Etapas|por etapa|cada etapa", re.IGNORECASE
+)
+STAGE_HISTORY_PATTERN = re.compile(HISTORICAL_LINE_PATTERN.pattern + r"|versi[óo]n 2\b|0\.14", re.IGNORECASE)
+LIVE_STAGE_COMMAND_PATTERN = re.compile(r"`(?=[^`\n]*(?:--id|--base))[^`\n]*(?:--stage|--mode stage|stage-set)")
+STAGE_VOCABULARY_FILES = sorted(
+    str(path.relative_to(REPO_ROOT)) for pattern in REFERENCE_SOURCES for path in REPO_ROOT.glob(pattern)
+)
+STAGE_VOCABULARY_SAMPLES = [
+    "usa `--stage` en el prompt",
+    "corre `stage-set` antes",
+    "commits con ámbito `<id>-E<N>`",
+    "el veredicto `e<N>-i1-reviewer.md`",
+    "mide con `diff-check --mode stage`",
+    "## Etapas",
+    "cada uno se revisa por etapa",
+    "cada etapa tiene su ronda",
+]
+HISTORICAL_STAGE_SAMPLE = "`--stage` salía con código 2 (histórico de 0.14)."
+LIVE_STAGE_COMMAND_SAMPLE = "Nota histórica: `board.py job-start --id x --title t --path completo --branch b --stage 1`."
+
+
+def stage_vocabulary_lines(text: str, allow_historical: bool = False) -> List[str]:
+    """Return the lines that use the retired stage vocabulary.
+
+    A historical line of an exempt file is allowed unless it spells a live command (a code span
+    with ``--id`` or ``--base`` and a stage option), so a runnable command cannot hide behind a
+    historical marker.
+
+    Args:
+        text: Text to scan.
+        allow_historical: When true, lines marked as historical are not reported.
+
+    Returns:
+        The offending lines.
+    """
+    return [
+        line
+        for line in text.splitlines()
+        if STAGE_VOCABULARY_PATTERN.search(line)
+        and not (
+            allow_historical
+            and STAGE_HISTORY_PATTERN.search(line)
+            and not LIVE_STAGE_COMMAND_PATTERN.search(line)
+        )
+    ]
+
+
+@pytest.mark.parametrize("relative", STAGE_VOCABULARY_FILES)
+def test_file_does_not_use_the_stage_vocabulary(relative):
+    allow_historical = relative in HISTORICAL_EXEMPT_FILES
+
+    assert stage_vocabulary_lines(read_destination(relative), allow_historical) == []
+
+
+@pytest.mark.parametrize("relative", STAGE_VOCABULARY_FILES)
+def test_stage_vocabulary_check_fails_when_a_prompt_gets_a_stage_option(relative):
+    text = read_destination(relative) + "\n" + LIVE_STAGE_COMMAND_SAMPLE
+
+    assert stage_vocabulary_lines(text, relative in HISTORICAL_EXEMPT_FILES) == [LIVE_STAGE_COMMAND_SAMPLE]
+
+
+def test_stage_vocabulary_check_covers_the_files_of_the_prompts_and_the_docs():
+    assert {"AGENTS.md", "README.md", ORCHESTRATOR, "skills/full-path/SKILL.md", SIGUIENTE_COMMAND} <= set(
+        STAGE_VOCABULARY_FILES
+    )
+
+
+@pytest.mark.parametrize("sample", STAGE_VOCABULARY_SAMPLES)
+def test_stage_vocabulary_check_detects_each_retired_term(sample):
+    assert stage_vocabulary_lines(sample) == [sample]
+    assert stage_vocabulary_lines(sample, allow_historical=True) == [sample]
+
+
+def test_stage_vocabulary_historical_exemption_needs_a_marker_and_never_hides_a_live_command():
+    assert stage_vocabulary_lines(HISTORICAL_STAGE_SAMPLE) == [HISTORICAL_STAGE_SAMPLE]
+    assert stage_vocabulary_lines(HISTORICAL_STAGE_SAMPLE, allow_historical=True) == []
+    assert stage_vocabulary_lines(LIVE_STAGE_COMMAND_SAMPLE, allow_historical=True) == [LIVE_STAGE_COMMAND_SAMPLE]
+
+
 @pytest.mark.parametrize("name", AGENT_CATALOG_ROWS)
 def test_agents_catalog_row_does_not_mention_batches(name):
     rows = [line for line in read_destination("AGENTS.md").splitlines() if line.startswith(f"| [{name}]")]
@@ -710,11 +815,22 @@ RED_REASONS_TABLE = 'tabla "Razón correcta del rojo"'
 RED_ENUMERATION_PHRASES = ["ImportError", "una aserción o un error que nombre exactamente"]
 RED_REASONS_FILES = ["agents/implementer.md", "agents/test-reviewer.md"]
 OLD_EXECUTION_TITLE = "## Ejecución por tandas"
+OLD_STAGE_EXECUTION_TITLE = "## Ejecución por etapas"
 CHANGELOG_UNRELEASED_TITLE = "## [Sin publicar]"
 CHANGELOG_SECTION_PATTERN = re.compile(r"^## ", re.MULTILINE)
 CHANGELOG_SUBSECTION_TITLES = ["### Agregado", "### Cambiado"]
 UNPUBLISHED_VOCABULARY = ["batch-flow", "overlap-check", "approve_batch", "--scope", "--mode batch"]
-CHANGELOG_NET_MARKERS = ["schema_version: 2", "eventos.jsonl", "(incompatible)", "--stage"]
+CHANGELOG_NET_MARKERS = [
+    "schema_version: 3",
+    "status-set",
+    "--complete",
+    "completo-i<k>",
+    "(incompatible)",
+    "eventos.jsonl",
+    "trabajo_total",
+    "avg_rejections_per_job",
+    "0.14.0",
+]
 SELF_EVALUATION_WALL_TOKENS_PHRASE = "`revision_pared`, `etapa_total`"
 
 
@@ -726,11 +842,12 @@ def test_red_reasons_point_to_the_t12_table_instead_of_listing_them(relative):
     assert [phrase for phrase in RED_ENUMERATION_PHRASES if phrase in text] == []
 
 
-def test_agents_file_has_the_stage_execution_section_and_not_the_batch_one():
+def test_agents_file_has_the_job_execution_section_and_neither_the_stage_nor_the_batch_one():
     text = read_destination("AGENTS.md")
 
     assert OLD_EXECUTION_TITLE not in text
-    assert "## Ejecución por etapas" in text.splitlines()
+    assert OLD_STAGE_EXECUTION_TITLE not in text
+    assert "## Ejecución de un trabajo" in text.splitlines()
 
 
 def changelog_section(text: str, title: str) -> str:
