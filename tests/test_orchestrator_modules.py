@@ -155,10 +155,12 @@ MOVED_RULES = {
     "agents/planner.md": [
         "sin contar pruebas",
         "8 archivos",
-        "el `HEAD` al aprobar la etapa anterior",
-        "antes de la etapa que los toca",
-        "se implementa la etapa 1",
-        "Una línea por etapa",
+        "un solo `implementer`",
+        "antes de empezar el trabajo",
+        "su \"antes\" es la base del trabajo",
+        "Una línea por ronda de revisión",
+        "pedidos independientes",
+        "❓ Decisión pendiente",
     ],
     "agents/implementer.md": [
         "una etapa de un plan",
@@ -218,8 +220,8 @@ MOVED_RULES = {
         "`revision_pared` lleva solo `segundos`",
     ],
     "testing-standards": [
-        "el \"antes\" es la base de la etapa, ya aprobada",
-        "una sola vez por ronda de revisión de la etapa",
+        "el \"antes\" es la base del trabajo",
+        "una sola vez por ronda de revisión del trabajo",
         "la clave nueva del contrato de datos",
         "la opción de línea de comandos nueva",
     ],
@@ -434,6 +436,11 @@ def test_retomar_command_tells_to_load_the_paused_job_skill():
 
 
 DOC_FILES = ["AGENTS.md", "README.md"]
+STANDARDS_FILES = [
+    "skills/testing-standards/SKILL.md",
+    "skills/coding-standards/SKILL.md",
+    "skills/lang-python/SKILL.md",
+]
 SMOKE_SECTION_TITLE = "### Probar cambios locales"
 SMOKE_SCENARIO_MARKERS = {
     "1": ["SendMessage", "harness:full-path", "stage_set", "revisión 1:", "una etapa", "e<N>-i1-"],
@@ -463,7 +470,7 @@ def direct_threshold_phrases() -> List[str]:
 
 
 def stage_threshold_phrases() -> List[str]:
-    """Return the numeric phrases of the stage size limits that live in planner, full-path and board.py."""
+    """Return the numeric phrases of the complete-job size limits that live in planner, full-path and board.py."""
     return ["400 líneas", f"{board.MAX_COMPLETE_LINES} líneas", f"{board.MAX_COMPLETE_FILES} archivos"]
 
 
@@ -482,8 +489,8 @@ def test_docs_do_not_repeat_the_direct_path_thresholds(relative):
     assert [phrase for phrase in direct_threshold_phrases() if phrase in text] == []
 
 
-@pytest.mark.parametrize("relative", DOC_FILES)
-def test_docs_do_not_repeat_the_stage_size_thresholds(relative):
+@pytest.mark.parametrize("relative", DOC_FILES + STANDARDS_FILES)
+def test_docs_and_standards_do_not_repeat_the_size_thresholds(relative):
     text = read_destination(relative)
 
     assert [phrase for phrase in stage_threshold_phrases() if phrase in text] == []
@@ -763,3 +770,88 @@ def test_self_evaluation_does_not_give_tokens_to_the_wall_line():
     text = read_destination(SELF_EVALUATION_SKILL)
 
     assert SELF_EVALUATION_WALL_TOKENS_PHRASE not in text
+
+
+PLANNER = "agents/planner.md"
+TESTING_STANDARDS = "skills/testing-standards/SKILL.md"
+NO_STAGE_FILES = [PLANNER, TESTING_STANDARDS, "skills/coding-standards/SKILL.md", "skills/lang-python/SKILL.md"]
+STAGE_SCOPE_MARKER = "-E<N>"
+STAGE_PHRASE = "la etapa"
+PLANNER_RETIRED_PHRASES = ["## Etapas", "### Etapa", "Cómo divides en etapas"]
+PLANNER_TEMPLATE_TITLE = "# Plantilla del plan"
+PLANNER_TEMPLATE_HEADINGS = [
+    "## Qué vamos a hacer",
+    "## Archivos que se tocan",
+    "## Documentación (R-09)",
+    "## Pruebas",
+    "## Cómo lo comprobamos",
+    "## Lista para aprobar cuando",
+    "## Tamaño estimado",
+    "## Bitácora",
+]
+PLANNER_SIZE_MARKERS = ["## Cómo estimas el tamaño", "pedidos independientes", "❓ Decisión pendiente", "backlog.md"]
+T12_COMMIT_ROWS = ["`test(<id>): 🔴", "`feat(<id>): 🟢", "`refactor(<id>): 🔵", "`docs(<id>)", "`chore(<id>)"]
+ESCALATION_STAGE_PHRASE = "etapa 1"
+COMMIT_CONVENTION_PREFIX = "Convención de commits:"
+PLANNER_CATALOG_ROW_PREFIX = "| [`planner`]"
+PLANNER_CATALOG_RETIRED_PHRASES = ["por etapas", "cada etapa"]
+PLANNER_CATALOG_MARKERS = ["sin etapas", "pedidos independientes"]
+
+
+@pytest.mark.parametrize("relative", NO_STAGE_FILES)
+def test_planner_and_standards_do_not_use_the_stage_scope_or_the_stage_phrase(relative):
+    text = read_destination(relative)
+
+    assert STAGE_SCOPE_MARKER not in text
+    assert STAGE_PHRASE not in text
+
+
+def test_planner_no_longer_splits_the_plan_into_stages():
+    text = read_destination(PLANNER)
+
+    assert [phrase for phrase in PLANNER_RETIRED_PHRASES if phrase in text] == []
+
+
+def test_planner_template_has_the_single_unit_blocks_in_order():
+    template = read_destination(PLANNER).split(PLANNER_TEMPLATE_TITLE, 1)[1]
+    lines = template.splitlines()
+
+    positions = [lines.index(heading) if heading in lines else -1 for heading in PLANNER_TEMPLATE_HEADINGS]
+
+    assert -1 not in positions
+    assert positions == sorted(positions)
+
+
+def test_planner_asks_to_split_a_big_request_into_independent_requests():
+    text = read_destination(PLANNER)
+
+    assert [marker for marker in PLANNER_SIZE_MARKERS if marker not in text] == []
+
+
+def test_testing_standards_t12_uses_the_id_scope_in_both_paths():
+    text = read_destination(TESTING_STANDARDS)
+
+    assert [row for row in T12_COMMIT_ROWS if row not in text] == []
+
+
+def test_testing_standards_escalation_case_does_not_mention_the_first_stage():
+    assert ESCALATION_STAGE_PHRASE not in read_destination(TESTING_STANDARDS)
+
+
+def agents_row(prefix: str) -> str:
+    """Return the AGENTS.md line that starts with ``prefix``."""
+    return next(line for line in read_destination("AGENTS.md").splitlines() if line.startswith(prefix))
+
+
+def test_agents_commit_convention_uses_the_id_scope_without_stage_number():
+    line = agents_row(COMMIT_CONVENTION_PREFIX)
+
+    assert STAGE_SCOPE_MARKER not in line
+    assert "`test(<id>): 🔴" in line
+
+
+def test_agents_planner_row_describes_a_plan_without_stages_and_the_split_proposal():
+    line = agents_row(PLANNER_CATALOG_ROW_PREFIX)
+
+    assert [phrase for phrase in PLANNER_CATALOG_RETIRED_PHRASES if phrase in line] == []
+    assert [marker for marker in PLANNER_CATALOG_MARKERS if marker not in line] == []
