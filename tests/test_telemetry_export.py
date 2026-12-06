@@ -224,8 +224,8 @@ def test_resumed_implementer_rows_come_before_the_round_they_precede(root, conn,
     run_export(root, tmp_path, "--complete")
     rows = [line for line in capsys.readouterr().out.splitlines() if line.startswith("| ")]
 
-    assert rows[2].startswith("| 1 | implementer | 90 s | no medido | ")
-    assert [row.split(" | ")[0] for row in rows[2:]] == ["| 1"] * 4 + ["| 2"] * 4
+    assert rows[1].startswith("| 1 | implementer | 90 s | no medido | ")
+    assert [row.split(" | ")[0] for row in rows[1:]] == ["| 1"] * 4 + ["| 2"] * 4
     assert "| 2 | implementer (reanudado) | 50 s | 500 (contexto, no consumo) | 3 | — |" in rows
 
 
