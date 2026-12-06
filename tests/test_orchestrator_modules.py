@@ -94,7 +94,7 @@ MOVED_RULES = {
     ],
     "direct-path": [
         "Lo hago directo",
-        "avise con `Escalar: <motivo>`",
+        "avise con `## Encargo directo: escalar — <motivo>`",
         "diff-check --base <base> --mode direct",
         "--direct --result",
         "harness:full-path",
