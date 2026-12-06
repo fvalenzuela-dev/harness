@@ -2,16 +2,18 @@
 
 Nothing here writes to the database. Durations are always derived (``ended_at - started_at``,
 or ``now`` for what is still running); the clock is injected through ``now`` so results are
-deterministic. Stage and iteration are attributed by time, never stored:
+deterministic. Iteration (and, for old data, stage) is attributed by time, never stored:
 
-* ``architect-howard`` and ``planner`` belong to stage 0.
-* An ``implementer`` belongs to the stage of the last ``stage_set`` (``implementing`` or
-  ``returned``) before its start; its iteration is 1 + the ``review_start`` events of that
-  stage before it.
-* A reviewer belongs to the last ``review_start`` before its start (stage and iteration of
-  that round).
+* ``architect-howard`` and ``planner`` belong to stage 0 (planning).
+* An ``implementer`` of the last ``status_set`` (``implementing`` or ``returned``) before its
+  start has no stage; its iteration is 1 + the ``review_start`` events of the job before it.
+  An old ``stage_set`` (historical kind) still gives the stage of its events, and the latest
+  of both kinds wins.
+* A reviewer belongs to the last ``review_start`` before its start (iteration of that round;
+  its stage only when the old event carries one).
 
-Events written before stages stopped being grouped carry a ``batch`` and no ``stage``:
+Events written before the job stopped being split into stages keep their ``stage``, and the
+ones written before stages stopped being grouped carry a ``batch`` and no ``stage``:
 ``round_stage`` still resolves the stage of a round of one stage from ``detail.stages``, and a
 round of several stages has no stage, so its lane keeps the ``batch`` (the dashboard shows it
 as historical). New events leave ``batch`` empty.
@@ -34,6 +36,8 @@ EVENT_LIMIT = 500
 KIND_PROMPT = traces_store.KIND_PROMPT
 KIND_TURN_END = traces_store.KIND_TURN_END
 KIND_STAGE_SET = board.TRACE_KIND_STAGE_SET
+KIND_STATUS_SET = board.TRACE_KIND_STATUS_SET
+STATE_SET_KINDS = (KIND_STAGE_SET, KIND_STATUS_SET)
 KIND_REVIEW_START = board.TRACE_KIND_REVIEW_START
 KIND_PAUSE = board.TRACE_KIND_PAUSE
 KIND_RESUME = board.TRACE_KIND_RESUME
@@ -219,7 +223,7 @@ def _implementer_round(
     """Return ``(stage, iteration, batch)`` of an implementer from the events before its start."""
     sets = [
         event for event in before
-        if event["kind"] == KIND_STAGE_SET and event["detail"].get("status") in IMPLEMENTING_STATUSES
+        if event["kind"] in STATE_SET_KINDS and event["detail"].get("status") in IMPLEMENTING_STATUSES
     ]
     last = sets[-1] if sets else None
     stage = last["stage"] if last else None
