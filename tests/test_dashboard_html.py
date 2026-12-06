@@ -27,7 +27,7 @@ FOCUS_FOUND_CARD = r"(\w+)\s*=\s*\w+\.find\([^;]*dataset\.jobId\s*===\s*focusedJ
 PHASES = tuple(value for name, value in vars(board).items() if name.startswith("PHASE_"))
 LABEL_MAPS = {
     "PHASE_LABELS": PHASES,
-    "STATUS_LABELS": board.STAGE_STATUSES,
+    "STATUS_LABELS": board.JOB_STATUSES,
     "PATH_LABELS": board.JOB_PATHS,
     "PAUSE_REASON_LABELS": board.PAUSE_REASONS,
     "VERDICT_LABELS": board.VERDICT_RESULTS,
