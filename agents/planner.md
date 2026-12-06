@@ -79,7 +79,7 @@ La efectividad de una revisión cae cuando el diff pasa de ~400 líneas. Por eso
 
 **Rama:** `feature/<id>` (la que entregó el orquestador; si no hubo, la sugerida)
 **Fecha:** <AAAA-MM-DD>
-**Estado:** 🟡 En curso
+**Estado:** ⬜ Pendiente
 
 ## ¿Qué queremos lograr?
 Dos o tres frases, como se lo contarías a alguien del equipo. Qué cambia para el usuario final y por qué.
@@ -128,7 +128,7 @@ Explicación en prosa, breve, con los pasos en el orden en que conviene hacerlos
 <!-- Una línea por ronda de revisión: SHA base, resultado y confianza por revisor, cobertura global y referencia al reporte -->
 ```
 
-El estado del plan pasa por `⬜ Pendiente`, `🔨 En implementación`, `🔍 En revisión`, `🔁 Devuelta` (rechazado por un revisor, vuelve a implementación), `✋ Esperando usuario` (un revisor pidió revisión manual) y `✅ Completado` (aprobado).
+El estado del plan pasa por `⬜ Pendiente`, `🔨 En implementación`, `🔍 En revisión`, `🔁 Devuelto` (rechazado por un revisor, vuelve a implementación), `✋ Esperando usuario` (un revisor pidió revisión manual) y `✅ Completado` (aprobado).
 
 # Estilo de escritura
 
