@@ -723,3 +723,20 @@ def test_the_stage_set_message_points_to_status_set_with_its_options(tmp_path, c
         "El subcomando stage-set ya no existe: el estado es del trabajo, no de una etapa. "
         "Use status-set --id ID --status ESTADO."
     )
+
+
+@pytest.mark.parametrize(
+    "given, missing", [(("--status", "approved"), "--id"), (("--id", JOB_ID), "--status")],
+    ids=["no-id", "no-status"],
+)
+def test_status_set_requires_both_the_id_and_the_status(tmp_path, capsys, given, missing):
+    start_planned_job(tmp_path)
+    before = board_path(tmp_path).read_bytes()
+    capsys.readouterr()
+
+    exit_code = run(tmp_path, "status-set", *given)
+
+    error = capsys.readouterr().err.strip()
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert error == "Uso incorrecto: the following arguments are required: %s" % missing
+    assert board_path(tmp_path).read_bytes() == before
