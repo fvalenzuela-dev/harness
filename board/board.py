@@ -1554,8 +1554,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_retired_stage_option(start)
 
     retired = subparsers.add_parser(COMMAND_STAGE_SET, help="Retirado: use status-set.")
-    for option in ("--id", RETIRED_STAGE_OPTION, "--status"):
-        retired.add_argument(option, default=None)
+    retired.add_argument("--id", default=None)
+    retired.add_argument(RETIRED_STAGE_OPTION, nargs="?", default=None)
+    retired.add_argument("--status", default=None)
 
     status = subparsers.add_parser(COMMAND_STATUS_SET, help="Cambia el estado de un trabajo.")
     status.add_argument("--id", required=True)
