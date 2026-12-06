@@ -185,6 +185,7 @@ const PATH_SEPARATOR = "/";
 const PARENT_SEGMENT = "..";
 const CARD_CLASS = "card";
 const TYPE_STRING = "string";
+const TYPE_NUMBER = "number";
 const PERCENT = 100;
 const SECOND_MS = 1000;
 const MINUTE_SECONDS = 60;
@@ -354,7 +355,7 @@ function buildCard(job) {
   if (review) {
     parts.push(fill(TEXT_ITERATION, { iteration: review.iteration }));
   }
-  if (typeof job.rejections === "number") {
+  if (typeof job.rejections === TYPE_NUMBER) {
     parts.push(fill(TEXT_REJECTIONS, { rejections: job.rejections }));
   }
   if (parts.length > 0) {
