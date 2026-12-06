@@ -68,7 +68,6 @@ REQUIRED_JOB_KEYS = ("id", "result", "pause")
 REQUIRED_STATE_KEYS = ("status", "rejections", "rejection_base")
 REQUIRED_STAGE_KEYS = ("number", "status", "rejections")
 LEGACY_JOB_KEYS = ("current_batch",)
-LEGACY_STAGE_KEYS = ("batch",)
 LEGACY_REVIEW_KEYS = ("batch", "stages", "scopes")
 
 TRACE_SERVER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace_server.py")
@@ -340,7 +339,8 @@ def is_valid_job(job: Any) -> bool:
 def normalize_legacy_job(job: Job) -> None:
     """Rewrite a job of schema version 1 (batches) into version 2 (one stage per round), in memory.
 
-    Drops the batch keys and turns ``review.stages`` into ``review.stage``: a round of one
+    Drops the batch keys of the job and the round (those of each stage go away with the stages
+    in ``normalize_stage_job``) and turns ``review.stages`` into ``review.stage``: a round of one
     stage keeps it, a direct round keeps ``None`` and a round of several stages is discarded
     (``review`` becomes ``None``; the orchestrator reopens it). ``pause.stages`` is kept as is.
     Jobs already in version 2 are left untouched.
@@ -353,9 +353,6 @@ def normalize_legacy_job(job: Job) -> None:
     """
     for key in LEGACY_JOB_KEYS:
         job.pop(key, None)
-    for stage in job.get("stages", []):
-        for key in LEGACY_STAGE_KEYS:
-            stage.pop(key, None)
     review = job.get("review")
     if not isinstance(review, dict) or "stages" not in review:
         return
