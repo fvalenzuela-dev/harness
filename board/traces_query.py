@@ -35,6 +35,7 @@ import traces_store
 EVENT_LIMIT = 500
 KIND_PROMPT = traces_store.KIND_PROMPT
 KIND_TURN_END = traces_store.KIND_TURN_END
+KIND_SUBAGENT_START = "subagent_start"
 KIND_STAGE_SET = board.TRACE_KIND_STAGE_SET
 KIND_STATUS_SET = board.TRACE_KIND_STATUS_SET
 STATE_SET_KINDS = (KIND_STAGE_SET, KIND_STATUS_SET)
@@ -284,12 +285,27 @@ def consumed_tokens(tokens: Dict[str, Optional[int]]) -> int:
     return sum(tokens[key] or 0 for key in CONSUMED_TOKEN_KEYS)
 
 
+def _first_start(agent: Row, events: Sequence[Row]) -> Optional[str]:
+    """Return when the agent first started, for attribution.
+
+    The ``SubagentStart`` hook overwrites ``started_at`` every time an agent is resumed with
+    ``SendMessage``, so the row keeps the start of its last turn; the earliest ``subagent_start``
+    event of the agent is its real first start.
+    """
+    starts = [
+        event["at"] for event in events
+        if event["kind"] == KIND_SUBAGENT_START and event["agent_id"] == agent["agent_id"]
+    ]
+    return min(starts, default=agent["started_at"])
+
+
 def _agent_lane(agent: Row, events: Sequence[Row], now: str) -> Row:
     """Build the timeline lane of an agent row."""
     is_main = agent["agent_id"].startswith(traces_store.MAIN_AGENT_PREFIX)
     agent_type = ORCHESTRATOR_TYPE if is_main else bare_agent_type(agent["agent_type"])
     stage, iteration, batch = (
-        (None, None, None) if is_main else _attribution(agent_type, agent["started_at"], events)
+        (None, None, None) if is_main
+        else _attribution(agent_type, _first_start(agent, events), events)
     )
     ended_at = agent.get("session_ended_at") if is_main else agent["ended_at"]
     lane = {
