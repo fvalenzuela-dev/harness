@@ -295,17 +295,33 @@ def test_has_no_unnamed_number_constant_or_reviewer_literal_in_actor_text():
     assert '"reviewer"' not in function_body(text, "actorText")
 
 
-def test_lane_group_uses_the_stage_and_marks_batches_as_historic():
+def test_lane_group_templates_mark_stages_and_batches_as_historic_and_name_iterations():
+    text = read_traces()
+
+    assert 'const TEXT_GROUP_STAGE = "Etapa {stage} (histórica)";' in text
+    assert 'const TEXT_GROUP_PLANNING = "Planificación";' in text
+    assert 'const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";' in text
+    assert 'const TEXT_GROUP_ITERATION_ONLY = "Iteración {iteration}";' in text
+    assert 'const TEXT_GROUP_UNASSIGNED = "Sin iteración asignada";' in text
+    assert "Sin etapa asignada" not in text
+    assert "Sin tanda asignada" not in text
+    assert "tanda 0" not in text
+
+
+def test_lane_group_source_groups_lanes_without_stage_or_batch_by_iteration_after_the_historic_ones():
     text = read_traces()
     body = function_body(text, "laneGroup")
 
-    assert "lane.stage" in body
-    assert 'const TEXT_GROUP_STAGE = "Etapa {stage}";' in text
-    assert 'const TEXT_GROUP_PLANNING = "Planificación";' in text
-    assert 'const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";' in text
-    assert 'const TEXT_GROUP_UNASSIGNED = "Sin etapa asignada";' in text
-    assert "Sin tanda asignada" not in text
-    assert "tanda 0" not in text
+    assert "TEXT_GROUP_ITERATION_ONLY" in body
+    assert "ORDER_ITERATION" in body
+    assert re.search(r"const ORDER_BATCH = 1;\s*const ORDER_ITERATION = 2;\s*const ORDER_LAST = 3;", text) is not None
+    assert re.search(r"if \(!hasStage && !hasBatch\) \{\s*if \(iteration > 0\)", body) is not None
+
+
+def test_event_line_marks_the_stage_of_an_old_event_as_historic():
+    text = read_traces()
+
+    assert 'const TEXT_EVENT_STAGE = " · etapa {stage} (histórica)";' in text
 
 
 def test_lane_group_takes_the_number_from_the_stage_and_falls_back_to_the_batch():
