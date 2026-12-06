@@ -114,7 +114,7 @@ def test_review_start_rejects_the_retired_stage_option(tmp_path, capsys, path):
 
     exit_code = run(
         tmp_path, "review-start", "--id", JOB_ID, "--iteration", "1", "--base-sha", BASE_SHA,
-        "--reviewer", REVIEWER,
+        "--reviewer", REVIEWER, "--stage", "1",
     )
 
     assert_rejected(tmp_path, capsys, before, "una sola vez", exit_code)
