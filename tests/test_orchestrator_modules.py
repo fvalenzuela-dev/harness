@@ -213,7 +213,7 @@ MOVED_RULES = {
         "una línea con `tanda` es de un plan anterior",
         "una línea con `etapa` numérica es de un plan anterior",
         "se usan las nuevas",
-        "Al aprobar el trabajo: `--complete`",
+        "`telemetry_export.py --id <id> --complete`",
         "`--stage` ya no existe",
         "`revision_pared` lleva solo `segundos`",
     ],
