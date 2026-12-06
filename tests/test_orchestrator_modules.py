@@ -187,7 +187,7 @@ MOVED_RULES = {
         "## Ejecución por etapas",
         "cada etapa es su propia ronda",
         "sin contar las pruebas",
-        "`board.py diff-check --mode stage`",
+        "`board.py diff-check --mode complete`",
         "un exceso es solo una fricción",
     ],
     SIGUIENTE_COMMAND: [
