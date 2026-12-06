@@ -194,6 +194,18 @@ def test_stage_set_without_options_is_also_retired(tmp_path, capsys):
     assert "status-set" in capsys.readouterr().err
 
 
+def test_stage_set_with_a_valueless_stage_option_gives_the_retired_message(tmp_path, capsys):
+    start_planned_job(tmp_path)
+    capsys.readouterr()
+
+    exit_code = run(tmp_path, "stage-set", "--id", JOB_ID, "--stage")
+
+    error = capsys.readouterr().err
+    assert exit_code == INVALID_USAGE_EXIT_CODE
+    assert "status-set" in error
+    assert "expected one argument" not in error
+
+
 def test_status_set_reviewing_sets_phase_reviewing(tmp_path):
     start_planned_job(tmp_path)
 
