@@ -316,7 +316,7 @@ def test_stats_script_labels_the_job_totals_and_the_per_job_average():
     assert "Etapa" not in source and "etapa" not in source
 
 
-def test_stats_script_shows_the_job_totals_in_the_summary_without_failing_on_old_data():
+def test_stats_script_lists_the_job_totals_in_the_summary_and_no_per_stage_data():
     body = function_body(read_stats(), "paintJob")
 
     assert '["rounds", stats.rounds]' in body
