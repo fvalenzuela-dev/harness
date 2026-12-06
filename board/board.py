@@ -324,9 +324,13 @@ def is_valid_job(job: Any) -> bool:
     """Return whether ``job`` has the keys the commands rely on, in schema version 3 or 2.
 
     A version 3 job carries its own state keys; a version 2 job (still read, then normalized)
-    carries a list of well-formed stages instead.
+    carries a list of well-formed stages instead. An open round must be an object with a
+    ``verdicts`` list.
     """
     if not isinstance(job, dict) or any(key not in job for key in REQUIRED_JOB_KEYS):
+        return False
+    review = job.get("review")
+    if review is not None and not (isinstance(review, dict) and isinstance(review.get("verdicts"), list)):
         return False
     if "stages" not in job:
         return all(key in job for key in REQUIRED_STATE_KEYS)
@@ -926,7 +930,7 @@ def plan_path(root: str, args: argparse.Namespace) -> None:
 def evaluate_round(job: Job) -> Tuple[Dict[str, Any], List[str]]:
     """Decide the current round of a job from the verdicts of the reviewers that had to answer it.
 
-    A rejection wins (decision of a person): a stage with any rejection returns and
+    A rejection wins (decision of a person): a job with any rejection returns and
     never pauses for the doubts of another reviewer, which stay in ``reasons`` as context
     for the correction; the only exception is a rejection that would be the third since
     ``rejection_base``, which pauses. Without rejections, a manual review, a confidence
@@ -1519,7 +1523,9 @@ def publish_dashboard(root: str, args: argparse.Namespace) -> None:
 
 def add_retired_stage_option(subparser: argparse.ArgumentParser) -> None:
     """Accept ``--stage`` on ``subparser`` only so ``reject_retired_options`` can explain it is gone."""
-    subparser.add_argument(RETIRED_STAGE_OPTION, action="append", default=None, help=argparse.SUPPRESS)
+    subparser.add_argument(
+        RETIRED_STAGE_OPTION, action="append", nargs="?", default=None, help=argparse.SUPPRESS,
+    )
 
 
 def reject_retired_options(args: argparse.Namespace) -> None:
