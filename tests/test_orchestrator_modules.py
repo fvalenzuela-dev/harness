@@ -55,6 +55,7 @@ MOVED_RULES = {
         "board.py combine",
         "next-k",
         "board.py combine --id <id>",
+        "el bloque `## Trabajo: implementado`",
         "diff-check --base <base> --mode complete",
         "review-start",
         "--iteration <i>",
@@ -119,7 +120,10 @@ MOVED_RULES = {
         "`verdict-path --id <id> --iteration <i> --reviewer reviewer`",
         "`reanudado: true`",
         "Esto creció: paso al flujo completo porque",
-        "registra el plan con `job-start --plan <ruta>`",
+        "`job-start --id <id> --title <título> --path completo --branch <rama> --plan <ruta>`",
+        "porque cambia el `path`",
+        "el `reviewer` nuevo de cada ronda recibe también el SHA base del trabajo y los criterios de aceptación",
+        "reporta `## Encargo directo: escalar — <motivo>`",
         "haz push de la rama",
         "`approve`: `status-set --id <id> --status approved` y sigue con el cierre",
         "commits con ámbito `(<id>)` ya son los del plan",
@@ -965,7 +969,8 @@ PLAN_STATE_LABELS = [
 ]
 PLAN_STATE_PATTERN = re.compile(r"`([⬜🔨🔍🔁✋✅] [^`(]+)`")
 PLAN_STATE_PROCEDURES = ["skills/full-path/SKILL.md", "skills/paused-job/SKILL.md"]
-BOARD_COMMAND_PATTERN = re.compile(r"(?:board\.py\"? )?([a-z][a-z-]*) (--id[^`\n]*)")
+BOARD_COMMAND_PATTERN = re.compile(r"(?:board\.py\"? |`)([a-z][a-z-]*) (--[^`\n]*)")
+MODE_VALUE_PATTERN = re.compile(r"--mode (\w+)")
 OPTION_PATTERN = re.compile(r"--[a-z][a-z-]*")
 STATUS_VALUE_PATTERN = re.compile(r"--status (\w+)")
 TELEMETRY_MODE_PATTERN = re.compile(r"telemetry_export\.py\"? .*?--id <id> (--[a-z]+)")
@@ -985,8 +990,10 @@ FULL_PATH_CYCLE_ORDER = [
     "review-start --id",
     "verdict-path --id",
     "board.py combine --id <id>",
-    "SendMessage",
+    "`status-set --id <id> --status returned`",
     "next-k --id <id>",
+    "`status-set --id <id> --status implementing`",
+    "SendMessage",
     TELEMETRY_COMPLETE_MARKER,
 ]
 BACKLOG_SUBCOMMANDS = {"next", "mark"}
@@ -1003,12 +1010,12 @@ def subcommand_options(parser: argparse.ArgumentParser) -> Dict[str, Set[str]]:
     }
 
 
-def cited_board_commands(text: str) -> List[Tuple[str, List[str]]]:
-    """Return ``(subcommand, options)`` for each ``<subcommand> --id ...`` command cited in ``text``."""
-    return [
-        (match.group(1), OPTION_PATTERN.findall(match.group(2)))
-        for match in BOARD_COMMAND_PATTERN.finditer(text)
-    ]
+def cited_board_commands(text: str) -> List[Tuple[str, str]]:
+    """Return ``(subcommand, options text)`` for each ``<subcommand> --option ...`` command cited in ``text``.
+
+    A command counts as cited when it opens a code span or follows ``board.py``.
+    """
+    return [(match.group(1), match.group(2)) for match in BOARD_COMMAND_PATTERN.finditer(text)]
 
 
 @pytest.mark.parametrize("relative", PROCEDURE_FILES)
@@ -1022,10 +1029,11 @@ def test_procedure_files_do_not_mention_stages(relative):
 def test_full_path_cites_the_single_cycle_in_order():
     text = read_skill("full-path")
 
-    positions = [text.find(marker) for marker in FULL_PATH_CYCLE_ORDER]
+    positions = []
+    for marker in FULL_PATH_CYCLE_ORDER:
+        positions.append(text.find(marker, positions[-1] + 1 if positions else 0))
 
     assert -1 not in positions
-    assert positions == sorted(positions)
 
 
 def test_direct_path_leaves_the_rejection_limit_to_combine():
@@ -1041,7 +1049,18 @@ def test_board_commands_cited_by_the_procedure_exist_with_their_options(relative
 
     unknown = [name for name, _ in cited if name not in cli]
     unknown += [
-        f"{name} {option}" for name, options in cited if name in cli for option in options if option not in cli[name]
+        f"{name} {option}"
+        for name, tail in cited
+        if name in cli
+        for option in OPTION_PATTERN.findall(tail)
+        if option not in cli[name]
+    ]
+    unknown += [
+        f"{name} --mode {mode}"
+        for name, tail in cited
+        if name == board.COMMAND_DIFF_CHECK
+        for mode in MODE_VALUE_PATTERN.findall(tail)
+        if mode not in board.DIFF_MODES
     ]
 
     assert unknown == []
