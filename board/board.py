@@ -193,9 +193,6 @@ RETIRED_STAGE_SET_MESSAGE = (
     "El subcomando stage-set ya no existe: el estado es del trabajo, no de una etapa. "
     "Use status-set --id ID --status ESTADO."
 )
-RETIRED_STAGE_COMMANDS = (
-    COMMAND_JOB_START, COMMAND_REVIEW_START, COMMAND_VERDICT_PATH, COMMAND_VERDICT, COMMAND_PAUSE,
-)
 MISSING_VERDICT_FILE_MESSAGE = (
     "No existe el archivo de veredicto '{file}' dentro de {folder}; escríbalo antes de registrar el veredicto."
 )
@@ -213,6 +210,9 @@ UNKNOWN_SHA_MESSAGE = "El SHA '{value}' no corresponde a ningún commit del repo
 GIT_ERROR_MESSAGE = "No se pudo consultar git en {root}: {detail}."
 
 COMMAND_NEXT_K = "next-k"
+RETIRED_STAGE_COMMANDS = (
+    COMMAND_JOB_START, COMMAND_REVIEW_START, COMMAND_VERDICT_PATH, COMMAND_VERDICT, COMMAND_PAUSE, COMMAND_NEXT_K,
+)
 COMMAND_DIFF_CHECK = "diff-check"
 COMMAND_COMBINE = "combine"
 MIN_APPROVAL_CONFIDENCE = 0.7
@@ -233,14 +233,17 @@ SHA_PATTERN = re.compile(r"[0-9a-fA-F]{4,40}")
 GIT_TIMEOUT_SECONDS = 30
 GIT_FIELD_SEPARATOR = "\x1f"
 GIT_NUL = "\x00"
-FIRST_STAGE_NUMBER = 1
-DIRECT_SCOPE_TEMPLATE = "({job_id})"
-STAGE_SCOPE_TEMPLATE = "({job_id}-E{stage})"
+SCOPE_TEMPLATE = "({job_id})"
 REVISION_PATTERN = re.compile(r"revisión (\d+):")
 DIFF_SAFE_ARGUMENTS = ["--no-renames", "--no-ext-diff", "--no-textconv"]
 MODE_DIRECT = "direct"
-MODE_STAGE = "stage"
-DIFF_MODES = (MODE_DIRECT, MODE_STAGE)
+MODE_COMPLETE = "complete"
+RETIRED_MODE_STAGE = "stage"
+DIFF_MODES = (MODE_DIRECT, MODE_COMPLETE)
+RETIRED_MODE_STAGE_MESSAGE = (
+    "El modo --mode stage ya no existe: el trabajo se mide de una sola vez, sin etapas. "
+    "Use --mode complete."
+)
 INVALID_MODE_MESSAGE = "El modo '{value}' no es válido; use uno de: {allowed}."
 NUMSTAT_FIELD_SEPARATOR = "\t"
 NUMSTAT_FIELD_COUNT = 3
@@ -248,8 +251,8 @@ NUMSTAT_BINARY_COUNT = "-"
 MAX_DIRECT_CHANGE_FILES = 3
 MAX_DIRECT_CHANGE_LINES = 100
 MAX_DIRECT_TOTAL_LINES = 250
-MAX_STAGE_LINES = 600
-MAX_STAGE_FILES = 8
+MAX_COMPLETE_LINES = 600
+MAX_COMPLETE_FILES = 8
 TEST_DIR_NAMES = frozenset(("tests", "test", "__tests__"))
 TEST_FILE_PATTERNS = (
     "test_*.py", "*_test.*", "*.test.*", "*.spec.*", "conftest.py", "pytest.ini", ".coveragerc", "jest.config.*",
@@ -1082,38 +1085,26 @@ def resolve_commit(root: str, value: str) -> str:
         raise BoardError(UNKNOWN_SHA_MESSAGE.format(value=value))
 
 
-def scope_markers(job_id: str, stage: Optional[int]) -> List[str]:
-    """Return the commit scopes of a stage; stage 1 also owns the direct scope (escalation, ``T-12``)."""
-    if stage is None:
-        return [DIRECT_SCOPE_TEMPLATE.format(job_id=job_id)]
-    markers = [STAGE_SCOPE_TEMPLATE.format(job_id=job_id, stage=stage)]
-    if stage == FIRST_STAGE_NUMBER:
-        markers.append(DIRECT_SCOPE_TEMPLATE.format(job_id=job_id))
-    return markers
-
-
-def stage_scope_commits(root: str, job_id: str, stage: Optional[int], revision_range: str) -> List[Dict[str, str]]:
-    """List the commits of a stage (or of the direct path) inside ``revision_range``.
+def scope_commits(root: str, job_id: str, revision_range: str) -> List[Dict[str, str]]:
+    """List the commits of a job (scope ``(<id>)``) inside ``revision_range``.
 
     The scope is searched as a fixed string and then checked against the subject, so a
     scope quoted in a message body or an id with regex characters never matches by accident.
 
     Args:
         root: Project root.
-        job_id: Job id (the commit scope without ``-E<N>``).
-        stage: Stage number, or ``None`` for the direct path.
+        job_id: Job id, the commit scope.
         revision_range: Git revision range, or ``HEAD`` for the whole history.
 
     Returns:
         Dictionaries with ``sha`` and ``subject``, newest first.
     """
-    markers = scope_markers(job_id, stage)
-    arguments = ["log", "--fixed-strings", f"--format=%H{GIT_FIELD_SEPARATOR}%s"]
-    arguments += [f"--grep={marker}" for marker in markers] + [revision_range]
+    marker = SCOPE_TEMPLATE.format(job_id=job_id)
+    arguments = ["log", "--fixed-strings", f"--format=%H{GIT_FIELD_SEPARATOR}%s", f"--grep={marker}", revision_range]
     commits = []
     for line in run_git(root, arguments).splitlines():
         sha, _, subject = line.partition(GIT_FIELD_SEPARATOR)
-        if any(marker in subject for marker in markers):
+        if marker in subject:
             commits.append({"sha": sha, "subject": subject})
     return commits
 
@@ -1130,7 +1121,7 @@ def commit_files(root: str, sha: str) -> List[str]:
 
 
 def next_k(root: str, args: argparse.Namespace) -> None:
-    """Print the number of the next correction round (``revisión <k>:``) of a stage.
+    """Print the number of the next correction round (``revisión <k>:``) of a job.
 
     Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
 
@@ -1141,11 +1132,11 @@ def next_k(root: str, args: argparse.Namespace) -> None:
     Raises:
         BoardError: If git cannot be queried.
     """
-    commits = stage_scope_commits(root, args.id, args.stage, "HEAD")
+    commits = scope_commits(root, args.id, "HEAD")
     previous = sorted(
         {int(match.group(1)) for commit in commits for match in [REVISION_PATTERN.search(commit["subject"])] if match}
     )
-    result = {"id": args.id, "stage": args.stage, "k": max(previous, default=0) + 1, "previous": previous}
+    result = {"id": args.id, "k": max(previous, default=0) + 1, "previous": previous}
     print(json.dumps(result, ensure_ascii=False))
 
 
@@ -1185,9 +1176,9 @@ def exceeded_limits(measured: Dict[str, int], limits: Dict[str, int]) -> List[st
 
 
 def diff_check(root: str, args: argparse.Namespace) -> None:
-    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of a stage.
+    """Print the size of ``<base>..HEAD`` against the thresholds of the direct path or of the complete job.
 
-    The stage mode does not count test files (``classify_path``) in ``files`` or ``lines``;
+    The complete mode does not count test files (``classify_path``) in ``files`` or ``lines``;
     their lines are reported apart as ``test_lines``. Documentation does count.
 
     Read-only: writes no ``board.json``, creates no ``.harness/`` and leaves no trace event.
@@ -1199,6 +1190,8 @@ def diff_check(root: str, args: argparse.Namespace) -> None:
     Raises:
         BoardError: On an invalid mode or SHA, or if git cannot be queried.
     """
+    if args.mode == RETIRED_MODE_STAGE:
+        raise BoardError(RETIRED_MODE_STAGE_MESSAGE)
     mode = choice(args.mode, DIFF_MODES, INVALID_MODE_MESSAGE)
     changes = changed_line_counts(root, resolve_commit(root, args.base))
     files_of = {KIND_CHANGE: 0, KIND_TEST: 0, KIND_DOC: 0}
@@ -1207,8 +1200,8 @@ def diff_check(root: str, args: argparse.Namespace) -> None:
         kind = classify_path(change["path"])
         files_of[kind] += 1
         lines_of[kind] += change["lines"]
-    if mode == MODE_STAGE:
-        limits = {"files": MAX_STAGE_FILES, "lines": MAX_STAGE_LINES}
+    if mode == MODE_COMPLETE:
+        limits = {"files": MAX_COMPLETE_FILES, "lines": MAX_COMPLETE_LINES}
         measured = {
             "files": files_of[KIND_CHANGE] + files_of[KIND_DOC],
             "lines": lines_of[KIND_CHANGE] + lines_of[KIND_DOC],
@@ -1616,7 +1609,7 @@ def build_parser() -> argparse.ArgumentParser:
         COMMAND_NEXT_K, help="Imprime el número de la próxima ronda de corrección."
     )
     next_k_parser.add_argument("--id", required=True)
-    next_k_parser.add_argument("--stage", type=int, default=None)
+    add_retired_stage_option(next_k_parser)
 
     diff = subparsers.add_parser(COMMAND_DIFF_CHECK, help="Mide <base>..HEAD contra los umbrales de tamaño.")
     diff.add_argument("--base", required=True)
