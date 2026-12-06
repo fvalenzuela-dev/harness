@@ -49,7 +49,7 @@ Reglas de medición:
 ## 4. Cuándo se escribe
 
 - **Durante el trabajo:** los hooks guardan los datos en `.harness/traces.db` (ignorada por git, sin commits); el orquestador solo lleva en un registro temporal fuera del repo las fricciones y el identificador del `implementer`, para que el árbol siga limpio (`git status` vacío, sin excepciones).
-- **Al aprobar el trabajo:** en cuanto queda aprobado (no hay commit de aprobación: el plan es local). Al aprobar el trabajo: `--complete` (`telemetry_export.py --id <id> --complete`, agrega las líneas de `eventos.jsonl`), se pega su tabla como sección `## Trabajo` en el reporte global y se escribe lo cualitativo.
+- **Al aprobar el trabajo:** en cuanto queda aprobado (no hay commit de aprobación: el plan es local). Se corre `telemetry_export.py --id <id> --complete` (agrega las líneas de `eventos.jsonl`), se pega su tabla como sección `## Trabajo` en el reporte global y se escribe lo cualitativo.
 - **Si el trabajo se detiene por 3 rechazos:** se escribe igual al pedir intervención, con lo medido hasta ese momento, en el reporte global. No hay commit.
 - Si la sesión se cortó, las trazas siguen en la base y el exportador las lee; sin trazas, la sección se escribe con `no medido`.
 

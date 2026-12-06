@@ -59,7 +59,7 @@ AGENT_DIRECT_TOTAL = "directo_total"
 IMPLEMENTER = traces_query.IMPLEMENTER_TYPE
 DELEGATED_TYPES = (IMPLEMENTER, "reviewer", "test-reviewer")
 ROLE_ORDER = {name: position for position, name in enumerate(DELEGATED_TYPES)}
-KIND_SUBAGENT_START = "subagent_start"
+KIND_SUBAGENT_START = traces_query.KIND_SUBAGENT_START
 KIND_SUBAGENT_STOP = "subagent_stop"
 KIND_DELEGATION = "delegation"
 KIND_WALL = "wall"
@@ -85,6 +85,7 @@ NO_WAIT = "ninguna"
 TABLE_HEADER = ("| Iteración | Agente | Tiempo | Tokens | Herramientas | Resultado |", "|---|---|---|---|---|---|")
 NO_DATABASE_MESSAGE = "No existe {path}: no hay trazas que exportar."
 NO_JOB_MESSAGE = "La base no tiene datos del trabajo {job}: no hay nada que exportar."
+STAGE_RETIRED_VALUE = "retired"
 STAGE_RETIRED_MESSAGE = "La opción --stage ya no existe: use --complete para exportar el trabajo."
 KIND_JOB_START = board.TRACE_KIND_JOB_START
 KIND_RESUME = board.TRACE_KIND_RESUME
@@ -594,7 +595,7 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument("--root", default=os.getcwd(), help="Project root (default: current folder).")
     parser.add_argument("--id", required=True, help="Job id.")
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--stage", help=argparse.SUPPRESS)
+    mode.add_argument("--stage", nargs="?", const=STAGE_RETIRED_VALUE, help=argparse.SUPPRESS)
     mode.add_argument("--planner", action="store_true", help="Export the architect and planner.")
     mode.add_argument("--complete", action="store_true", help="Export the whole job (complete path).")
     mode.add_argument("--direct", action="store_true", help="Export a direct-path job.")
