@@ -163,23 +163,22 @@ MOVED_RULES = {
         "❓ Decisión pendiente",
     ],
     "agents/implementer.md": [
-        "una etapa de un plan",
-        "en la misma etapa",
+        "implementa un plan local",
+        "en el mismo trabajo",
         "avísalo",
         "solo las pruebas",
     ],
     "agents/reviewer.md": [
-        "SHA base de la etapa",
-        "número de la etapa",
+        "SHA base del trabajo",
         "<ultimo>..HEAD",
         "Plan cambió: sí",
         OMISSION_RULE,
     ],
     "agents/test-reviewer.md": [
-        "SHA base de la etapa",
-        "primera etapa con código",
+        "SHA base del trabajo",
+        "cobertura global de referencia",
         "<ultimo>..HEAD",
-        "una sola corrida por ronda de revisión de la etapa",
+        "una sola corrida por ronda de revisión del trabajo",
         "El rojo solo trae pruebas",
         "Las pruebas que ya existían deben pasar",
     ],
@@ -855,3 +854,63 @@ def test_agents_planner_row_describes_a_plan_without_stages_and_the_split_propos
 
     assert [phrase for phrase in PLANNER_CATALOG_RETIRED_PHRASES if phrase in line] == []
     assert [marker for marker in PLANNER_CATALOG_MARKERS if marker not in line] == []
+
+
+IMPLEMENTER_PROMPT = "agents/implementer.md"
+REVIEWER_PROMPT = "agents/reviewer.md"
+TEST_REVIEWER_PROMPT = "agents/test-reviewer.md"
+ARCHITECT_PROMPT = "agents/architect-howard.md"
+WORK_AGENT_PROMPTS = [IMPLEMENTER_PROMPT, REVIEWER_PROMPT, TEST_REVIEWER_PROMPT, ARCHITECT_PROMPT]
+STAGE_WORD_PATTERN = re.compile(r"\betapas?\b", re.IGNORECASE)
+TICKET_SCOPE_MARKER = "<TICKET>"
+IMPLEMENTER_REPORT_TITLES = ["## Trabajo: implementado", "## Encargo directo: implementado"]
+BASE_SHA_MARKER = "SHA base del trabajo"
+INCREMENTAL_DIFF_MARKER = "<ultimo>..HEAD"
+REVIEWERS_WITH_BASE = [REVIEWER_PROMPT, TEST_REVIEWER_PROMPT]
+COMPLETE_MEASURE_MARKER = "diff-check --mode complete"
+BASELINE_COVERAGE_MARKER = "cobertura global de referencia"
+WORK_CATALOG_AGENTS = ["implementer", "reviewer", "test-reviewer"]
+IMPLEMENTER_CATALOG_SCOPE_MARKER = "`<id>`"
+
+
+@pytest.mark.parametrize("relative", WORK_AGENT_PROMPTS)
+def test_work_agents_do_not_mention_stages_or_the_stage_commit_scope(relative):
+    text = read_destination(relative)
+
+    assert STAGE_WORD_PATTERN.search(text) is None
+    assert STAGE_SCOPE_MARKER not in text
+    assert TICKET_SCOPE_MARKER not in text
+
+
+def test_implementer_reports_with_a_work_block_for_both_paths():
+    text = read_destination(IMPLEMENTER_PROMPT)
+
+    assert [title for title in IMPLEMENTER_REPORT_TITLES if title not in text] == []
+
+
+@pytest.mark.parametrize("relative", REVIEWERS_WITH_BASE)
+def test_reviewers_receive_the_work_base_sha_and_review_the_incremental_diff(relative):
+    text = read_destination(relative)
+
+    assert BASE_SHA_MARKER in text
+    assert INCREMENTAL_DIFF_MARKER in text
+
+
+@pytest.mark.parametrize("relative", REVIEWERS_WITH_BASE)
+def test_reviewers_lower_confidence_when_the_complete_size_measure_was_exceeded(relative):
+    assert COMPLETE_MEASURE_MARKER in read_destination(relative)
+
+
+def test_test_reviewer_measures_the_reference_coverage_once_on_the_base():
+    assert BASELINE_COVERAGE_MARKER in read_destination(TEST_REVIEWER_PROMPT)
+
+
+@pytest.mark.parametrize("agent", WORK_CATALOG_AGENTS)
+def test_agents_catalog_rows_of_the_work_agents_do_not_mention_stages(agent):
+    line = agents_row(f"| [`{agent}`]")
+
+    assert STAGE_WORD_PATTERN.search(line) is None
+
+
+def test_agents_implementer_row_names_the_id_commit_scope():
+    assert IMPLEMENTER_CATALOG_SCOPE_MARKER in agents_row("| [`implementer`]")
