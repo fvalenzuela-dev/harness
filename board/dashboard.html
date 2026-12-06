@@ -177,7 +177,6 @@ const PHASE_WAITING = "waiting_human";
 const PHASE_DONE = "done";
 const PHASE_STOPPED = "stopped";
 const PHASE_ORDER = [PHASE_PLANNING, PHASE_IMPLEMENTING, PHASE_REVIEWING, PHASE_WAITING, PHASE_DONE, PHASE_STOPPED];
-const STATUS_APPROVED = "approved";
 const PENDING_CLASS = "";
 const CLASS_OK = "ok";
 const CLASS_BAD = "bad";
@@ -208,9 +207,9 @@ const STATUS_LABELS = {
   "pending": "Pendiente",
   "implementing": LABEL_IMPLEMENTING,
   "reviewing": LABEL_REVIEWING,
-  "returned": "Devuelta",
+  "returned": "Devuelto",
   "waiting_human": LABEL_WAITING_HUMAN,
-  "approved": "Aprobada"
+  "approved": "Aprobado"
 };
 const PATH_LABELS = {
   "completo": "Camino completo",
@@ -219,7 +218,7 @@ const PATH_LABELS = {
 const PAUSE_REASON_LABELS = {
   "manual_review": "Revisión manual solicitada por un revisor",
   "low_confidence": "Confianza baja en un veredicto",
-  "three_rejections": "Tres rechazos en una misma etapa",
+  "three_rejections": "Tres rechazos",
   "decision": "Se necesita una decisión"
 };
 const VERDICT_LABELS = {
@@ -245,21 +244,17 @@ const TEXT_NO_JOBS = "Todavía no hay trabajos registrados.";
 const TEXT_PAUSE_TITLE = LABEL_WAITING_HUMAN;
 const TEXT_PAUSE_SINCE = "desde {since}";
 const TEXT_PENDING_REVIEWER = "{reviewer}: pendiente";
-const TEXT_VERDICT_CHIP = "{reviewer}{stage}: {result} ({confidence} %)";
-const TEXT_STAGE_PART = " · etapa {stage}";
-const TEXT_REVIEW_STAGE = "Etapa {stage}";
-const TEXT_BATCH = "Tanda {batch} (histórica)";
+const TEXT_VERDICT_CHIP = "{reviewer}: {result} ({confidence} %)";
+const TEXT_JOB_STATUS = "Estado: {status}";
+const TEXT_REJECTIONS = "Rechazos: {rejections}";
 const TEXT_ITERATION = "Iteración {iteration}";
-const TEXT_STAGES_PROGRESS = "Etapas aprobadas: {done} de {total}";
 const TEXT_NO_REVIEW = "Sin ronda de revisión todavía";
 const TEXT_DETAIL_TITLE = "Archivos de {title}";
 const TEXT_DETAIL_EMPTY = "Este trabajo todavía no tiene archivos de veredicto ni notas.";
 const TEXT_FILE_LOADING = "Cargando archivo…";
 const TEXT_FILE_FAILED = "No se pudo leer este archivo.";
 const TEXT_NOTES_HEADING = "Nota de una persona";
-const TEXT_STAGES_HEADING = "Etapas";
-const TEXT_STAGE_LINE = "Etapa {number}: {name} — {status}";
-const TEXT_APPROVED_BY_HUMAN = " (aprobada por una persona)";
+const TEXT_APPROVED_BY_HUMAN = " (aprobado por una persona)";
 const TEXT_DATE_WITH_AGO = "{date} ({ago})";
 const TEXT_UNKNOWN_DATE = "fecha desconocida";
 const TEXT_AGO_NOW = "hace un momento";
@@ -329,10 +324,8 @@ function reviewerChips(reviewer, verdicts) {
     return [el("span", "chip " + PENDING_CLASS, fill(TEXT_PENDING_REVIEWER, { reviewer }))];
   }
   return own.map((verdict) => {
-    const hasStage = verdict.stage !== null && verdict.stage !== undefined;
     const text = fill(TEXT_VERDICT_CHIP, {
       reviewer,
-      stage: hasStage ? fill(TEXT_STAGE_PART, { stage: verdict.stage }) : "",
       result: label(VERDICT_LABELS, verdict.result),
       confidence: Math.round(Number(verdict.confidence) * PERCENT)
     });
@@ -354,21 +347,18 @@ function buildCard(job) {
 
   const review = job.review;
   const parts = [];
-  if (review && review.stage !== null && review.stage !== undefined) {
-    parts.push(fill(TEXT_REVIEW_STAGE, { stage: review.stage }));
-  } else if (review && review.batch !== null && review.batch !== undefined) {
-    parts.push(fill(TEXT_BATCH, { batch: review.batch }));
+  if (job.status) {
+    const human = job.approved_by === APPROVED_BY_HUMAN ? TEXT_APPROVED_BY_HUMAN : "";
+    parts.push(fill(TEXT_JOB_STATUS, { status: label(STATUS_LABELS, job.status) }) + human);
   }
   if (review) {
     parts.push(fill(TEXT_ITERATION, { iteration: review.iteration }));
   }
+  if (typeof job.rejections === "number") {
+    parts.push(fill(TEXT_REJECTIONS, { rejections: job.rejections }));
+  }
   if (parts.length > 0) {
     card.appendChild(el("span", "meta", parts.join(" · ")));
-  }
-  const stages = job.stages || [];
-  if (stages.length > 0) {
-    const done = stages.filter((stage) => stage.status === STATUS_APPROVED).length;
-    card.appendChild(el("span", "meta", fill(TEXT_STAGES_PROGRESS, { done, total: stages.length })));
   }
 
   if (job.pause) {
@@ -485,21 +475,6 @@ function renderDetail() {
   detailElement.replaceChildren();
   detailElement.hidden = false;
   detailElement.appendChild(el("h2", "", fill(TEXT_DETAIL_TITLE, { title: job.title || job.id })));
-
-  const stages = job.stages || [];
-  if (stages.length > 0) {
-    detailElement.appendChild(el("h3", "", TEXT_STAGES_HEADING));
-    const list = el("ul");
-    stages.forEach((stage) => {
-      const human = stage.approved_by === APPROVED_BY_HUMAN ? TEXT_APPROVED_BY_HUMAN : "";
-      list.appendChild(el("li", "", fill(TEXT_STAGE_LINE, {
-        number: stage.number,
-        name: stage.name || "",
-        status: label(STATUS_LABELS, stage.status)
-      }) + human));
-    });
-    detailElement.appendChild(list);
-  }
 
   const files = jobFiles(job);
   if (files.length === 0) {

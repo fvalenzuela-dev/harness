@@ -48,7 +48,8 @@ const TAB_INDEX_OFF = -1;
 const ORDER_FIRST = -1;
 const ORDER_STAGE = 0;
 const ORDER_BATCH = 1;
-const ORDER_LAST = 2;
+const ORDER_ITERATION = 2;
+const ORDER_LAST = 3;
 const PLANNING_NUMBER = 0;
 
 const CHART_WIDTH = 1000;
@@ -127,10 +128,11 @@ const TEXT_NO_LANES = "Este trabajo todavía no tiene agentes registrados.";
 const TEXT_JOB_META = "{status} · {duration} · {tokens} tokens · {agents} agentes";
 const TEXT_JOB_TITLE = "Cascada de {title}";
 const TEXT_GROUP_SESSION = "Sesión y esperas de una persona";
-const TEXT_GROUP_UNASSIGNED = "Sin etapa asignada";
-const TEXT_GROUP_STAGE = "Etapa {stage}";
+const TEXT_GROUP_UNASSIGNED = "Sin iteración asignada";
+const TEXT_GROUP_STAGE = "Etapa {stage} (histórica)";
 const TEXT_GROUP_BATCH = "Tanda {batch} (histórica)";
 const TEXT_GROUP_PLANNING = "Planificación";
+const TEXT_GROUP_ITERATION_ONLY = "Iteración {iteration}";
 const TEXT_GROUP_ITERATION = "{group} · iteración {iteration}";
 const TEXT_TOOLTIP_TOKENS = "Tokens: entrada {input}, salida {output}, caché leída {cacheRead}, caché creada {cacheCreation}";
 const TEXT_TOOLTIP_TOOLS = "Herramientas usadas: {count}";
@@ -146,7 +148,7 @@ const TEXT_NO_VALUE = "—";
 const TEXT_EVENTS_TITLE = "Últimos eventos";
 const TEXT_EVENT_LINE = "{time} · {kind}{actor}{stage}";
 const TEXT_EVENT_ACTOR = " · {actor}";
-const TEXT_EVENT_STAGE = " · etapa {stage}";
+const TEXT_EVENT_STAGE = " · etapa {stage} (histórica)";
 const TEXT_UNIT_SECONDS = "{n} s";
 const TEXT_UNIT_MINUTES = "{m} min {s} s";
 const TEXT_UNIT_HOURS = "{h} h {m} min";
@@ -273,26 +275,33 @@ function placeLane(lane, eventsStart, eventsEnd) {
   return { lane, span: isOrchestrator ? clipOrchestratorLane(span, eventsStart, eventsEnd) : span };
 }
 
-/** Returns the group key, order and title of a lane: session, planning, a stage iteration, a historic batch or unassigned. */
+/** Returns the group key, order and title of a lane: session, planning, an iteration, a historic stage or batch, or unassigned. */
 function laneGroup(lane) {
   if (lane.lane_kind !== LANE_AGENT) {
     return { key: GROUP_SESSION, order: [ORDER_FIRST, 0, 0], title: TEXT_GROUP_SESSION };
   }
   const hasStage = lane.stage !== null && lane.stage !== undefined;
   const hasBatch = lane.batch !== null && lane.batch !== undefined;
+  const iteration = lane.iteration === null || lane.iteration === undefined ? 0 : lane.iteration;
   if (!hasStage && !hasBatch) {
+    if (iteration > 0) {
+      return {
+        key: [ORDER_ITERATION, iteration].join(GROUP_SEPARATOR),
+        order: [ORDER_ITERATION, iteration, 0],
+        title: fill(TEXT_GROUP_ITERATION_ONLY, { iteration })
+      };
+    }
     return { key: GROUP_UNASSIGNED, order: [ORDER_LAST, 0, 0], title: TEXT_GROUP_UNASSIGNED };
   }
   const kind = hasStage ? ORDER_STAGE : ORDER_BATCH;
   const number = hasStage ? lane.stage : lane.batch;
   const template = hasStage ? TEXT_GROUP_STAGE : TEXT_GROUP_BATCH;
   const base = number === PLANNING_NUMBER ? TEXT_GROUP_PLANNING : fill(template, hasStage ? { stage: number } : { batch: number });
-  const iteration = lane.iteration === null || lane.iteration === undefined ? 0 : lane.iteration;
   const title = iteration > 0 ? fill(TEXT_GROUP_ITERATION, { group: base, iteration }) : base;
   return { key: [kind, number, iteration].join(GROUP_SEPARATOR), order: [kind, number, iteration], title };
 }
 
-/** Groups placed lanes by stage (or historic batch) and iteration, in order, keeping the start order inside each group. */
+/** Groups placed lanes by iteration (or historic stage or batch), in order, keeping the start order inside each group. */
 function groupLanes(placed) {
   const groups = new Map();
   placed.forEach((item) => {
@@ -387,7 +396,7 @@ function buildAxis(scale) {
   return axis;
 }
 
-/** Draws the cascade of a job as one SVG with a row per lane, grouped by stage and iteration. */
+/** Draws the cascade of a job as one SVG with a row per lane, grouped by iteration. */
 function renderCascade(timeline, events) {
   tracesElements.cascade.replaceChildren();
   const eventsStart = events.length > 0 ? Date.parse(events[0].at) : null;
