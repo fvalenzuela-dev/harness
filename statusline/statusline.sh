@@ -3,7 +3,8 @@
 #
 # Reads the session JSON that Claude Code sends on stdin and prints one line
 # with: model, folder, git branch, context usage, session cost and the
-# five-hour and seven-day rate limits with the time left until each reset.
+# five-hour and seven-day rate limits with the time left until each reset,
+# plus the installed harness plugin version when it can be found.
 # Requires jq.
 
 input=$(cat)
@@ -15,6 +16,8 @@ readonly HOUR_SECONDS=3600
 readonly MINUTE_SECONDS=60
 readonly RESET_REACHED_TEXT="ya"
 readonly MISSING_TEXT="—"
+readonly PLUGIN_KEY="harness@harness-marketplace"
+readonly INSTALLED_PLUGINS_RELATIVE_PATH="plugins/installed_plugins.json"
 
 readonly CYAN='\033[36m'
 readonly GREEN='\033[32m'
@@ -70,6 +73,14 @@ format_limit() {
   printf '%s' "$(color_for "$rounded")${rounded}%${RESET} ${DIM}↻ $(format_remaining "$resets_at")${RESET}"
 }
 
+# Print the installed harness version, or nothing if it cannot be determined.
+harness_version() {
+  local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  jq -r --arg key "$PLUGIN_KEY" \
+    '[.plugins[$key][]? | .version? // empty] | first // empty' \
+    "$config_dir/$INSTALLED_PLUGINS_RELATIVE_PATH" 2>/dev/null
+}
+
 BRANCH=$(git -C "$DIR" branch --show-current 2>/dev/null)
 [ -z "$BRANCH" ] && BRANCH=$(git -C "$DIR" rev-parse --short HEAD 2>/dev/null)
 [ -z "$BRANCH" ] && BRANCH="$MISSING_TEXT"
@@ -77,6 +88,8 @@ BRANCH=$(git -C "$DIR" branch --show-current 2>/dev/null)
 OUT="${MAGENTA}✨ ${MODEL}${RESET}"
 OUT="${OUT}${SEPARATOR}${CYAN}📁 ${DIR##*/}${RESET}"
 OUT="${OUT}${SEPARATOR}${BLUE}🌿 ${BRANCH}${RESET}"
+VERSION=$(harness_version)
+[ -n "$VERSION" ] && OUT="${OUT}${SEPARATOR}${DIM}🧰 harness ${VERSION}${RESET}"
 OUT="${OUT}${SEPARATOR}$(color_for "$PCT")🧠 ${PCT}%${RESET}"
 OUT="${OUT}${SEPARATOR}${YELLOW}💰 \$$(printf '%.2f' "$COST")${RESET}"
 OUT="${OUT}${SEPARATOR}⏳ 5h $(format_limit "$H5" "$H5_RESET")"

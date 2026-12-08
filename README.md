@@ -90,10 +90,10 @@ Al abrir Claude Code en cualquier proyecto, el agente principal es el `orchestra
 
 ### Status line (opcional)
 
-El harness trae una status line que muestra modelo, carpeta, rama, uso del contexto, gasto de la sesión y los límites de uso de 5 horas y 7 días, con el tiempo que falta para cada reinicio:
+El harness trae una status line que muestra modelo, carpeta, rama, la versión instalada del harness, uso del contexto, gasto de la sesión y los límites de uso de 5 horas y 7 días, con el tiempo que falta para cada reinicio:
 
 ```
-✨ Opus │ 📁 harness │ 🌿 main │ 🧠 42% │ 💰 $1.50 │ ⏳ 5h 12% ↻ 2h 10m │ 📅 7d 56% ↻ 3d 4h
+✨ Opus │ 📁 harness │ 🌿 main │ 🧰 harness 0.16.0 │ 🧠 42% │ 💰 $1.50 │ ⏳ 5h 12% ↻ 2h 10m │ 📅 7d 56% ↻ 3d 4h
 ```
 
 Para activarla, ejecutar en Claude Code:
