@@ -1,10 +1,10 @@
 #!/bin/bash
 # Claude Code status line of the harness.
 #
-# Reads the session JSON that Claude Code sends on stdin and prints one line
-# with: model, folder, git branch, context usage, session cost and the
-# five-hour and seven-day rate limits with the time left until each reset,
-# plus the installed harness plugin version when it can be found.
+# Reads the session JSON that Claude Code sends on stdin and prints two lines.
+# Line 1: the installed harness plugin version (when it can be found), model,
+# folder and git branch. Line 2: context usage, session cost and the
+# five-hour and seven-day rate limits with the time left until each reset.
 # Requires jq.
 
 input=$(cat)
@@ -85,14 +85,17 @@ BRANCH=$(git -C "$DIR" branch --show-current 2>/dev/null)
 [ -z "$BRANCH" ] && BRANCH=$(git -C "$DIR" rev-parse --short HEAD 2>/dev/null)
 [ -z "$BRANCH" ] && BRANCH="$MISSING_TEXT"
 
-OUT="${MAGENTA}✨ ${MODEL}${RESET}"
-OUT="${OUT}${SEPARATOR}${CYAN}📁 ${DIR##*/}${RESET}"
-OUT="${OUT}${SEPARATOR}${BLUE}🌿 ${BRANCH}${RESET}"
 VERSION=$(harness_version)
-[ -n "$VERSION" ] && OUT="${OUT}${SEPARATOR}${DIM}🧰 harness ${VERSION}${RESET}"
-OUT="${OUT}${SEPARATOR}$(color_for "$PCT")🧠 ${PCT}%${RESET}"
-OUT="${OUT}${SEPARATOR}${YELLOW}💰 \$$(printf '%.2f' "$COST")${RESET}"
-OUT="${OUT}${SEPARATOR}⏳ 5h $(format_limit "$H5" "$H5_RESET")"
-OUT="${OUT}${SEPARATOR}📅 7d $(format_limit "$D7" "$D7_RESET")"
+IDENTITY=""
+[ -n "$VERSION" ] && IDENTITY="${DIM}🧰 harness ${VERSION}${RESET}${SEPARATOR}"
+IDENTITY="${IDENTITY}${MAGENTA}✨ ${MODEL}${RESET}"
+IDENTITY="${IDENTITY}${SEPARATOR}${CYAN}📁 ${DIR##*/}${RESET}"
+IDENTITY="${IDENTITY}${SEPARATOR}${BLUE}🌿 ${BRANCH}${RESET}"
 
-echo -e "$OUT"
+USAGE="$(color_for "$PCT")🧠 ${PCT}%${RESET}"
+USAGE="${USAGE}${SEPARATOR}${YELLOW}💰 \$$(printf '%.2f' "$COST")${RESET}"
+USAGE="${USAGE}${SEPARATOR}⏳ 5h $(format_limit "$H5" "$H5_RESET")"
+USAGE="${USAGE}${SEPARATOR}📅 7d $(format_limit "$D7" "$D7_RESET")"
+
+echo -e "$IDENTITY"
+echo -e "$USAGE"
