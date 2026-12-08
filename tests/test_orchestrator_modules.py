@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
-import backlog
 import board
 import pytest
 import telemetry_export
@@ -59,9 +58,6 @@ MOVED_RULES = {
         "diff-check --base <base> --mode complete",
         "review-start",
         "--iteration <i>",
-        "espera su decisión",
-        "solo tiene `next` y `mark`",
-        "`- [ ] <pedido>`",
         "`approve`: ",
         "Declara en `review-start` solo a los revisores que participan",
         "Si `pause.reason` es `three_rejections`",
@@ -852,40 +848,24 @@ def changelog_section(text: str, title: str) -> str:
     return CHANGELOG_SECTION_PATTERN.split(section, 1)[0]
 
 
-def current_changelog_section(text: str, version: str) -> str:
-    """Return ``[Sin publicar]`` if it has content, else the section of ``version``."""
-    unreleased = changelog_section(text, CHANGELOG_UNRELEASED_TITLE)
-    if unreleased.strip():
-        return unreleased
-    return changelog_section(text, f"## [{version}]")
-
-
 def current_changelog() -> str:
-    """Return the current section of CHANGELOG.md for the version in plugin.json."""
+    """Return the CHANGELOG.md section of the released version in plugin.json (not ``[Sin publicar]``)."""
     text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     manifest = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    return current_changelog_section(text, manifest["version"])
+    return changelog_section(text, f"## [{manifest['version']}]")
 
 
 CHANGELOG_SAMPLE_BODY = "\n### Agregado\n- algo\n\n"
 CHANGELOG_SAMPLE_OLD = "## [0.1.0] - 2026-01-01\n### Agregado\n- viejo\n"
 
 
-def test_current_changelog_section_prefers_unreleased_with_content():
+def test_changelog_section_ignores_unreleased_content_when_asked_for_a_version():
     text = f"# Changelog\n\n## [Sin publicar]\n{CHANGELOG_SAMPLE_BODY}## [0.2.0] - 2026-02-02\n- otro\n\n{CHANGELOG_SAMPLE_OLD}"
 
-    section = current_changelog_section(text, "0.2.0")
-
-    assert "- algo" in section
-    assert "- otro" not in section
-
-
-def test_current_changelog_section_falls_back_to_the_manifest_version_when_unreleased_is_empty():
-    text = f"# Changelog\n\n## [Sin publicar]\n\n## [0.2.0] - 2026-02-02\n- otro\n\n{CHANGELOG_SAMPLE_OLD}"
-
-    section = current_changelog_section(text, "0.2.0")
+    section = changelog_section(text, "## [0.2.0]")
 
     assert "- otro" in section
+    assert "- algo" not in section
     assert "- viejo" not in section
 
 
@@ -923,7 +903,7 @@ PLANNER_TEMPLATE_HEADINGS = [
     "## Lista para aprobar cuando",
     "## Bitácora",
 ]
-PLANNER_KEPT_MARKERS = ["❓ Decisión pendiente", "backlog.md", "una sola tanda", "sin etapas"]
+PLANNER_KEPT_MARKERS = ["❓ Decisión pendiente", "una sola unidad", "sin etapas"]
 PLANNER_SIZE_RETIRED_PHRASES = [
     "## Cómo estimas el tamaño",
     "## Tamaño estimado",
@@ -984,7 +964,7 @@ def test_planner_does_not_estimate_size_nor_propose_splitting_the_request():
     assert [phrase for phrase in PLANNER_SIZE_RETIRED_PHRASES if phrase in text] == []
 
 
-def test_planner_keeps_its_pending_decisions_and_states_a_single_batch_plan():
+def test_planner_keeps_its_pending_decisions_and_states_a_single_unit_plan():
     text = read_destination(PLANNER)
 
     assert [marker for marker in PLANNER_KEPT_MARKERS if marker not in text] == []
@@ -1166,8 +1146,6 @@ FULL_PATH_CYCLE_ORDER = [
     "SendMessage",
     TELEMETRY_COMPLETE_MARKER,
 ]
-BACKLOG_SUBCOMMANDS = {"next", "mark"}
-BACKLOG_CLAIM = "solo tiene `next` y `mark`"
 STATUS_SET_ROW_PREFIX = "| `status-set`"
 
 
@@ -1270,13 +1248,6 @@ def test_procedure_plan_states_are_the_planner_states(relative):
 
     assert used
     assert [label for label in used if label not in PLAN_STATE_LABELS] == []
-
-
-def test_full_path_backlog_claim_matches_the_backlog_script():
-    action = next(item for item in backlog.build_parser()._actions if isinstance(item, argparse._SubParsersAction))
-
-    assert set(action.choices) == BACKLOG_SUBCOMMANDS
-    assert BACKLOG_CLAIM in read_skill("full-path")
 
 
 def test_core_subcommand_table_lists_status_set():
