@@ -914,9 +914,11 @@ PLANNER_SIZE_RETIRED_PHRASES = [
 ]
 PLANNER_RETIRED_DESCRIPTION_PHRASES = ["Estima el tamaño", "partir"]
 FULL_PATH_SKILL = "skills/full-path/SKILL.md"
-FULL_PATH_SIZE_RETIRED_PHRASES = ["pedidos independientes", "guía del `planner`", "400 líneas"]
+FULL_PATH_SIZE_RETIRED_PHRASES = ["pedidos independientes", "pedido grande", "guía del `planner`", "400 líneas"]
 FULL_PATH_DIFF_CHECK = "diff-check --base <base> --mode complete"
 AGENTS_SPLIT_RETIRED_PHRASE = "partir el pedido en pedidos independientes"
+FULL_PATH_CATALOG_ROW_PREFIX = "| [`full-path`]"
+FULL_PATH_ROW_RETIRED_PHRASE = "pedido grande"
 PLANNER_ROW_SIZE_RETIRED_PHRASES = ["pedidos independientes", "estima su tamaño"]
 README_SPLIT_RETIRED_PHRASE = "pedidos independientes"
 FRONTMATTER_DELIMITER = "---"
@@ -987,6 +989,10 @@ def test_full_path_does_not_wait_for_a_split_decision_nor_cite_the_planner_size_
 
     assert [phrase for phrase in FULL_PATH_SIZE_RETIRED_PHRASES if phrase in text] == []
     assert FULL_PATH_DIFF_CHECK in text
+
+
+def test_agents_full_path_row_does_not_announce_a_big_request_step():
+    assert FULL_PATH_ROW_RETIRED_PHRASE not in agents_row(FULL_PATH_CATALOG_ROW_PREFIX)
 
 
 def test_agents_does_not_describe_splitting_the_request():
