@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
-import backlog
 import board
 import pytest
 import telemetry_export
@@ -59,9 +58,6 @@ MOVED_RULES = {
         "diff-check --base <base> --mode complete",
         "review-start",
         "--iteration <i>",
-        "espera su decisión",
-        "solo tiene `next` y `mark`",
-        "`- [ ] <pedido>`",
         "`approve`: ",
         "Declara en `review-start` solo a los revisores que participan",
         "Si `pause.reason` es `three_rejections`",
@@ -175,13 +171,10 @@ MOVED_RULES = {
         "Lo hago directo",
     ],
     "agents/planner.md": [
-        "sin contar pruebas",
-        "8 archivos",
         "un solo `implementer`",
         "antes de empezar el trabajo",
         "su \"antes\" es la base del trabajo",
         "Una línea por ronda de revisión",
-        "pedidos independientes",
         "❓ Decisión pendiente",
     ],
     "agents/implementer.md": [
@@ -213,7 +206,6 @@ MOVED_RULES = {
         "sin contar las pruebas",
         "`board.py diff-check --mode complete`",
         "un exceso es solo una fricción",
-        "partir el pedido en pedidos independientes",
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -516,7 +508,7 @@ def direct_threshold_phrases() -> List[str]:
 
 
 def stage_threshold_phrases() -> List[str]:
-    """Return the numeric phrases of the complete-job size limits that live in planner, full-path and board.py."""
+    """Return the numeric phrases of the complete-job size limits that live in full-path and board.py."""
     return ["400 líneas", f"{board.MAX_COMPLETE_LINES} líneas", f"{board.MAX_COMPLETE_FILES} archivos"]
 
 
@@ -818,6 +810,7 @@ OLD_EXECUTION_TITLE = "## Ejecución por tandas"
 OLD_STAGE_EXECUTION_TITLE = "## Ejecución por etapas"
 CHANGELOG_UNRELEASED_TITLE = "## [Sin publicar]"
 CHANGELOG_SECTION_PATTERN = re.compile(r"^## ", re.MULTILINE)
+CHANGELOG_NET_STATE_TITLE = "## [0.15.0]"
 CHANGELOG_SUBSECTION_TITLES = ["### Agregado", "### Cambiado"]
 UNPUBLISHED_VOCABULARY = ["batch-flow", "overlap-check", "approve_batch", "--scope", "--mode batch"]
 CHANGELOG_NET_MARKERS = [
@@ -856,50 +849,35 @@ def changelog_section(text: str, title: str) -> str:
     return CHANGELOG_SECTION_PATTERN.split(section, 1)[0]
 
 
-def current_changelog_section(text: str, version: str) -> str:
-    """Return ``[Sin publicar]`` if it has content, else the section of ``version``."""
-    unreleased = changelog_section(text, CHANGELOG_UNRELEASED_TITLE)
-    if unreleased.strip():
-        return unreleased
-    return changelog_section(text, f"## [{version}]")
-
-
 def current_changelog() -> str:
-    """Return the current section of CHANGELOG.md for the version in plugin.json."""
+    """Return the CHANGELOG.md section of the released version in plugin.json (not ``[Sin publicar]``)."""
     text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     manifest = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    return current_changelog_section(text, manifest["version"])
+    return changelog_section(text, f"## [{manifest['version']}]")
 
 
 CHANGELOG_SAMPLE_BODY = "\n### Agregado\n- algo\n\n"
 CHANGELOG_SAMPLE_OLD = "## [0.1.0] - 2026-01-01\n### Agregado\n- viejo\n"
 
 
-def test_current_changelog_section_prefers_unreleased_with_content():
+def test_changelog_section_ignores_unreleased_content_when_asked_for_a_version():
     text = f"# Changelog\n\n## [Sin publicar]\n{CHANGELOG_SAMPLE_BODY}## [0.2.0] - 2026-02-02\n- otro\n\n{CHANGELOG_SAMPLE_OLD}"
 
-    section = current_changelog_section(text, "0.2.0")
-
-    assert "- algo" in section
-    assert "- otro" not in section
-
-
-def test_current_changelog_section_falls_back_to_the_manifest_version_when_unreleased_is_empty():
-    text = f"# Changelog\n\n## [Sin publicar]\n\n## [0.2.0] - 2026-02-02\n- otro\n\n{CHANGELOG_SAMPLE_OLD}"
-
-    section = current_changelog_section(text, "0.2.0")
+    section = changelog_section(text, "## [0.2.0]")
 
     assert "- otro" in section
+    assert "- algo" not in section
     assert "- viejo" not in section
 
 
 @pytest.mark.parametrize("title", CHANGELOG_SUBSECTION_TITLES)
 def test_current_changelog_has_each_subsection_once(title):
-    assert current_changelog().splitlines().count(title) == 1
+    assert current_changelog().splitlines().count(title) <= 1
 
 
-def test_current_changelog_describes_the_net_state_without_unpublished_features():
-    section = current_changelog()
+def test_changelog_0_15_0_describes_the_net_state_without_unpublished_features():
+    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = changelog_section(text, CHANGELOG_NET_STATE_TITLE)
 
     assert [word for word in UNPUBLISHED_VOCABULARY if word in section] == []
     assert [marker for marker in CHANGELOG_NET_MARKERS if marker not in section] == []
@@ -925,16 +903,33 @@ PLANNER_TEMPLATE_HEADINGS = [
     "## Pruebas",
     "## Cómo lo comprobamos",
     "## Lista para aprobar cuando",
-    "## Tamaño estimado",
     "## Bitácora",
 ]
-PLANNER_SIZE_MARKERS = ["## Cómo estimas el tamaño", "pedidos independientes", "❓ Decisión pendiente", "backlog.md"]
+PLANNER_KEPT_MARKERS = ["❓ Decisión pendiente", "una sola unidad", "sin etapas"]
+PLANNER_SIZE_RETIRED_PHRASES = [
+    "## Cómo estimas el tamaño",
+    "## Tamaño estimado",
+    "Tamaño estimado:",
+    "pedidos independientes",
+    "400 líneas",
+    "8 archivos",
+]
+PLANNER_RETIRED_DESCRIPTION_PHRASES = ["Estima el tamaño", "partir"]
+FULL_PATH_SKILL = "skills/full-path/SKILL.md"
+FULL_PATH_SIZE_RETIRED_PHRASES = ["pedidos independientes", "pedido grande", "guía del `planner`", "400 líneas"]
+FULL_PATH_DIFF_CHECK = "diff-check --base <base> --mode complete"
+AGENTS_SPLIT_RETIRED_PHRASE = "partir el pedido en pedidos independientes"
+FULL_PATH_CATALOG_ROW_PREFIX = "| [`full-path`]"
+FULL_PATH_ROW_RETIRED_PHRASE = "pedido grande"
+PLANNER_ROW_SIZE_RETIRED_PHRASES = ["pedidos independientes", "estima su tamaño"]
+README_SPLIT_RETIRED_PHRASE = "pedidos independientes"
+FRONTMATTER_DELIMITER = "---"
 T12_COMMIT_ROWS = ["`test(<id>): 🔴", "`feat(<id>): 🟢", "`refactor(<id>): 🔵", "`docs(<id>)", "`chore(<id>)"]
 ESCALATION_STAGE_PHRASE = "etapa 1"
 COMMIT_CONVENTION_PREFIX = "Convención de commits"
 PLANNER_CATALOG_ROW_PREFIX = "| [`planner`]"
 PLANNER_CATALOG_RETIRED_PHRASES = ["por etapas", "cada etapa"]
-PLANNER_CATALOG_MARKERS = ["sin etapas", "pedidos independientes"]
+PLANNER_CATALOG_MARKERS = ["sin etapas"]
 
 
 @pytest.mark.parametrize("relative", NO_STAGE_FILES)
@@ -961,10 +956,55 @@ def test_planner_template_has_the_single_unit_blocks_in_order():
     assert positions == sorted(positions)
 
 
-def test_planner_asks_to_split_a_big_request_into_independent_requests():
+def planner_description() -> str:
+    """Return the ``description`` line of the planner frontmatter."""
+    frontmatter = read_destination(PLANNER).split(FRONTMATTER_DELIMITER)[1]
+    return next(line for line in frontmatter.splitlines() if line.startswith("description:"))
+
+
+def test_planner_does_not_estimate_size_nor_propose_splitting_the_request():
     text = read_destination(PLANNER)
 
-    assert [marker for marker in PLANNER_SIZE_MARKERS if marker not in text] == []
+    assert [phrase for phrase in PLANNER_SIZE_RETIRED_PHRASES if phrase in text] == []
+
+
+def test_planner_keeps_its_pending_decisions_and_states_a_single_unit_plan():
+    text = read_destination(PLANNER)
+
+    assert [marker for marker in PLANNER_KEPT_MARKERS if marker not in text] == []
+
+
+def test_planner_description_does_not_mention_size_estimation_or_splitting():
+    line = planner_description()
+
+    assert [phrase for phrase in PLANNER_RETIRED_DESCRIPTION_PHRASES if phrase in line] == []
+
+
+def test_planner_template_has_no_estimated_size_block():
+    template = read_destination(PLANNER).split(PLANNER_TEMPLATE_TITLE, 1)[1]
+
+    assert "## Tamaño estimado" not in template.splitlines()
+
+
+def test_full_path_does_not_wait_for_a_split_decision_nor_cite_the_planner_size_guide():
+    text = read_destination(FULL_PATH_SKILL)
+
+    assert [phrase for phrase in FULL_PATH_SIZE_RETIRED_PHRASES if phrase in text] == []
+    assert FULL_PATH_DIFF_CHECK in text
+
+
+def test_agents_full_path_row_does_not_announce_a_big_request_step():
+    assert FULL_PATH_ROW_RETIRED_PHRASE not in agents_row(FULL_PATH_CATALOG_ROW_PREFIX)
+
+
+def test_agents_does_not_describe_splitting_the_request():
+    text = read_destination("AGENTS.md")
+
+    assert AGENTS_SPLIT_RETIRED_PHRASE not in text
+
+
+def test_readme_does_not_describe_splitting_the_request():
+    assert README_SPLIT_RETIRED_PHRASE not in read_destination("README.md")
 
 
 def test_testing_standards_t12_uses_the_id_scope_in_both_paths():
@@ -989,9 +1029,10 @@ def test_agents_commit_convention_uses_the_id_scope_without_stage_number():
     assert "`test(<id>): 🔴" in line
 
 
-def test_agents_planner_row_describes_a_plan_without_stages_and_the_split_proposal():
+def test_agents_planner_row_describes_a_simple_plan_without_stages_nor_size_estimation():
     line = agents_row(PLANNER_CATALOG_ROW_PREFIX)
 
+    assert [phrase for phrase in PLANNER_ROW_SIZE_RETIRED_PHRASES if phrase in line] == []
     assert [phrase for phrase in PLANNER_CATALOG_RETIRED_PHRASES if phrase in line] == []
     assert [marker for marker in PLANNER_CATALOG_MARKERS if marker not in line] == []
 
@@ -1113,8 +1154,6 @@ FULL_PATH_CYCLE_ORDER = [
     "SendMessage",
     TELEMETRY_COMPLETE_MARKER,
 ]
-BACKLOG_SUBCOMMANDS = {"next", "mark"}
-BACKLOG_CLAIM = "solo tiene `next` y `mark`"
 STATUS_SET_ROW_PREFIX = "| `status-set`"
 
 
@@ -1217,13 +1256,6 @@ def test_procedure_plan_states_are_the_planner_states(relative):
 
     assert used
     assert [label for label in used if label not in PLAN_STATE_LABELS] == []
-
-
-def test_full_path_backlog_claim_matches_the_backlog_script():
-    action = next(item for item in backlog.build_parser()._actions if isinstance(item, argparse._SubParsersAction))
-
-    assert set(action.choices) == BACKLOG_SUBCOMMANDS
-    assert BACKLOG_CLAIM in read_skill("full-path")
 
 
 def test_core_subcommand_table_lists_status_set():

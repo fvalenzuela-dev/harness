@@ -4,6 +4,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.16.0] - 2026-12-08
+
+### Cambiado
+- El `planner` escribe un plan simple, de una sola unidad: ya no estima archivos ni líneas ni propone partir el pedido en pedidos independientes, y su plantilla pierde el bloque `## Tamaño estimado`. `full-path` ya no espera esa decisión de la persona; `diff-check --mode complete` sigue como medida informativa de fricción (se anota y se avisa a los revisores).
+
 ## [0.15.0] - 2026-12-06
 
 ### Agregado
