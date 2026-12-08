@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -202,3 +203,42 @@ def test_falls_back_to_home_when_the_config_dir_is_not_set(tmp_path, monkeypatch
     output = render({})
 
     assert "🧰 harness 4.5.6" in output
+
+
+ANSI_PATTERN = re.compile(r"\033\[[0-9;]*m")
+LINE_COUNT = 2
+
+
+def plain_lines(output: str) -> list[str]:
+    """Return the output lines with ANSI color codes removed."""
+    return ANSI_PATTERN.sub("", output).splitlines()
+
+
+def test_prints_exactly_two_lines(tmp_path):
+    output = render(full_payload(str(tmp_path)))
+
+    assert len(plain_lines(output)) == LINE_COUNT
+
+
+def test_first_line_has_version_model_project_and_branch_in_order(tmp_path, isolated_config_dir):
+    write_installed_plugins(isolated_config_dir, installed_plugins_json("1.2.3"))
+    directory = make_repository(tmp_path, "feature-x")
+
+    first_line = plain_lines(render(full_payload(directory)))[0]
+
+    assert first_line == "🧰 harness 1.2.3 │ ✨ Opus │ 📁 my-project │ 🌿 feature-x"
+
+
+def test_second_line_has_context_cost_and_limits_in_order(tmp_path):
+    second_line = plain_lines(render(full_payload(str(tmp_path))))[1]
+
+    assert re.fullmatch(r"🧠 42% │ 💰 \$1\.50 │ ⏳ 5h 12% ↻ .+ │ 📅 7d 56% ↻ .+", second_line)
+
+
+def test_first_line_starts_with_the_model_when_there_is_no_version(tmp_path):
+    directory = make_repository(tmp_path, "feature-x")
+
+    lines = plain_lines(render(full_payload(directory)))
+
+    assert lines[0] == "✨ Opus │ 📁 my-project │ 🌿 feature-x"
+    assert len(lines) == LINE_COUNT
