@@ -20,17 +20,40 @@ GREEN = "\033[32m"
 DAY_SECONDS = 86400
 HOUR_SECONDS = 3600
 
+CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+INSTALLED_PLUGINS_RELATIVE_PATH = os.path.join("plugins", "installed_plugins.json")
+HARNESS_PLUGIN_KEY = "harness@harness-marketplace"
+
 pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed")
 
 
-def render(payload):
-    result = subprocess.run(
+@pytest.fixture(autouse=True)
+def isolated_config_dir(tmp_path, monkeypatch):
+    """Point the config directory at an empty folder so the real install is never read."""
+    config_dir = tmp_path / "isolated-config"
+    config_dir.mkdir()
+    monkeypatch.setenv(CONFIG_DIR_VARIABLE, str(config_dir))
+    return config_dir
+
+
+def write_installed_plugins(config_dir, content):
+    path = config_dir / INSTALLED_PLUGINS_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+
+
+def run_script(payload):
+    return subprocess.run(
         ["bash", SCRIPT_PATH],
         input=json.dumps(payload),
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def render(payload):
+    result = run_script(payload)
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -122,3 +145,54 @@ def test_empty_payload_uses_defaults():
     assert "✨ Claude" in output
     assert "🧠 0%" in output
     assert "💰 $0.00" in output
+
+
+def installed_plugins_json(version):
+    return json.dumps({"plugins": {HARNESS_PLUGIN_KEY: [{"scope": "user", "version": version}]}})
+
+
+def test_shows_the_installed_harness_version(isolated_config_dir):
+    write_installed_plugins(isolated_config_dir, installed_plugins_json("1.2.3"))
+
+    output = render({})
+
+    assert "🧰 harness 1.2.3" in output
+
+
+def test_omits_the_version_when_the_file_is_missing():
+    result = run_script({})
+
+    assert result.returncode == 0
+    assert "harness" not in result.stdout
+    assert result.stderr == ""
+
+
+def test_omits_the_version_when_the_file_is_invalid_json(isolated_config_dir):
+    write_installed_plugins(isolated_config_dir, "{not json")
+
+    result = run_script({})
+
+    assert result.returncode == 0
+    assert "harness" not in result.stdout
+    assert result.stderr == ""
+
+
+def test_omits_the_version_when_harness_is_not_installed(isolated_config_dir):
+    write_installed_plugins(isolated_config_dir, json.dumps({"plugins": {}}))
+
+    result = run_script({})
+
+    assert result.returncode == 0
+    assert "harness" not in result.stdout
+    assert result.stderr == ""
+
+
+def test_falls_back_to_home_when_the_config_dir_is_not_set(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    write_installed_plugins(home / ".claude", installed_plugins_json("4.5.6"))
+    monkeypatch.delenv(CONFIG_DIR_VARIABLE)
+    monkeypatch.setenv("HOME", str(home))
+
+    output = render({})
+
+    assert "🧰 harness 4.5.6" in output
