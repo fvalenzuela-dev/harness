@@ -1,5 +1,5 @@
 ---
-description: Instala la status line del harness (modelo, carpeta, rama, versión del harness, contexto, gasto y límites de uso) en la configuración de Claude Code
+description: Instala la status line del harness (versión del harness, modelo, carpeta, rama, contexto, gasto y límites de uso) en la configuración de Claude Code
 allowed-tools: Bash(python3:*)
 ---
 

@@ -4,6 +4,11 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.17.1] - 2026-12-08
+
+### Cambiado
+- La status line se imprime en dos líneas alineadas a la izquierda: primero versión del harness, modelo, carpeta y rama; después contexto, gasto y límites de uso de 5 horas y 7 días.
+
 ## [0.17.0] - 2026-12-08
 
 ### Agregado
