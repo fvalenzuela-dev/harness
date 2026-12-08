@@ -175,13 +175,10 @@ MOVED_RULES = {
         "Lo hago directo",
     ],
     "agents/planner.md": [
-        "sin contar pruebas",
-        "8 archivos",
         "un solo `implementer`",
         "antes de empezar el trabajo",
         "su \"antes\" es la base del trabajo",
         "Una línea por ronda de revisión",
-        "pedidos independientes",
         "❓ Decisión pendiente",
     ],
     "agents/implementer.md": [
@@ -213,7 +210,6 @@ MOVED_RULES = {
         "sin contar las pruebas",
         "`board.py diff-check --mode complete`",
         "un exceso es solo una fricción",
-        "partir el pedido en pedidos independientes",
     ],
     SIGUIENTE_COMMAND: [
         'backlog.py" mark --status done',
@@ -516,7 +512,7 @@ def direct_threshold_phrases() -> List[str]:
 
 
 def stage_threshold_phrases() -> List[str]:
-    """Return the numeric phrases of the complete-job size limits that live in planner, full-path and board.py."""
+    """Return the numeric phrases of the complete-job size limits that live in full-path and board.py."""
     return ["400 líneas", f"{board.MAX_COMPLETE_LINES} líneas", f"{board.MAX_COMPLETE_FILES} archivos"]
 
 
@@ -925,16 +921,31 @@ PLANNER_TEMPLATE_HEADINGS = [
     "## Pruebas",
     "## Cómo lo comprobamos",
     "## Lista para aprobar cuando",
-    "## Tamaño estimado",
     "## Bitácora",
 ]
-PLANNER_SIZE_MARKERS = ["## Cómo estimas el tamaño", "pedidos independientes", "❓ Decisión pendiente", "backlog.md"]
+PLANNER_KEPT_MARKERS = ["❓ Decisión pendiente", "backlog.md", "una sola tanda", "sin etapas"]
+PLANNER_SIZE_RETIRED_PHRASES = [
+    "## Cómo estimas el tamaño",
+    "## Tamaño estimado",
+    "Tamaño estimado:",
+    "pedidos independientes",
+    "400 líneas",
+    "8 archivos",
+]
+PLANNER_RETIRED_DESCRIPTION_PHRASES = ["Estima el tamaño", "partir"]
+FULL_PATH_SKILL = "skills/full-path/SKILL.md"
+FULL_PATH_SIZE_RETIRED_PHRASES = ["pedidos independientes", "guía del `planner`", "400 líneas"]
+FULL_PATH_DIFF_CHECK = "diff-check --base <base> --mode complete"
+AGENTS_SPLIT_RETIRED_PHRASE = "partir el pedido en pedidos independientes"
+PLANNER_ROW_SIZE_RETIRED_PHRASES = ["pedidos independientes", "estima su tamaño"]
+README_SPLIT_RETIRED_PHRASE = "pedidos independientes"
+FRONTMATTER_DELIMITER = "---"
 T12_COMMIT_ROWS = ["`test(<id>): 🔴", "`feat(<id>): 🟢", "`refactor(<id>): 🔵", "`docs(<id>)", "`chore(<id>)"]
 ESCALATION_STAGE_PHRASE = "etapa 1"
 COMMIT_CONVENTION_PREFIX = "Convención de commits"
 PLANNER_CATALOG_ROW_PREFIX = "| [`planner`]"
 PLANNER_CATALOG_RETIRED_PHRASES = ["por etapas", "cada etapa"]
-PLANNER_CATALOG_MARKERS = ["sin etapas", "pedidos independientes"]
+PLANNER_CATALOG_MARKERS = ["sin etapas"]
 
 
 @pytest.mark.parametrize("relative", NO_STAGE_FILES)
@@ -961,10 +972,51 @@ def test_planner_template_has_the_single_unit_blocks_in_order():
     assert positions == sorted(positions)
 
 
-def test_planner_asks_to_split_a_big_request_into_independent_requests():
+def planner_description() -> str:
+    """Return the ``description`` line of the planner frontmatter."""
+    frontmatter = read_destination(PLANNER).split(FRONTMATTER_DELIMITER)[1]
+    return next(line for line in frontmatter.splitlines() if line.startswith("description:"))
+
+
+def test_planner_does_not_estimate_size_nor_propose_splitting_the_request():
     text = read_destination(PLANNER)
 
-    assert [marker for marker in PLANNER_SIZE_MARKERS if marker not in text] == []
+    assert [phrase for phrase in PLANNER_SIZE_RETIRED_PHRASES if phrase in text] == []
+
+
+def test_planner_keeps_its_pending_decisions_and_states_a_single_batch_plan():
+    text = read_destination(PLANNER)
+
+    assert [marker for marker in PLANNER_KEPT_MARKERS if marker not in text] == []
+
+
+def test_planner_description_does_not_mention_size_estimation_or_splitting():
+    line = planner_description()
+
+    assert [phrase for phrase in PLANNER_RETIRED_DESCRIPTION_PHRASES if phrase in line] == []
+
+
+def test_planner_template_has_no_estimated_size_block():
+    template = read_destination(PLANNER).split(PLANNER_TEMPLATE_TITLE, 1)[1]
+
+    assert "## Tamaño estimado" not in template.splitlines()
+
+
+def test_full_path_does_not_wait_for_a_split_decision_nor_cite_the_planner_size_guide():
+    text = read_destination(FULL_PATH_SKILL)
+
+    assert [phrase for phrase in FULL_PATH_SIZE_RETIRED_PHRASES if phrase in text] == []
+    assert FULL_PATH_DIFF_CHECK in text
+
+
+def test_agents_does_not_describe_splitting_the_request():
+    text = read_destination("AGENTS.md")
+
+    assert AGENTS_SPLIT_RETIRED_PHRASE not in text
+
+
+def test_readme_does_not_describe_splitting_the_request():
+    assert README_SPLIT_RETIRED_PHRASE not in read_destination("README.md")
 
 
 def test_testing_standards_t12_uses_the_id_scope_in_both_paths():
@@ -989,9 +1041,10 @@ def test_agents_commit_convention_uses_the_id_scope_without_stage_number():
     assert "`test(<id>): 🔴" in line
 
 
-def test_agents_planner_row_describes_a_plan_without_stages_and_the_split_proposal():
+def test_agents_planner_row_describes_a_simple_plan_without_stages_nor_size_estimation():
     line = agents_row(PLANNER_CATALOG_ROW_PREFIX)
 
+    assert [phrase for phrase in PLANNER_ROW_SIZE_RETIRED_PHRASES if phrase in line] == []
     assert [phrase for phrase in PLANNER_CATALOG_RETIRED_PHRASES if phrase in line] == []
     assert [marker for marker in PLANNER_CATALOG_MARKERS if marker not in line] == []
 
