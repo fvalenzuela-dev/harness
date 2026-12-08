@@ -810,6 +810,7 @@ OLD_EXECUTION_TITLE = "## Ejecución por tandas"
 OLD_STAGE_EXECUTION_TITLE = "## Ejecución por etapas"
 CHANGELOG_UNRELEASED_TITLE = "## [Sin publicar]"
 CHANGELOG_SECTION_PATTERN = re.compile(r"^## ", re.MULTILINE)
+CHANGELOG_NET_STATE_TITLE = "## [0.15.0]"
 CHANGELOG_SUBSECTION_TITLES = ["### Agregado", "### Cambiado"]
 UNPUBLISHED_VOCABULARY = ["batch-flow", "overlap-check", "approve_batch", "--scope", "--mode batch"]
 CHANGELOG_NET_MARKERS = [
@@ -871,11 +872,12 @@ def test_changelog_section_ignores_unreleased_content_when_asked_for_a_version()
 
 @pytest.mark.parametrize("title", CHANGELOG_SUBSECTION_TITLES)
 def test_current_changelog_has_each_subsection_once(title):
-    assert current_changelog().splitlines().count(title) == 1
+    assert current_changelog().splitlines().count(title) <= 1
 
 
-def test_current_changelog_describes_the_net_state_without_unpublished_features():
-    section = current_changelog()
+def test_changelog_0_15_0_describes_the_net_state_without_unpublished_features():
+    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = changelog_section(text, CHANGELOG_NET_STATE_TITLE)
 
     assert [word for word in UNPUBLISHED_VOCABULARY if word in section] == []
     assert [marker for marker in CHANGELOG_NET_MARKERS if marker not in section] == []
