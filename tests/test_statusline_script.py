@@ -4,11 +4,14 @@ Each test runs ``statusline/statusline.sh`` with a JSON payload on stdin, as
 Claude Code does, and checks the rendered segments. Requires bash and jq.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -28,7 +31,7 @@ pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not in
 
 
 @pytest.fixture(autouse=True)
-def isolated_config_dir(tmp_path, monkeypatch):
+def isolated_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the config directory at an empty folder so the real install is never read."""
     config_dir = tmp_path / "isolated-config"
     config_dir.mkdir()
@@ -36,13 +39,15 @@ def isolated_config_dir(tmp_path, monkeypatch):
     return config_dir
 
 
-def write_installed_plugins(config_dir, content):
+def write_installed_plugins(config_dir: Path, content: str) -> None:
+    """Write ``content`` as the plugin registry inside ``config_dir``."""
     path = config_dir / INSTALLED_PLUGINS_RELATIVE_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content)
 
 
-def run_script(payload):
+def run_script(payload: dict) -> subprocess.CompletedProcess[str]:
+    """Run the status line script with ``payload`` on stdin and return the process result."""
     return subprocess.run(
         ["bash", SCRIPT_PATH],
         input=json.dumps(payload),
@@ -52,7 +57,7 @@ def run_script(payload):
     )
 
 
-def render(payload):
+def render(payload: dict) -> str:
     result = run_script(payload)
     assert result.returncode == 0, result.stderr
     return result.stdout
@@ -147,7 +152,8 @@ def test_empty_payload_uses_defaults():
     assert "💰 $0.00" in output
 
 
-def installed_plugins_json(version):
+def installed_plugins_json(version: str) -> str:
+    """Return a plugin registry JSON with harness installed at ``version``."""
     return json.dumps({"plugins": {HARNESS_PLUGIN_KEY: [{"scope": "user", "version": version}]}})
 
 
