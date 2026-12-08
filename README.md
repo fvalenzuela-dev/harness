@@ -26,7 +26,7 @@ Ver [AGENTS.md](./AGENTS.md) para el catálogo y las convenciones de agentes.
 
 El código se desarrolla con **TDD estricto** (`T-12` en `testing-standards`): primero se commitean las pruebas en rojo y luego el código en verde, con el ámbito `<id>` (el ticket o, sin él, la descripción corta del trabajo). Los revisores comprueban esa evidencia en el historial de git. Ver [AGENTS.md → TDD](./AGENTS.md#desarrollo-guiado-por-pruebas-tdd).
 
-Cada pedido se resuelve de una sola vez: un solo `implementer` lo implementa completo y lo revisan sus revisores en una sola ronda sobre `<base>..HEAD`, con un resultado y una confianza por revisor; tras un rechazo, el mismo `implementer` corrige y se revisa de nuevo. Si el pedido es grande, el `planner` propone partirlo en pedidos independientes y la persona decide. Ver [AGENTS.md → Ejecución de un trabajo](./AGENTS.md#ejecución-de-un-trabajo).
+Cada pedido se resuelve de una sola vez: un solo `implementer` lo implementa completo y lo revisan sus revisores en una sola ronda sobre `<base>..HEAD`, con un resultado y una confianza por revisor; tras un rechazo, el mismo `implementer` corrige y se revisa de nuevo. Ver [AGENTS.md → Ejecución de un trabajo](./AGENTS.md#ejecución-de-un-trabajo).
 
 El flujo del camino completo vive en una skill que el orquestador carga solo cuando lo necesita ([`full-path`](./skills/full-path/SKILL.md)).
 
