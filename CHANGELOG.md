@@ -4,8 +4,10 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [0.17.0] - 2026-12-08
+
 ### Agregado
-- La status line muestra la versión instalada del harness (`🧰 harness 0.16.0`), leída en tiempo de ejecución de `<config>/plugins/installed_plugins.json` (respeta `CLAUDE_CONFIG_DIR`); si el archivo falta o no es válido, el segmento se omite.
+- La status line muestra la versión instalada del harness (`🧰 harness 0.17.0`), leída en tiempo de ejecución de `<config>/plugins/installed_plugins.json` (respeta `CLAUDE_CONFIG_DIR`); si el archivo falta o no es válido, el segmento se omite.
 
 ## [0.16.0] - 2026-12-08
 
